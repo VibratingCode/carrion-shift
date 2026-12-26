@@ -65,6 +65,7 @@ class Mon:
 	var bend := 0.0 # leaning round something in the way
 	var last := Vector2()
 	var jam := 0
+	var jam_t := 0.0
 	var side_t := 0.0 # squeezing out of a jam
 	var out := Vector2()
 	var bias := 0.0 # keeps to its own part of the corridor
@@ -205,8 +206,12 @@ func run(d: float) -> void:
 				if (m.kind in ["reaver", "skitter", "hound", "clerk", "marrow", "husk"]) and not g.bombs.is_empty() and not (m.kind == "husk" and m.mad):
 					for b: Array in g.bombs: var v := m.p - Vector2(b[0].x, b[0].z); if v.length() < 3.4 and b[0].y < 1.6: dir = v.normalized(); m.gait = maxf(m.gait, 1.3); sp = k.speed * m.pace * slow * 1.4; note("scatter"); break
 				dir = feel(m, dir, lv, i, d)
-				if dir != Vector2() and (tick + i) % 30 == 0:
-					if m.p.distance_to(m.last) < sp * .07 and far > float(k.reach) + 1.2: m.jam += 1; if m.jam >= 2: m.jam = 0; m.side_t = .7; m.out = gap(m, lv); m.side = -m.side; m.way_t = 0; note("unstuck")
+				m.jam_t += d
+				if dir != Vector2() and m.jam_t > .4:
+					m.jam_t = 0.0
+					if m.p.distance_to(m.last) < sp * .13 and far > float(k.reach) + 1.2:
+						m.jam += 1
+						if m.jam >= 2: m.jam = 0; m.side_t = .7; smash(m); m.out = gap(m, lv); m.side = -m.side; m.way_t = 0; note("unstuck")
 					else: m.jam = 0
 					m.last = m.p
 				if m.pin > 0: m.v = Vector2()
@@ -316,9 +321,12 @@ func feel(m: Mon, dir: Vector2, lv: Level, i: int, d: float) -> Vector2:
 		var r: float = minf(m.k.r, .85); var far := r + .9; var bend := 0.0
 		if not fits(m.p, dir, far, r, lv, m.k.mass):
 			var s := signf(m.bend) if m.bend != 0 else m.side
-			for a: float in [.45, -.45, .9, -.9, 1.35, -1.35]: if fits(m.p, dir.rotated(a * s), far, r, lv, m.k.mass): bend = a * s; break
+			for a: float in [.45, .9, 1.35, -.45, -.9, -1.35]: if fits(m.p, dir.rotated(a * s), far, r, lv, m.k.mass): bend = a * s; break
 		m.bend = bend
 	return dir.rotated(m.bend)
+## Boxed in by furniture? Then the furniture goes.
+func smash(m: Mon) -> void:
+	for a: Array in g.props: if a[0] != "barrel" and a[1].distance_to(m.p) < m.k.r + a[4] + .35: g.prop_hurt(a, 25); Sfx.hit("claw", m.p, -8); note("smash"); return
 ## The roomiest way out from here, whichever way that is.
 func gap(m: Mon, lv: Level) -> Vector2:
 	var a0 := randf() * TAU; var best := Vector2(); var most := -1.0; var r: float = minf(m.k.r, .85)
@@ -343,7 +351,7 @@ func line_up(hero: Vector2, alive: bool, d: float) -> void:
 	beat = fposmod(beat + d * .95, 1.0); if not alive: return
 	var side := [[], [], [], []]
 	for m: Mon in mons:
-		if m.kind != "clerk" or m.dead or m.state != "walk" or not m.sees or m.rush > 0 or m.job != null or m.y > 0 or m.ice > .5 or g.idx == 5 and not g.night and not m.mad: continue
+		if m.kind != "clerk" or m.dead or m.state != "walk" or not m.clear or m.rush > 0 or m.job != null or m.y > 0 or m.ice > .5 or g.idx == 5 and not g.night and not m.mad: continue
 		var v := m.p - hero; var l := v.length(); if l > 2 and l < 15: side[posmod(roundi(v.angle() / (PI / 2)), 4)].append(m)
 	for s: Array in side:
 		if s.size() < 3: continue
@@ -408,7 +416,7 @@ func think(m: Mon, to: Vector2, far: float, pl: Player, d: float) -> void:
 			elif far < k_hold(m): m.go = round_ * .6; m.stare = true
 		"clerk": # shop staff to the end: they call it in, close the aisle in a line, and put each other back together
 			if m.rush > 0: m.gait = 1.45
-			elif m.line == tick: var v := m.slot - m.p; m.stare = true; m.gait = clampf(v.length() * 1.15, 0, 1.3); m.go = v.normalized()
+			elif m.line == tick and (m.slot.distance_to(m.p) < .5 or g.level.lane(m.p, m.slot, .3)): var v := m.slot - m.p; m.stare = true; m.gait = clampf(v.length() * 1.15, 0, 1.3); m.go = v.normalized()
 			elif page_cd <= 0 and far > 4.5 and mons.size() > 2: page_cd = 4.0; m.state = "call"; m.t = 0; note("call"); g.items.snd("allen", m.p, -4, .6)
 			elif far > 3: m.go = u.rotated(sin(m.hue * 31) * .35)
 		"stocker": m.stare = far < 11 and far > 5 and m.rest <= 0; m.gait = .7 if m.stare else 1.0

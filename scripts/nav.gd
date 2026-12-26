@@ -43,8 +43,10 @@ func clutter(things: Array) -> void:
 	var e := PackedInt32Array(); e.resize(M * M)
 	for t: Array in things:
 		var p: Vector2 = t[0]; var r: float = t[1] + .5
-		for y in range(maxi(0, int(p.y - r)), mini(M - 1, int(p.y + r)) + 1): for x in range(maxi(0, int(p.x - r)), mini(M - 1, int(p.x + r)) + 1):
-			if Vector2(x + .5, y + .5).distance_to(p) < r: e[x + y * M] = maxi(e[x + y * M], t[2])
+		for y in range(maxi(0, int(p.y - r - .45)), mini(M - 1, int(p.y + r + .45)) + 1): for x in range(maxi(0, int(p.x - r - .45)), mini(M - 1, int(p.x + r + .45)) + 1):
+			var l := Vector2(x + .5, y + .5).distance_to(p); var k := x + y * M
+			if l < r: e[k] = 120 if e[k] > 0 else maxi(e[k], t[2])
+			if l < r + .45 and room[k] == 0: e[k] = 120 # a squeeze between this and a wall
 	extra = e; dirty = true
 ## Call every frame. Starts a new solve when he has moved a tile or turned well away.
 func track(p: Vector2, aim: Vector2) -> void:

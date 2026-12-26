@@ -23,6 +23,12 @@ Download `CarrionShift.exe` from the [Releases page](../../releases/latest) and 
 | ![The store after closing time](docs/store.jpg) | ![The yellow rooms](docs/yellow-rooms.jpg) |
 | ![The crew screen](docs/crew.jpg) | ![The campaign](docs/campaign.jpg) |
 
+## Loadouts
+
+Before each new game you choose a sidearm, a main gun, an artifact, armour and a turret. You start with the basics. The other 22 pieces each unlock with a feat of their own, such as killing six monsters with one grenade or getting through a power cut without firing. The loadout screen shows how, and how far you have come.
+
+![The loadout screen](docs/loadout.jpg)
+
 ## Controls
 
 | | Keyboard and mouse | Gamepad |
@@ -35,6 +41,7 @@ Download `CarrionShift.exe` from the [Releases page](../../releases/latest) and 
 | Rage, when the meter is full | C | Y |
 | Artifact, turret, change turret | Q, E, R | B, X, View |
 | Weapons | 1 to 4, wheel | D-pad, RB |
+| Loadout: change slot, start | Q and E, click Start | LB and RB, Start |
 | Holdout: build | B | View |
 | Holdout: talk, start the wave | F | A |
 | Holdout: crew and orders | T | Click right stick |

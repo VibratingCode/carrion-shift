@@ -29,6 +29,7 @@ var player := Player.new()
 var ui := Ui.new()
 var items := Items.new()
 var camp := Camp.new()
+var deeds := Deeds.new()
 var mode := "story"
 var loop := 0 # how many times this run has been through new game plus
 var deep := 1 # floor of the store or the yellow rooms
@@ -93,7 +94,8 @@ func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS; get_tree().auto_accept_quit = false
 	add_child(sfx)
 	camp.g = self; runs.resize(SLOTS); runs.fill({})
-	for n in [lib, fx, horde, player, items, camp]: add_child(n)
+	deeds.g = self
+	for n in [lib, fx, horde, player, items, camp, deeds]: add_child(n)
 	horde.g = self; player.setup(self); items.setup(self); pad_ui()
 	cam.fov = 32; cam.far = 90; cam.near = .3; add_child(cam)
 	env.background_mode = Environment.BG_COLOR; env.background_color = Color(.006, .004, .004); env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(.5, .48, .55); env.ambient_light_energy = .75
@@ -108,7 +110,7 @@ func _ready() -> void:
 		if a.begins_with("--shots="): shot_dir = a.substr(8); bot = true
 		if a.begins_with("--part="): part = a.substr(7)
 		if a == "--god": god = true
-	load_save(); to_title()
+	load_save(); deeds.load_(); to_title()
 	if bot: DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED); DisplayServer.window_set_size(Vector2i(1600, 900)); script_run()
 	else: icons()
 func make_meshes() -> void:
@@ -144,6 +146,7 @@ func icons() -> void:
 	await get_tree().create_timer(.3).timeout
 	warm.queue_free()
 	if state == "shop": ui.refresh()
+	if ui.loadp.visible: ui.list_kit()
 ## ---------- flow ----------
 func clear_level() -> void:
 	for a: Array in props: a[3].queue_free()
@@ -175,6 +178,7 @@ func begin(id: String, at := -1) -> void:
 	mode = id; surv = id in ["surv", "hold"]; loop = 0; deep = 1; wave = 0; saved = {}; fresh()
 	if id != "story": player.give("shotgun", 40); player.give("rattler", 200)
 	if id == "hold": player.cash = 700
+	deeds.equip(player)
 	var i := at if at >= 0 else randi() % 4
 	if at < 0: for m: Dictionary in MODES: if m.id == id and m.sector >= 0: i = m.sector
 	enter(i); keep_run()
@@ -197,7 +201,7 @@ func retry() -> void:
 	if saved.is_empty() or saved.get("mode", "story") != mode: begin(mode)
 	else: resume()
 func enter(i: int) -> void:
-	clear_level(); idx = i; state = "play"; exit_open = false; level_kills = 0; combo = 0; clock = 0; frenzy = 0; get_tree().paused = false; Engine.time_scale = 1
+	clear_level(); deeds.entered(); idx = i; state = "play"; exit_open = false; level_kills = 0; combo = 0; clock = 0; frenzy = 0; get_tree().paused = false; Engine.time_scale = 1
 	var maze := i in [5, 6]; horde.hard = (1 + i * .45 if i < 5 else 1 + (deep - 1) * .35 if maze else 1.0) + loop * 1.7; var arena := surv or i == 4
 	var sd := randi(); level = Level.new(); add_child(level); level.build(Level.THEMES[i], arena, sd, fx.vp.get_texture()); fx.reset(level); level.last_cell = -1
 	player.p = level.start; player.v = Vector2(); player.push = Vector2(); player.fall = 0; player.hurt_t = 0; player.relic_cd = 0; want_dash = false; player.hp = maxf(player.hp, player.top * .5); focus = Vector3(player.p.x, 0, player.p.y)
@@ -220,7 +224,9 @@ func enter(i: int) -> void:
 	if surv and i != 7: next_wave()
 	ui.l.sector.text = (Level.THEMES[i].name if mode != "surv" else "Survival") + (", %s %d" % ["floor" if i == 5 else "level", deep] if maze else "") + ("  +%d" % loop if loop > 0 else ""); ui.show_only(ui.hud); ui.say(ui.l.sector.text if not surv or i == 7 else "Wave %d" % wave, 2.6); Sfx.play("round", -8)
 func next_wave() -> void:
-	wave += 1; horde.hard = 1 + (wave - 1) * (.27 if camp.on else .22) + loop * 1.7; ui.say("Wave %d" % wave); Sfx.play("round", -8)
+	wave += 1; deeds.clean = true
+	if mode == "surv": deeds.best("eye", wave)
+	horde.hard = 1 + (wave - 1) * (.27 if camp.on else .22) + loop * 1.7; ui.say("Wave %d" % wave); Sfx.play("round", -8)
 	var pool: Array = BROOD[mini(3, wave / 2)]; var n := 24 + wave * 11 if not camp.on else 16 + wave * 11
 	for k in n: later(k * maxf(.05, .35 - wave * .02), pool.pick_random())
 	for k in wave / 2: later(4 + k * 3, ["spitter", "reaver", "marrow"].pick_random())
@@ -261,7 +267,7 @@ func hours(d: float) -> void:
 			if night: for k in 8 + 5 * deep: later(randf_range(1, 20), "stocker" if k % 6 == 5 else "clerk")
 			else: for m in horde.mons: m.mad = false
 		else:
-			shift = 9.0 + deep if night else randf_range(22, 34)
+			shift = 9.0 + deep if night else randf_range(22, 34); deeds.dark(night)
 			if night: ui.say("Lights out", 1.6); for k in 1 + deep / 2 + int(randf() < .5): later(.5 + k, "grin")
 	level.power = move_toward(level.power, want, d * (1.6 if night else .8)); mood()
 	sfx.tune = level.power if store else 0.0; sfx.buzz = level.power if not store else 0.0
@@ -284,10 +290,12 @@ func ambush(r: int) -> void:
 		for q in int(WAVES[idx][kind] * randf_range(.75, 1.3)): later(.2 + k * .07 + (2.8 if q % 3 == 2 else 0.0), kind, Vector2(-1, 0), r); k += 1
 	if idx >= 1 and (r == 8 or randf() < .13 * idx): later(1.5, "brute", Vector2(-1, 0), r)
 	Sfx.play("squeal", -5, .6); Sfx.play("alarm", -20, .8, 6)
-func open_exit() -> void: exit_open = true; frenzy = 0; level.unlock(); ui.say({5: "Your door is built. Leave", 6: "The lift has power"}.get(idx, "Get to the lift")); Sfx.play("alarm", -8); Sfx.play("open", -4)
-func killed(m: Horde.Mon, _how: String) -> void:
+func open_exit() -> void:
+	if idx < 4 and clock < 180: deeds.add("crematory")
+	exit_open = true; frenzy = 0; level.unlock(); ui.say({5: "Your door is built. Leave", 6: "The lift has power"}.get(idx, "Get to the lift")); Sfx.play("alarm", -8); Sfx.play("open", -4)
+func killed(m: Horde.Mon, how: String) -> void:
 	items.killed(m); if player.rage <= 0 and player.hp > 0: player.fury = minf(1, player.fury + .011 * sqrt(m.k.mass) * (1.0 if m.k.mass < 90 else .2))
-	kills += 1; level_kills += 1; combo += 1; combo_t = 2.6
+	kills += 1; level_kills += 1; combo += 1; combo_t = 2.6; deeds.killed(m, how)
 	if ups.vamp > 0 and player.hp > 0: player.hp = minf(player.top, player.hp + .5 * ups.vamp * m.k.mass)
 	if randf() < .42 or m.k.mass > 1.5: for i in clampi(int(m.k.cash / 25) + 1, 1, 12): drop("cash", m.p, int(m.k.cash * 2.1 / clampi(int(m.k.cash / 25) + 1, 1, 12)))
 	if randf() < .022 or m.kind in ["brute", "stocker"]: drop("med", m.p, 30)
@@ -305,6 +313,7 @@ func finish(won: bool) -> void:
 	state = "end"; ui.l.endt.text = "It is quiet now" if won else lost if lost != "" else {5: "You work here now", 6: "Nobody will find you"}.get(idx, "You were eaten"); ui.l.endp.text = "%d kill%s%s" % [kills, "" if kills == 1 else "s", " across five sectors.\nEverything you own comes with you\ninto new game plus." if won else (" in %d waves" % wave if surv else "")]; ui.l.again.cap.text = "Try again" if not won else "New game plus"; ui.show_only(ui.over); Sfx.play("over", -6)
 	if won: loop += 1; saved = snapshot(0); write_save()
 func to_shop() -> void:
+	if surv and not camp.on: deeds.wave_done()
 	state = "shop"
 	if not camp.on: items.reset()
 	ui.l.shopt.text = "Armoury" if not camp.on else "Osk's crates"; ui.l.next.cap.text = "Back to camp" if camp.on else "Descend" if mode == "story" else "Next floor" if not surv else "Wave %d" % (wave + 1); ui.refresh(); ui.show_only(ui.shop); Sfx.play("roundend", -8)
@@ -313,6 +322,8 @@ func leave_shop() -> void:
 	if surv: state = "play"; ui.show_only(ui.hud); keep_run(); next_wave(); return
 	var to := idx + 1
 	if mode in ["store", "back"]: deep += 1; to = idx
+	if mode == "story" and idx == 0: deeds.add("carbine")
+	if mode == "store": deeds.best("sinkhole", deep)
 	saved = snapshot(to); write_save(); enter(to)
 ## Prices after Osk's discount.
 func cut(c: int) -> int: return int(c * .85) if camp.has("haggle") else c
@@ -445,7 +456,7 @@ func prop_hurt(a: Array, dmg: float) -> void:
 	if a[2] > 0: return
 	props.erase(a); prop_hash.erase(Vector2i(floori(p.x / 2), floori(p.y / 2))); a[3].queue_free()
 	if a[0] == "barrel":
-		get_tree().create_timer(.07).timeout.connect(barrel.bind(p))
+		deeds.bang(); get_tree().create_timer(.07).timeout.connect(barrel.bind(p))
 	else:
 		Sfx.hit("crush", p, 0); for i in 7: fx.throw_bit(fx.meat, Vector3(p.x, .5, p.y), Vector3(randfn(0, 3), randf_range(2, 5), randfn(0, 3)), randf_range(.06, .16), Color(.1, .12, .1), 0)
 		if a[0] != "crate" and randf() < .7: return
@@ -485,7 +496,9 @@ func take(a: Array) -> void:
 			var id: String = o.pick_random() if player.ammo() < 0 or randf() < .4 else player.w().id
 			for w: Dictionary in Arms.LIST: if w.id == id: player.give(id, int(w.pack * .5))
 		"t_nailer", "t_coil", "t_butcher": player.kits[k.substr(2)] += 1; Sfx.play("powerup", -5, 1.2); ui.say(Arms.find(k.substr(2)).name, 1.4)
-		_: player.give(k.substr(2), a[3]); Sfx.play("powerup", -4); for i in Arms.LIST.size(): if "w_" + Arms.LIST[i].id == k: player.select(i); ui.say(Arms.LIST[i].name, 1.4)
+		_: player.give(k.substr(2), a[3]); Sfx.play("powerup", -4); for i in Arms.LIST.size(): if "w_" + Arms.LIST[i].id == k:
+			if player.w().id == "nine" or not player.w().id in [deeds.kit.side, deeds.kit.main]: player.select(i) # never out of the hands you packed it for
+			ui.say(Arms.LIST[i].name, 1.4)
 func lob(from: Vector2, to: Vector2, r: float, dmg: float, slow: bool) -> void:
 	var v := to - from; var l := minf(v.length(), 15); var t := clampf(l / (12 if slow else 17), .25, 1.1); v = v.normalized() * l / t
 	var n: Node3D = meshes.nade.duplicate(); n.position = Vector3(from.x, 1.2, from.y); add_child(n); bombs.append([n.position, Vector3(v.x, (6.5 * t * t - 1.1) / t, v.y), r, dmg, t + (.35 if slow else 0.0), n, not slow])
@@ -497,7 +510,7 @@ func run_bombs(d: float) -> void:
 		if p.y < .1: p.y = .1; v = Vector3(v.x * .4, -v.y * .3, v.z * .4); if b[6]: b[4] = 0
 		if b[6]: for m: Horde.Mon in horde.near(Vector2(p.x, p.z), 1): if m.p.distance_to(Vector2(p.x, p.z)) < m.k.r + .1 and p.y < 1.8: b[4] = 0
 		b[0] = p; b[1] = v; b[5].position = p; b[5].rotation += Vector3(9, 5, 0) * d; fx.puff(p, .07, Color(.4, .4, .4, .25), .4)
-		if b[4] <= 0: bombs.erase(b); b[5].queue_free(); horde.blast(Vector2(p.x, p.z), b[2], b[3])
+		if b[4] <= 0: bombs.erase(b); b[5].queue_free(); var was := kills; horde.blast(Vector2(p.x, p.z), b[2], b[3]); deeds.best("thumper", kills - was)
 func shake(a: float) -> void:
 	if pad and rumble and a > .04 and a > shaken: Input.start_joy_vibration(pad_id, minf(1, a * .7), minf(1, a * a * 1.2), .08 + a * .22)
 	shaken = minf(1.1, maxf(shaken, a * float(opt.shake)))
@@ -509,6 +522,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			if e.keycode == KEY_ESCAPE: ui.close_opts()
 			else: ui.page(-1 if e.keycode == KEY_Q else 1)
 		elif e.keycode == KEY_ESCAPE and (ui.modes.visible or ui.files.visible): ui.shut()
+		elif ui.loadp.visible:
+			if e.keycode == KEY_ESCAPE: ui.close_kit()
+			elif e.keycode in [KEY_Q, KEY_E]: ui.turn_kit(-1 if e.keycode == KEY_Q else 1)
 		elif ui.crewp.visible:
 			if e.keycode in [KEY_ESCAPE, KEY_T]: ui.close_crew()
 		elif e.keycode == KEY_ESCAPE and camp.building: camp.toggle()
@@ -562,6 +578,12 @@ func pad_press(b: int) -> void:
 		return
 	if ui.modes.visible or ui.files.visible:
 		if b == JOY_BUTTON_B: ui.shut()
+		return
+	if ui.loadp.visible:
+		if b == JOY_BUTTON_B: ui.close_kit()
+		elif b == JOY_BUTTON_LEFT_SHOULDER: ui.turn_kit(-1)
+		elif b == JOY_BUTTON_RIGHT_SHOULDER: ui.turn_kit(1)
+		elif b == JOY_BUTTON_START: ui.start_run()
 		return
 	if ui.crewp.visible:
 		if b in [JOY_BUTTON_B, JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_START]: ui.close_crew()
@@ -687,7 +709,7 @@ func step(d: float) -> void:
 		if fire and not camp.held: camp.build()
 		camp.held = fire; fire = false; nade = false
 	noise = maxf(0, noise - d); player.run(d, mv, fire, nade, evade); camp.run(d)
-	level.flow(player.p); horde.run(d * items.pace); items.run(d); run_bombs(d); run_drops(d)
+	level.flow(player.p); horde.run(d * items.pace); items.run(d); run_bombs(d); run_drops(d); deeds.run()
 	if player.hp <= 0 or state != "play": return
 	if idx in [5, 6]: hours(d)
 	for q: Array in queue.duplicate():
@@ -705,7 +727,7 @@ func step(d: float) -> void:
 	var close := 0
 	for m in horde.mons: if m.kind != "nest" and m.p.distance_squared_to(player.p) < 200: close += 1
 	sfx.want = clampf(close / 12.0, 0, 1) if boss == null else 1.0
-	if camp.on and camp.rest <= 0 and queue.is_empty() and horde.mons.is_empty(): camp.breathe()
+	if camp.on and camp.rest <= 0 and queue.is_empty() and horde.mons.is_empty(): deeds.wave_done(); camp.breathe()
 	if surv and not camp.on and queue.is_empty() and horde.mons.is_empty() and not bot and part == "": to_shop()
 	if boss:
 		frenzy += d
@@ -788,6 +810,8 @@ func script_run() -> void:
 		"store": await try_store()
 		"back", "back2", "back3", "back4": await try_back()
 		"hold": await try_hold()
+		"feats": await try_feats()
+		"kit": await try_kit()
 		"see", "see2": await try_see()
 		"crew", "crew2", "crew3": await try_crew()
 		"siege2": await try_siege(true)
@@ -944,7 +968,7 @@ func try_hero() -> void:
 func try_pad() -> void:
 	var ok := func(n: String, c: bool) -> void: print("PASS " if c else "ERROR FAIL ", n)
 	bot = false; runs.fill({}); saved = {}; await icons(); await tap(JOY_BUTTON_DPAD_DOWN); ok.call("pad noticed", pad); ok.call("menu has focus", get_viewport().gui_get_focus_owner() is Button); await wait(.2); await snap("pad_title")
-	ui.l.new.grab_focus(); await tap(JOY_BUTTON_A); await wait(.4); await tap(JOY_BUTTON_A); await wait(.4); await tap(JOY_BUTTON_A); await wait(.8); ok.call("A starts the game", state == "play")
+	ui.l.new.grab_focus(); await tap(JOY_BUTTON_A); await wait(.4); await tap(JOY_BUTTON_A); await wait(.4); await tap(JOY_BUTTON_A); await wait(.4); ok.call("then the loadout", ui.loadp.visible); await tap(JOY_BUTTON_START); await wait(.8); ok.call("Start starts the game", state == "play")
 	await arena(); pad = true; for id in ["judge", "hornet", "limpet", "winter"]: player.give(id, 100)
 	var p0 := player.p; joy(JOY_AXIS_LEFT_X, 1); await wait(.5); var mv := player.p - p0; ok.call("left stick moves right", mv.length() > 1 and absf(mv.angle_to(Vector2(1, -1))) < .3); joy(JOY_AXIS_LEFT_X, 0)
 	joy(JOY_AXIS_RIGHT_Y, -1); await wait(.4); ok.call("right stick aims up", absf(player.aim.angle_to(Vector2(-1, -1))) < .1); joy(JOY_AXIS_RIGHT_Y, 0)
@@ -1004,7 +1028,7 @@ func try_hold() -> void:
 	camp.rest = 0; next_wave(); queue.clear(); later(0, "husk", c + Vector2(4, 0)); await wait(.2); camp.hp = 5; camp.strike(c + Vector2(1.6, 0), 50); await wait(.3); tell("losing the generator ends it", state == "end"); await wait(1.2); await snap("hold_lost")
 func try_files() -> void:
 	bot = false; await icons(); runs.fill({}); saved = {}; to_title(); await wait(.4); pad = true; ui.device(); tell("no save, no continue", not ui.l.cont.visible and not ui.l.load.visible)
-	ui.l.new.grab_focus(); await tap(JOY_BUTTON_A); await wait(.6); tell("A opens new game", ui.modes.visible); await tap(JOY_BUTTON_DPAD_DOWN); await wait(.3); await snap("files_modes"); await tap(JOY_BUTTON_B); await wait(.2); tell("B goes back", ui.title.visible); await tap(JOY_BUTTON_A); await wait(.3); await tap(JOY_BUTTON_A); await wait(.3); tell("then pick a slot", ui.files.visible); await tap(JOY_BUTTON_DPAD_DOWN); await tap(JOY_BUTTON_A); await wait(.6)
+	ui.l.new.grab_focus(); await tap(JOY_BUTTON_A); await wait(.6); tell("A opens new game", ui.modes.visible); await tap(JOY_BUTTON_DPAD_DOWN); await wait(.3); await snap("files_modes"); await tap(JOY_BUTTON_B); await wait(.2); tell("B goes back", ui.title.visible); await tap(JOY_BUTTON_A); await wait(.3); await tap(JOY_BUTTON_A); await wait(.3); tell("then pick a slot", ui.files.visible); await tap(JOY_BUTTON_DPAD_DOWN); await tap(JOY_BUTTON_A); await wait(.4); await tap(JOY_BUTTON_START); await wait(.6)
 	tell("campaign starts in slot 2", state == "play" and mode == "story" and slot == 1 and not runs[1].is_empty() and runs[0].is_empty())
 	horde.clear(); queue.clear(); god = true; player.cash = 4321; set_pause(true); await wait(.2); ui.l.psave.grab_focus(); await tap(JOY_BUTTON_A); await wait(.3); for i in 2: await tap(JOY_BUTTON_DPAD_DOWN)
 	await tap(JOY_BUTTON_A); await wait(.3); tell("saved into slot 4", runs[3].get("cash", 0) == 4321); await snap("files_save"); await tap(JOY_BUTTON_DPAD_UP); await tap(JOY_BUTTON_DPAD_UP); await tap(JOY_BUTTON_A); await wait(.2); tell("asks before overwriting", ui.sure == 1 and runs[1].cash != 4321); await tap(JOY_BUTTON_B); await wait(.2); tell("back in pause", ui.pause.visible); set_pause(false)
@@ -1075,3 +1099,43 @@ func try_see() -> void:
 			horde.clear()
 			tell("%s %s the wall" % [Level.THEMES[i].name, "in front of" if k == "front" else k], veil < .01 if k == "front" else veil > .99, "veil %.2f" % veil); await snap("see_%d_%s" % [i, k])
 	begin("hold"); player.p = camp.c + Vector2(2.4, 2.4); await wait(.6); tell("generator solid in front", camp.ghostly < .01); player.p = camp.c - Vector2(1.6, 1.6); await wait(.6); tell("glass when hidden", camp.ghostly > .6); await snap("see_gen")
+## Pulls off feats the way a player would and checks what they unlock.
+func try_feats() -> void:
+	bot = false; god = false; await icons(); begin("story", 0); tell("nothing unlocked at first", deeds.count() == 0); tell("first run is the old one", player.own.size() == 1 and player.own.has("nine") and player.gear.is_empty() and player.kits.nailer == 1)
+	var pen := func() -> void: horde.clear(); queue.clear(); player.p = level.slide(level.centre(0), .6); player.hp = player.top; player.target = player.p + Vector2(5, 0); player.aim = Vector2(1, 0)
+	begin("surv", 1); await wait(.3); pen.call(); for i in 9: horde.add("gnawer", player.p + Vector2(4 + .15 * i, .1 * i), false)
+	horde.blast(player.p + Vector2(4.5, .4), .1, 1); lob(player.p, player.p + Vector2(4.5, .4), 4, 400, false); await wait(1.6); tell("one grenade", deeds.open("thumper"), str(deeds.n.get("thumper")))
+	pen.call(); for i in 10: var m := horde.add("husk", player.p + Vector2(1.2 + .1 * i, 0), false); m.state = "reel"; m.t = 0; player.exe = {}; player.use_glory(); await wait(.75); horde.clear(); player.hp = player.top
+	tell("ten glory kills", deeds.open("pistols"), str(deeds.n.get("pistols")))
+	pen.call(); var b := horde.add("brute", player.p + Vector2(4, 0), false); b.state = "stun"; b.t = 0; horde.hurt(b, 99999, Vector3(1, 0, 0), Vector3(b.p.x, 1, b.p.y), "bullet"); tell("stunned Brute", deeds.open("judge"))
+	pen.call(); player.hp = 9; await wait(.15); tell("not yet", not deeds.open("leech")); player.hp = player.top; await wait(.15); tell("back from the brink", deeds.open("leech"))
+	pen.call(); player.fury = 1; player.use_rage(); for i in 26: var m := horde.add("gnawer", player.p + Vector2(1.2, 0), false); if i == 0: m.y = 1.0
+	await wait(.05); for m: Horde.Mon in horde.mons.duplicate(): horde.hurt(m, 9999, Vector3(1, 0, 0), Vector3(m.p.x, .5, m.p.y), "fist")
+	tell("rage and fists", deeds.open("grinder") and deeds.open("butcher"), str(deeds.n)); await wait(.6); await snap("feat_toast")
+	player.rage = 0; pen.call(); player.armour = 100; for i in 12: player.dash = .2; player.hurt(9, player.p + Vector2(1, 0))
+	tell("dodges", deeds.open("echo")); player.dash = 0; for i in 5: player.armour = 100; player.hp = player.top; player.exe = {}; player.air = 0; player.hurt(90, player.p + Vector2(1, 0))
+	tell("plates soak", deeds.open("bulwark"), str(deeds.n.get("bulwark"))); player.hp = player.top; for i in 3: prop("barrel", player.p + Vector2(9 + i, 5), 25); prop_hurt(props.back(), 99)
+	tell("barrel chain", deeds.open("rainmaker")); player.kits.nailer = 3; for i in 3: player.aim = Vector2.from_angle(i * 2.1); player.tur = "nailer"; player.cd = 0; player.use_turret()
+	await wait(.1); tell("three turrets", deeds.open("coil"), str(items.turrets.size())); pen.call(); items.reset()
+	var ch := horde.add("brute", player.p + Vector2(6, 0), false); for i in 9: var m := horde.add("gnawer", player.p + Vector2(4.6 - .3 * i, .1), false); m.hp = 5
+	player.p += Vector2(0, 3); ch.state = "charge"; ch.t = 0; ch.dash = Vector2(-1, 0); ch.struck = true; await wait(.8); tell("trampled friends", deeds.open("limpet"), str(deeds.n.get("limpet")))
+	pen.call(); wave = 3; deeds.clean = false; to_shop(); tell("hurt, so no", not deeds.open("carapace")); state = "play"; deeds.clean = true; to_shop(); tell("clean wave", deeds.open("carapace")); wave = 9; leave_shop(); tell("wave ten", wave == 10 and deeds.open("eye"))
+	combo = 59; combo_t = 9; pen.call(); var h := horde.add("husk", player.p + Vector2(3, 0), false); horde.hurt(h, 9999, Vector3(1, 0, 0), Vector3(h.p.x, 1, h.p.y), "bullet"); tell("streak", deeds.open("ripsaw"))
+	begin("story", 0); clock = 100; nests = 1; open_exit(); tell("quick nests", deeds.open("crematory")); to_shop(); leave_shop(); tell("first sector", deeds.open("carbine") and idx == 1)
+	begin("back"); god = true; await wait(.3); pen.call(); shift = .02; await wait(.3); tell("lights out", night and deeds.quiet); shift = .02; await wait(.2); tell("quiet blackout", deeds.open("winter")); shift = 99
+	pen.call(); horde.add("grin", player.p + Vector2(4, 0), false); player.target = player.p + Vector2(6, 0); var c0: float = deeds.n.get("clock", 0.0); await wait(2); var c1: float = deeds.n.get("clock", 0.0); tell("staring counts real seconds", c1 - c0 > 1.4 and c1 - c0 < 2.4, "%.2f" % (c1 - c0)); deeds.add("clock", 20)
+	begin("store"); deep = 2; to_shop(); leave_shop(); tell("third floor", deeds.open("sinkhole"))
+	begin("hold"); wave = 5; camp.crew[1].hp = 0; deeds.wave_done(); tell("one down, so no", not deeds.open("heart")); camp.crew[1].hp = 9; deeds.wave_done(); tell("all standing", deeds.open("heart"))
+	begin("story", 4); await wait(.3); horde.hurt(boss, 999999, Vector3(1, 0, 0), Vector3(boss.p.x, 1, boss.p.y), "bullet"); for i in 8: if not deeds.open("hornet"): deeds.add("hornet")
+	tell("everything can be unlocked", deeds.count() == Deeds.LIST.size(), "%d missing %s" % [deeds.count(), Deeds.LIST.keys().filter(func(k: String) -> bool: return not deeds.open(k))])
+	tell("every piece has a condition", Deeds.SLOTS.all(func(q: Array) -> bool: return deeds.pieces(q[0]).all(func(k: String) -> bool: return k in Deeds.FREE or Deeds.LIST.has(k))))
+## Walks the loadout screen with a pad.
+func try_kit() -> void:
+	bot = false; god = true; runs.fill({}); saved = {}; await icons(); to_title(); await wait(.4); pad = true; ui.device(); for k: String in ["pistols", "judge", "carbine", "thumper", "clock", "echo", "coil"]: deeds.got[k] = true
+	deeds.fresh_ = {judge = true}; deeds.n = {ripsaw = 41.0, hornet = 3.0}; ui.l.new.grab_focus(); for i in 3: await tap(JOY_BUTTON_A); await wait(.4)
+	tell("loadout opens", ui.loadp.visible and state == "title"); await wait(.8); await snap("kit_side"); await tap(JOY_BUTTON_DPAD_RIGHT); await tap(JOY_BUTTON_DPAD_DOWN); await tap(JOY_BUTTON_A); tell("pad takes a sidearm", deeds.kit.side == "judge", deeds.kit.side)
+	await tap(JOY_BUTTON_RIGHT_SHOULDER); await wait(.6); await snap("kit_main"); await tap(JOY_BUTTON_DPAD_RIGHT); await tap(JOY_BUTTON_DPAD_RIGHT); await tap(JOY_BUTTON_A); tell("pad takes a main gun", deeds.kit.main == "carbine", deeds.kit.main); await tap(JOY_BUTTON_DPAD_RIGHT); await tap(JOY_BUTTON_A); tell("locked stays locked", deeds.kit.main == "carbine" and ui.klook == "ripsaw", ui.klook); await wait(.8); await snap("kit_locked")
+	for q: Array in [["relic", "clock"], ["wear", "echo"], ["tur", "coil"]]: await tap(JOY_BUTTON_RIGHT_SHOULDER); await wait(.2); for e: Array in ui.kcards: if e[1] == q[1]: e[0].grab_focus(); await tap(JOY_BUTTON_A); await wait(.7); await snap("kit_" + q[0]); tell("takes " + q[1], deeds.kit[q[0]] == q[1])
+	await tap(JOY_BUTTON_B); await wait(.3); tell("B goes back to the slots", ui.files.visible and runs[0].is_empty()); await tap(JOY_BUTTON_A); await wait(.3); await tap(JOY_BUTTON_START); await wait(.7)
+	tell("you start with it", state == "play" and player.own.get("judge", 0) == 48 and player.own.get("carbine", 0) == 240 and player.relic == "clock" and player.wear == "echo" and player.kits.nailer == 0 and player.kits.coil == 1 and player.w().id == "carbine", str(snapshot(0))); await snap("kit_play")
+	begin("hold"); tell("works in Holdout too", player.own.has("shotgun") and player.own.has("judge") and player.relic == "clock"); deeds.write("user://selftest_kit.cfg"); var k := deeds.kit.duplicate(); deeds.got = {}; deeds.kit = Deeds.START.duplicate(); deeds.read("user://selftest_kit.cfg"); DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_kit.cfg")); tell("survives the disk", deeds.kit == k and deeds.got.has("judge")); deeds.got.erase("judge"); deeds.tidy(); tell("locked gear is dropped", deeds.kit.side == "nine")

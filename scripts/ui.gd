@@ -17,6 +17,7 @@ var opts := Control.new()
 var modes := Control.new()
 var files := Control.new()
 var crewp := Control.new()
+var loadp := Control.new()
 var curtain: ColorRect
 var post := ColorRect.new()
 var l := {}
@@ -34,7 +35,7 @@ func setup(game: Node) -> void:
 	var fb := StyleBoxFlat.new(); fb.bg_color = Color(0, 0, 0, .75); fb.set_border_width_all(2); fb.border_color = Color(.3, .26, .24); fb.content_margin_left = 16; var ff := fb.duplicate(); ff.border_color = BONE
 	theme.set_stylebox("normal", "LineEdit", fb); theme.set_stylebox("focus", "LineEdit", ff); theme.set_color("font_color", "LineEdit", BONE)
 	var pl := CanvasLayer.new(); pl.layer = 2; add_child(pl); post.set_anchors_preset(15); post.mouse_filter = 2; post.material = ShaderMaterial.new(); post.material.shader = load("res://shaders/post.gdshader"); pl.add_child(post)
-	for c: Control in [hud, title, shop, pause, over, opts, modes, files, crewp]: c.set_anchors_preset(15); c.theme = theme; add_child(c)
+	for c: Control in [hud, title, shop, pause, over, opts, modes, files, crewp, loadp]: c.set_anchors_preset(15); c.theme = theme; add_child(c)
 	hud.mouse_filter = 2
 	# HUD
 	label("hp", hud, "100", 60, 2, Vector2(28, -112), big); label("hpt", hud, "health", 19, 2, Vector2(150, -72)).modulate = DIM; label("nades", hud, "", 20, 2, Vector2(28, -148))
@@ -53,7 +54,7 @@ func setup(game: Node) -> void:
 		for a in 4: var u := Vector2.RIGHT.rotated(a * PI / 2); var k: float = 7 + g.player.kick * 7; cross.draw_line(u * k, u * (k + 9), Color(0, 0, 0, .6), 5); cross.draw_line(u * k, u * (k + 9), Color.WHITE, 2.4)
 		cross.draw_circle(Vector2(), 2, Color(1, .2, .12)))
 	add_child(cross); cross.visible = false
-	make_title(); make_boxes(); make_shop(); make_opts(); make_files(); make_crew()
+	make_title(); make_boxes(); make_shop(); make_opts(); make_files(); make_crew(); make_kit()
 	curtain = Slab.pane(CURTAIN, true); curtain.visible = false; add_child(curtain); marks.set_anchors_preset(15); marks.mouse_filter = 2; marks.draw.connect(draw_marks); hud.add_child(marks); device()
 const CURTAIN := "shader_type canvas_item;" + Slab.LIB + "
 uniform vec2 size = vec2(1600.0, 900.0); uniform float t = 0.0;
@@ -103,6 +104,75 @@ func make_files() -> void:
 	var f := box(plate(files, 980, 680, .97), 9); f.position = Vector2(60, 44); f.custom_minimum_size.x = 860; files.set_meta("box", f); l.filet = head(f, "Load")
 	for i in g.SLOTS: var b := slab(f, "", func() -> void: use_slot(i), 27, 64); b.val.add_theme_font_size_override("font_size", 21); b.focus_exited.connect(func() -> void: if sure == i: sure = -1; list_slots()); slot_rows.append(b)
 	l.filen = Label.new(); l.filen.custom_minimum_size = Vector2(860, 92); l.filen.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.filen.add_theme_font_size_override("font_size", 22); l.filen.modulate = Color(BONE, .85); f.add_child(l.filen); l.fileb = slab(f, "Back", func() -> void: shut(), 26, 52); l.fileb.tone = "ui_back"
+## ---------- the loadout ----------
+var to_slot := 0
+var ktab := 0
+var ktabs: Array[Slab] = [] # one per slot, with the slot's name above the piece in it
+var kgrid := GridContainer.new()
+var kcards: Array = [] # [slab, id, name, note, icon, dot]
+var klook := "" # the piece being looked at
+var kbar := Control.new()
+var kshow := TextureRect.new()
+func make_kit() -> void:
+	var r := plate(loadp, 1460, 830, .97); loadp.set_meta("box", r); head(r, "Loadout").position = Vector2(62, 26); label("kitn", r, "", 30, 0, Vector2(998, 52), big).modulate = GOLD; l.kitn.size.x = 400; l.kitn.horizontal_alignment = 2
+	var tr := HBoxContainer.new(); tr.position = Vector2(62, 128); tr.size = Vector2(1336, 76); tr.add_theme_constant_override("separation", 6); r.add_child(tr)
+	for i in Deeds.SLOTS.size():
+		var b := slab(tr, "", func() -> void: turn_kit(i - ktab), 25, 76); b.focus_mode = Control.FOCUS_NONE; b.size_flags_horizontal = 3; b.inset = 20; b.cap.offset_top = 24; b.tone = "ui_tab"; ktabs.append(b)
+		var a := Label.new(); a.text = Deeds.SLOTS[i][1]; a.position = Vector2(21, 8); a.add_theme_font_size_override("font_size", 18); a.modulate = Color(BONE, .7); a.mouse_filter = 2; b.add_child(a)
+	kgrid.columns = 4; kgrid.position = Vector2(62, 222); kgrid.add_theme_constant_override("h_separation", 8); kgrid.add_theme_constant_override("v_separation", 8); r.add_child(kgrid)
+	kshow.texture = view.get_texture(); kshow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; kshow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; kshow.position = Vector2(924, 216); kshow.size = Vector2(474, 276); kshow.mouse_filter = 2; r.add_child(kshow)
+	label("kitp", r, "", 40, 0, Vector2(934, 498), big); label("kitt", r, "", 21, 0, Vector2(935, 556)); l.kitt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.kitt.size = Vector2(462, 90); l.kitt.modulate = Color(BONE, .88)
+	kbar.position = Vector2(935, 668); kbar.mouse_filter = 2; r.add_child(kbar); kbar.draw.connect(draw_kbar)
+	l.kitb = slab(r, "Back", func() -> void: close_kit(), 26, 56, 220); l.kitb.position = Vector2(62, 744); l.kitb.size = Vector2(220, 56); l.kitb.tone = "ui_back"; label("kitk", r, "", 19, 0, Vector2(306, 760)).modulate = DIM
+	l.kitgo = slab(r, "Start", func() -> void: start_run(), 34, 62, 300); l.kitgo.position = Vector2(1098, 738); l.kitgo.size = Vector2(300, 62)
+func kit_keys() -> String: return "LB / RB  slot     A  take it     Start  go     B  back" if g.pad else "Q / E  slot     click to take it     Esc  back"
+func piece(id: String) -> String: return Arms.find(id).name if id != "" else "Nothing"
+func open_kit() -> void:
+	files.visible = false; loadp.visible = true; ktab = 0; shown = "?"; view.render_target_update_mode = SubViewport.UPDATE_ALWAYS; Sfx.play("it_ui_open", -9); arrive(loadp.get_meta("box")); fill_kit(); device()
+func close_kit() -> void: leave_kit(); files.visible = true; list_slots(); slot_rows[to_slot].grab_focus(); Sfx.play("it_ui_back", -8)
+func leave_kit() -> void: loadp.visible = false; shown = "?"; view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+func start_run() -> void: leave_kit(); g.slot = to_slot; wipe(); g.begin(chosen)
+func turn_kit(s: int) -> void: ktab = posmod(ktab + s, ktabs.size()); Sfx.play("it_ui_tab", -8); fill_kit()
+func fill_kit() -> void:
+	for c in kgrid.get_children(): kgrid.remove_child(c); c.queue_free()
+	kcards.clear(); var ids: Array = g.deeds.pieces(Deeds.SLOTS[ktab][0]); kgrid.columns = 4 if ids.size() > 6 else 2; var w := 202.0 if ids.size() > 6 else 412.0; var h := 118.0 if ids.size() > 6 else 160.0
+	for id: String in ids:
+		var b := slab(kgrid, "", func() -> void: take(id), 22, h, w); b.tone = "ui_tick"; b.quiet = true; b.focus_entered.connect(func() -> void: look(id)); var q := [b, id]
+		var t := TextureRect.new(); t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; t.mouse_filter = 2; t.position = Vector2(14, 6); t.size = Vector2(w - 28, h - 46); b.add_child(t)
+		for k in 2: var a := Label.new(); a.set_anchors_preset(15); a.offset_left = 16; a.offset_right = -16; a.offset_bottom = -8; a.vertical_alignment = 2; a.horizontal_alignment = [0, 2][k]; a.add_theme_font_size_override("font_size", [22, 18][k]); a.modulate = [BONE, GOLD][k]; a.mouse_filter = 2; b.add_child(a); q.append(a)
+		q[2].add_theme_font_override("font", big); q.append(t); kcards.append(q)
+	list_kit(); focus_kit()
+func focus_kit() -> void:
+	for q: Array in kcards: if q[1] == g.deeds.kit[Deeds.SLOTS[ktab][0]]: q[0].grab_focus(); look(q[1])
+func list_kit() -> void:
+	var d: Deeds = g.deeds; l.kitn.text = "%d of %d unlocked" % [d.count(), Deeds.LIST.size()]; l.kitk.text = kit_keys()
+	for i in ktabs.size(): ktabs[i].cap.text = piece(d.kit[Deeds.SLOTS[i][0]]); ktabs[i].bg.material.set_shader_parameter("on", 1.0 if i == ktab else 0.0); ktabs[i].cap.modulate = Color.WHITE if i == ktab else DIM
+	for q: Array in kcards:
+		var id: String = q[1]; var free_: bool = d.open(id); var mine: bool = d.kit[Deeds.SLOTS[ktab][0]] == id; q[2].text = piece(id); q[2].modulate = BONE if free_ else DIM
+		q[3].text = "Taken" if mine else "New" if d.fresh_.has(id) else "" if free_ else "%d / %d" % [int(d.n.get(id, 0)), Deeds.LIST[id][1]] if Deeds.LIST[id][1] > 1 else "Locked"; q[3].modulate = GOLD if free_ else DIM
+		q[0].bg.material.set_shader_parameter("lock", 0.0 if free_ else 1.0); q[0].bg.material.set_shader_parameter("on", 1.0 if mine else 0.0); q[4].texture = icons.get(id); q[4].modulate = Color.WHITE if free_ else Color(.02, .02, .02, .9)
+func look(id: String) -> void:
+	klook = id; present(id); var d: Deeds = g.deeds; var free_: bool = d.open(id); l.kitp.text = piece(id); kshow.modulate = Color.WHITE if free_ else Color(.03, .025, .025)
+	l.kitt.text = "How to unlock: " + Deeds.LIST[id][0] if not free_ else Arms.find(id).blurb if id != "" else {main = "Just the sidearm. You will find more on the way.", relic = "No artifact. Osk and the armoury sell them.", wear = "Bare arms. Faster to wash."}[Deeds.SLOTS[ktab][0]]
+	if d.fresh_.erase(id): d.save(); list_kit()
+	kbar.queue_redraw()
+func draw_kbar() -> void:
+	var d: Deeds = g.deeds
+	if d.open(klook) or Deeds.LIST[klook][1] <= 1: return
+	var e: Array = Deeds.LIST[klook]; var v: float = d.n.get(klook, 0.0); kbar.draw_rect(Rect2(0, 0, 462, 12), Color(0, 0, 0, .7)); kbar.draw_rect(Rect2(0, 0, 462 * minf(1, v / e[1]), 12), GOLD); kbar.draw_string(body, Vector2(0, 38), "%d of %d  %s" % [int(v), e[1], e[2]], 0, -1, 19, DIM)
+func take(id: String) -> void:
+	if g.deeds.choose(Deeds.SLOTS[ktab][0], id): Sfx.play("it_ui_ok", -7); list_kit()
+	else: Sfx.play("nope", -10)
+## Slides in while you play when a feat unlocks something.
+var toast: Control
+var toast_t := 0.0
+func run_toast(d: float) -> void:
+	if toast == null:
+		toast = Slab.pane(Slab.PLATE); toast.size = Vector2(430, 104); toast.material.set_shader_parameter("drip", .25); toast.material.set_shader_parameter("size", toast.size); hud.add_child(toast); toast.position = Vector2(-460, 150); var t := TextureRect.new(); t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; t.position = Vector2(18, 18); t.size = Vector2(120, 68); t.mouse_filter = 2; toast.add_child(t); l.toasti = t
+		label("toastn", toast, "", 32, 0, Vector2(152, 20), big); label("toastt", toast, "Unlocked for your loadout", 18, 0, Vector2(153, 62)).modulate = GOLD
+	if not hud.visible or g.state != "play": return
+	if toast_t <= 0 and not g.deeds.news.is_empty(): var id: String = g.deeds.news.pop_front(); toast_t = 4.2; l.toastn.text = piece(id); l.toasti.texture = icons.get(id); Sfx.play("upgrade", -6)
+	toast_t = maxf(0, toast_t - d); toast.position.x = lerpf(toast.position.x, 24.0 if toast_t > .4 else -460.0, 1 - exp(-d * 10))
 ## ---------- the crew ----------
 var crew_rows: Array = [] # [upgrade slab, order slab, name, note, pips]
 var cview := SubViewport.new()
@@ -155,9 +225,10 @@ func use_slot(i: int) -> void:
 		if not full: Sfx.play("nope", -10); return
 		g.slot = i; g.saved = g.runs[i]; wipe(); g.resume(); return
 	if full and sure != i and not (want == "save" and i == g.slot): sure = i; list_slots(); Sfx.play("it_ui_tick", -6); return
-	sure = -1; g.slot = i
-	if want == "save": g.keep_run(); list_slots(); Sfx.play("it_ui_ok", -5); l.filen.text = "Saved in slot %d." % (i + 1); return
-	wipe(); g.begin(chosen)
+	sure = -1
+	if want == "new": to_slot = i; open_kit(); return
+	g.slot = i
+	if want == "save": g.keep_run(); list_slots(); Sfx.play("it_ui_ok", -5); l.filen.text = "Saved in slot %d." % (i + 1)
 func open_sub(c: Control) -> void:
 	if c == files and modes.visible: modes.visible = false
 	else: parent = title if title.visible else pause; parent.visible = false
@@ -280,7 +351,7 @@ func present(id: String) -> void:
 	if w.group == 6: vcam.size = 2.5; vcam.position = Vector3(1.4, 1.9, 3); vcam.look_at(Vector3(0, 1.02, 0))
 func words(k: int) -> String: var t: String = g.KIT[k].text; return t % g.kit_now(k) if t.contains("%") else t
 func spin_model(d: float) -> void:
-	if not shop.visible: return
+	if not shop.visible and not loadp.visible: return
 	var me := measure(Arms.find(shown)); for i in me.size(): bars_now[i] = lerpf(bars_now[i], me[i], 1 - exp(-d * 9))
 	facts.queue_redraw()
 	vt += d; vbody.rotation.y = sin(vt * .7) * .7
@@ -341,7 +412,7 @@ func device() -> void:
 	l.keys.text = "A  select     B  back" if pad else "Click to select     M  mute     F11  window"
 	l.shopk.text = "LB / RB  page     A  buy or equip     Start  go" if pad else "Q / E  page     click to buy or equip"
 	l.optk.text = "LB / RB  page     left / right  change     B  back" if pad else "Q / E  page     left / right or click  change     Esc  back"
-	help.queue_redraw()
+	help.queue_redraw(); if loadp.visible: l.kitk.text = kit_keys()
 	if g.state in ["title", "shop", "pause", "end", "crew"]: Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if pad else Input.MOUSE_MODE_VISIBLE
 	if pad: focus_first()
 func focus_first() -> void:
@@ -349,6 +420,7 @@ func focus_first() -> void:
 	if opts.visible: page(0)
 	elif modes.visible: modes.get_meta("box").get_child(1).grab_focus()
 	elif crewp.visible: crew_rows[0][0].grab_focus()
+	elif loadp.visible: focus_kit()
 	elif files.visible: slot_rows[g.slot].grab_focus()
 	elif title.visible: (l.cont if l.cont.visible else l.new).grab_focus()
 	elif shop.visible and goods.size() > 0: goods[0][0].grab_focus()
@@ -407,11 +479,12 @@ func draw_marks() -> void:
 		if on: marks.draw_string(big, o + Vector2(-20, 8), "A" if g.pad else "F", 1, 40, 21, BONE)
 var kit := Control.new()
 func show_only(c: Control) -> void:
-	for q: Control in [hud, title, shop, pause, over, opts, modes, files, crewp]: q.visible = q == c or (q == hud and c == pause)
+	for q: Control in [hud, title, shop, pause, over, opts, modes, files, crewp, loadp]: q.visible = q == c or (q == hud and c == pause)
 	cross.visible = c == hud; Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if c == hud or g.pad else Input.MOUSE_MODE_VISIBLE
 	if c == shop: tab = 0 if goods.is_empty() else tab; turn(0)
 	if c == title: arrive(l.menu)
 	if c in [pause, over]: arrive(c.get_meta("box"))
+	if c == shop: view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	if g.pad: focus_first()
 func say(t: String, s := 2.2) -> void: l.msg.text = t; msg_t = s
 func _process(d: float) -> void:
@@ -427,7 +500,7 @@ func tick(d: float) -> void:
 	if g.camp.on: bars.boss[0].size.x = 600 * maxf(0, g.camp.hp / Camp.FULL)
 	if b: bars.boss[0].size.x = 600 * maxf(0, b.hp / b.top)
 	if crewp.visible and cbody.multimesh: vt += d; cbody.rotation.y = .35 + sin(vt * .7) * .5; cbody.multimesh.set_instance_custom_data(0, Color(Lib.frame("idle", vt * .3), 0, 0, 0))
-	marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: cross.position = cross.get_viewport().get_mouse_position() if not g.pad else g.cam.unproject_position(Vector3(p.target.x, 1.05, p.target.y))
+	run_toast(d); marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: cross.position = cross.get_viewport().get_mouse_position() if not g.pad else g.cam.unproject_position(Vector3(p.target.x, 1.05, p.target.y))
 	cross.queue_redraw(); map.queue_redraw()
 	post.material.set_shader_parameter("hurt", p.hurt_t); post.material.set_shader_parameter("low", clampf(1 - p.hp / 35, 0, 1) if g.state == "play" else 0.0)
 func draw_map() -> void:

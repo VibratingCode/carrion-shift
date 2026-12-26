@@ -69,10 +69,11 @@ func give(id: String, n: int) -> void:
 	if not own.has(id): own[id] = 0
 	if own[id] >= 0: own[id] = mini(own[id] + n, 9999)
 func hurt(d: float, from: Vector2, soft := false) -> void:
+	if hp > 0 and dash > 0 and not soft and d > 0: g.deeds.add("echo")
 	if hp <= 0 or dash > 0 or not exe.is_empty() or air > 0 or g.god: return
 	if rage > 0: d *= .35
 	d = g.items.guard(d * g.pain, from, soft)
-	var a := minf(armour, d * .65); armour -= a; hp -= d - a
+	var a := minf(armour, d * .65); armour -= a; hp -= d - a; g.deeds.clean = false; if a > 0: g.deeds.add("bulwark", a)
 	flash = 1; hurt_t = minf(1, hurt_t + d * .035 + .03)
 	if not soft:
 		var u := (p - from).normalized(); g.fx.spray(Vector3(p.x, 1.2, p.y), Vector3(u.x, .3, u.y), clampi(int(d * .7), 3, 14), 4, false, .4, .04); Sfx.play("hurt", -6, 1, .2); g.shake(minf(.4, d * .02))
@@ -146,7 +147,7 @@ var kits := {nailer = 0, coil = 0, butcher = 0}
 var tur := "nailer"
 func st() -> Dictionary: return sts[w().id]
 func shoot(q: Dictionary) -> void:
-	cd = q.rate; firing = true; kick = 1
+	cd = q.rate; firing = true; kick = 1; g.deeds.quiet = false
 	if own[q.id] > 0: own[q.id] -= 1
 	side = (side + 1) % guns[cur].size(); var s := st(); s.n += 1; s.since = 0.0; s.sides[side] = 0.0
 	g.items.fire(q, tip(side), side, s)
@@ -183,7 +184,8 @@ func run_glory(d: float) -> void:
 	var spot: Vector2 = m.p - u * (m.k.r * (.55 if exe.kind == 3 else 1.0) + .52); p = g.level.slide((exe.from as Vector2).lerp(spot, smoothstep(0, .3, t)), R)
 	for at: float in ([.42, .6, .78] if exe.kind == 3 else [.55]):
 		if was < at and t >= at:
-			exe.hit += 1; var last: bool = exe.kind != 3 or exe.hit == 3; g.shake(.35 if not last else .7); Sfx.hit("it_glory" if last else "it_punch_hit", m.p, 1)
+			exe.hit += 1; var last: bool = exe.kind != 3 or exe.hit == 3; if last and not m.dead: g.deeds.add("pistols")
+			g.shake(.35 if not last else .7); Sfx.hit("it_glory" if last else "it_punch_hit", m.p, 1)
 			var c := Vector3(m.p.x, (m.lib.meta.h as float) * m.size * .7, m.p.y)
 			if not last: g.fx.spray(c, Vector3(0, .8, 0), 30, 6, m.k.ichor, .8, .07); g.fx.chunks(c, Vector3.UP, 4, 5, m.k.ichor, .07)
 			elif not m.dead:
@@ -197,7 +199,7 @@ func use_slam() -> void:
 func use_rage() -> void:
 	if hp <= 0 or rage > 0: return
 	if fury < 1: Sfx.play("nope", -12, .8, .3); return
-	rage = RAGE; fist_t = 9; g.items.snd("rage", p, 3); g.shake(.6); g.slowmo = .2; hp = minf(top, hp + 20); g.items.aura()
+	g.deeds.rage_n = 0; rage = RAGE; fist_t = 9; g.items.snd("rage", p, 3); g.shake(.6); g.slowmo = .2; hp = minf(top, hp + 20); g.items.aura()
 	for m: Horde.Mon in g.horde.near(p, 5): if not m.dead and m.k.mass < 90: m.push += (m.p - p).normalized() * 9 / sqrt(m.k.mass)
 func use_relic() -> void:
 	if relic == "" or hp <= 0: return

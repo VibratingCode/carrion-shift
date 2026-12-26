@@ -218,7 +218,7 @@ func run(d: float) -> void:
 					m.p = lv.slide(m.p, minf(k.r, .95)); continue
 				m.yaw = atan2(m.dash.x, m.dash.y); m.p += m.dash * 11.5 * d * slow
 				for o: Mon in near(m.p, 2.2): # it does not go round its friends
-					if o != m and not o.dead and o.k.mass < 3 and o.y <= 0 and o.p.distance_to(m.p) < k.r + o.k.r: o.push += (o.p - m.p).normalized() * 9; o.vy = 4; o.y = .01; hurt(o, 30, Vector3(m.dash.x, .5, m.dash.y), Vector3(o.p.x, 1, o.p.y), "slam")
+					if o != m and not o.dead and o.k.mass < 3 and o.y <= 0 and o.p.distance_to(m.p) < k.r + o.k.r: o.push += (o.p - m.p).normalized() * 9; o.vy = 4; o.y = .01; hurt(o, 30, Vector3(m.dash.x, .5, m.dash.y), Vector3(o.p.x, 1, o.p.y), "slam"); if o.dead: g.deeds.add("limpet")
 				if far < 2 and not m.struck: m.struck = true; pl.hurt(k.dmg * 1.1, m.p); pl.push += m.dash * 16; g.shake(.7); Sfx.hit("crush", m.p, 3, .6)
 				if int(m.t * 7) != int((m.t - d) * 7): g.shake(.12); Sfx.hit("thud", m.p, -2, .6)
 				var wall := lv.slide(m.p, k.r).distance_to(m.p) > .02
@@ -300,7 +300,7 @@ func think(m: Mon, to: Vector2, far: float, pl: Player, d: float) -> void:
 			elif far < 8: m.rush = 2.0; m.mind = 0; note("pounce"); Sfx.hit("screech", m.p, -3, 1.6)
 		"grin": # cannot move while you look at it. Never look away
 			m.stare = true
-			if watched > .86 and far < 15: m.go = Vector2(); m.gait = 0; m.cd = maxf(m.cd, .25); note("held by the eyes")
+			if watched > .86 and far < 15: m.go = Vector2(); m.gait = 0; m.cd = maxf(m.cd, .25); note("held by the eyes"); g.deeds.add("clock", d)
 		"brute": m.gait = 1.0 if far > 5 else 1.25
 		"matriarch": # hides behind her children while there are any, then comes herself
 			if m.hp < m.top * .35: m.gait = 1.5

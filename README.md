@@ -21,7 +21,7 @@ The new files land in `dist/`. `python tools/public.py v8 v5 v6 v7` then gathers
 
 ## Play it
 
-Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/latest) and run it. Windows only. Windows may warn you about it, because the file isn't signed.
+Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/latest), unpack it and run `Carrion Shift.exe`. Windows only. Windows may warn you about it, because the file isn't signed.
 
 ## Ways to play
 

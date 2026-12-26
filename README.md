@@ -8,7 +8,7 @@ An isometric horde shooter in the spirit of the old Alien Shooter games: high-po
 
 ## Launcher and updates
 
-`Carrion Shift.exe` is a launcher. Pick a version, or leave it on "Always the newest", and press play. Each version is a data file, and an update only holds what changed since the one before. All versions share one engine file and your saves. Before a different version starts, your saves are copied to `backups`.
+`Carrion Shift.exe` is a launcher. Pick a version, or leave it on "Always the newest", and press play. Each version is a data file, and an update only holds what changed since the one before. All versions share one engine file and your saves. Before a different version starts, your saves are copied to `backups`. The launcher also updates itself: it fetches a newer one, checks it, swaps it in and restarts. If the new one does not start, the old one comes back.
 
 To make a version, export the data, write its notes and run the release tool:
 
@@ -17,7 +17,7 @@ godot --headless --path . --export-pack Windows build/CarrionShift.pck
 python tools/release.py build/CarrionShift.pck v8 "Title" tools/notes/v8.txt
 ```
 
-The new files land in `dist/`. `python tools/public.py v8 v5 v6 v7` then gathers everything one GitHub release needs in `dist/public`. The launcher reads `versions.json` from the latest release, so every release needs one. Only a change to the launcher itself needs `tools/launcher_build.sh`.
+The new files land in `dist/`. `python tools/public.py v8 v5 v6 v7` then gathers everything one GitHub release needs in `dist/public`. The launcher reads `versions.json` from the latest release, so every release needs one. Only a change to the launcher itself needs `tools/launcher_build.sh`: raise `BUILD` in `launcher/main.gd` first, or nobody gets it. `tools/launcher_update_test.py` tries the update in every good and bad way.
 
 ## Play it
 

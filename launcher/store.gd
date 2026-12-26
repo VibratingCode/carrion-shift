@@ -3,7 +3,7 @@ class_name Store extends RefCounted
 ## versions/<id>/CarrionShift.pck is the game's data. The engine next to it is a second name for the launcher's own file, so it takes no space.
 var root := ""
 var all: Array[Dictionary] = [] # oldest first
-var prefs := {pick = "latest", last = ""}
+var prefs := {pick = "latest", last = "", skip = ""} # skip: a launcher build that would not start here
 func _init(at: String) -> void:
 	root = at; DirAccess.make_dir_recursive_absolute(root + "/versions")
 	var p: Variant = read(root + "/launcher.json"); if p is Dictionary: for k: String in prefs: if p.get(k) is String: prefs[k] = p[k]
@@ -16,6 +16,11 @@ static func good(id: String) -> bool: var r := RegEx.create_from_string("^v[0-9]
 static func piece(v: Variant) -> bool: return v is Dictionary and v.get("file") is String and v.get("size") is float and not v.file.contains("..") and not v.file.contains(":") and not v.file.begins_with("/")
 static func fits(v: Variant) -> bool:
 	return v is Dictionary and v.get("id") is String and good(v.id) and v.get("title") is String and v.get("date") is String and v.get("notes") is Array and v.get("sha256") is String and v.get("size") is float and (not v.has("full") or piece(v.full)) and (not v.has("patch") or piece(v.patch) and v.patch.get("from") is String)
+## What a list says about the launcher itself: its build number, its data and its engine.
+static func lifts(v: Variant) -> bool:
+	if not (v is Dictionary and v.get("build") is float): return false
+	for k: String in ["data", "engine"]: if not (piece(v.get(k)) and v[k].get("sha256") is String): return false
+	return true
 static func rank(id: String) -> int:
 	var n := 0; var p := id.substr(1).split(".")
 	for i in 3: n = n * 1000 + (int(p[i]) if i < p.size() else 0)

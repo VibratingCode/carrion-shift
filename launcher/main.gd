@@ -5,6 +5,8 @@ const DIM := Color(.66, .58, .53)
 const GOLD := Color(.97, .77, .26)
 const LIST := "https://github.com/VibratingCode/carrion-shift/releases/latest/download/versions.json"
 const FILES := "https://github.com/VibratingCode/carrion-shift/releases/download/"
+const BUILD := 2 # raise this with every change to the launcher, or nobody gets it
+const PARTS := {data = ".pck", engine = ".exe"}
 const PICS := {v4 = "store", v5 = "crew", v6 = "loadout", v7 = "campaign"}
 var store: Store
 var big := SystemFont.new()
@@ -45,8 +47,12 @@ func _ready() -> void:
 	go = slab(self, "Play", press, 34, 66); go.position = Vector2(462, 608); go.size = Vector2(440, 66); drop = slab(self, "Remove", remove, 24, 66); drop.position = Vector2(914, 608); drop.size = Vector2(246, 66); drop.tone = "ui_back"
 	line = text(self, "", 18, Vector2(462, 682)); line.modulate = DIM; line.size.x = 698
 	web.use_threads = true; web.max_redirects = 8; web.accept_gzip = false; add_child(web)
-	fill(); go.grab_focus(); if arg.has("test"): test()
-	else: look_up()
+	var mine := text(self, "Launcher %d" % BUILD, 16, Vector2(48, 684)); mine.modulate = Color(DIM, .7)
+	fill(); go.grab_focus(); if arg.has("test"): test(); return
+	if arg.has("once"): await settle()
+	else: settle()
+	await look_up()
+	if arg.has("once") and not leaving: var o := FileAccess.open(arg.once, FileAccess.READ_WRITE if FileAccess.file_exists(arg.once) else FileAccess.WRITE); o.seek_end(); o.store_line("%d|%s" % [BUILD, line.text]); o.close(); get_tree().quit()
 ## Next to the launcher if that can be written to, otherwise in the user's own folder.
 func home() -> String:
 	if arg.has("root"): return arg.root
@@ -76,17 +82,20 @@ func show_() -> void:
 	if v.is_empty(): name_.text = "Nothing here yet"; when.text = ""; notes.text = "The launcher needs the internet once, to fetch the game."; go.cap.text = "Try again"; go.val.text = ""; pic.texture = load("res://pics/title.jpg"); return
 	name_.text = v.id + "  " + v.title; when.text = v.date; notes.text = "\n".join(v.notes.map(func(s: Variant) -> String: return "•  " + str(s))); pic.texture = load("res://pics/%s.jpg" % PICS.get(v.id, "title"))
 	go.cap.text = "Play" if store.has(v.id) else "Update and play" if store.plan(v.id).get("from", "") != "" else "Download and play"; go.val.text = "" if store.has(v.id) else size_of(store.plan(v.id).get("size", 0.0))
-func fetch(url: String, to := "") -> Array:
-	web.download_file = to; web.timeout = 12.0 if to == "" else 0.0
+func fetch(url: String, to := "", limit := 0.0) -> Array:
+	web.download_file = to; web.timeout = 12.0 if to == "" else limit
 	if web.request(url) != OK: return [0, PackedByteArray()]
 	var r: Array = await web.request_completed; return [r[1] if r[0] == HTTPRequest.RESULT_SUCCESS else 0, r[3]]
 func look_up() -> void:
 	busy = true; line.text = "Looking for updates"; var r := await fetch(arg.get("list", LIST)); busy = false; var had_ := store.all.map(func(v: Dictionary) -> String: return v.id)
 	var j: Variant = JSON.parse_string(r[1].get_string_from_utf8()) if r[0] == 200 else null
+	if j is Dictionary and await renew(j.get("launcher")): return
 	if j is Dictionary and j.get("versions") is Array:
 		store.merge(j.versions); for v: Variant in j.versions: if Store.fits(v) and v.has("full"): online[v.id] = true
 		var new := store.all.filter(func(v: Dictionary) -> bool: return not v.id in had_).size(); line.text = "Up to date" if new == 0 else "1 new version" if new == 1 else "%d new versions" % new
 	else: line.text = "No update list could be reached. Everything marked Ready still plays."
+	if arg.has("updated"): line.text = "The launcher was updated. " + line.text
+	elif trouble != "": line.text = trouble
 	fill()
 func press() -> void:
 	if busy: return
@@ -123,6 +132,66 @@ func remove() -> void:
 func _process(_d: float) -> void:
 	var k := clampf((had + (web.get_downloaded_bytes() if busy and goal > 0 else 0)) / goal, 0, 1) if goal > 0 else 0.0; bar.size.x = 698 * k
 func _unhandled_input(e: InputEvent) -> void: if e.is_action_pressed("ui_cancel") and not busy: get_tree().quit()
+# ---------------------------------------------------------------- the launcher's own updates
+var leaving := false
+var trouble := ""
+func own() -> String: return OS.get_executable_path().get_basename()
+## A launcher that was just swapped in says that it runs, waits for the old one to close and clears up after it.
+func settle() -> void:
+	if not OS.has_feature("template"): return
+	if arg.has("updated"):
+		for i in 3: await get_tree().process_frame
+		var o := FileAccess.open(own() + ".ok", FileAccess.WRITE); if o: o.store_string(str(BUILD)); o.close()
+		for i in 150: # the old one takes the note away once it has read it; until then its files stay
+			if not FileAccess.file_exists(own() + ".ok"): break
+			await get_tree().create_timer(.2).timeout
+	for i in 25: # its program file is free a moment after it closes
+		var stuck := false
+		for f: String in [".pck.old", ".exe.old", ".pck.new", ".exe.new", ".pck.tmp", ".exe.tmp", ".ok"]: if FileAccess.file_exists(own() + f): stuck = DirAccess.remove_absolute(own() + f) != OK or stuck
+		if not stuck or not arg.has("updated"): return
+		await get_tree().create_timer(.2).timeout
+## Fetches a newer launcher, checks it, puts it in place and hands over. True once the new one is running. In every other case this one stays, and still plays.
+func renew(l: Variant) -> bool:
+	if not OS.has_feature("template") or not Store.lifts(l) or l.build <= BUILD or arg.has("updated") or store.prefs.skip == str(int(l.build)): return false
+	busy = true; line.text = "Updating the launcher"; var need := []; var bad := []
+	await work(func() -> void: for k: String in PARTS: if FileAccess.get_sha256(own() + PARTS[k]) != l[k].sha256: need.append(k))
+	goal = 0; had = 0; for k: String in need: goal += l[k].size
+	for k: String in need:
+		var to: String = own() + PARTS[k]; var r := await fetch(arg.get("files", FILES) + l[k].file, to + ".tmp", 20 + l[k].size / 2e5); had += l[k].size
+		if r[0] != 200: bad.append("The launcher could not be updated this time."); break
+		await work(func() -> void:
+			var b := FileAccess.get_file_as_bytes(to + ".tmp").decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP); var o := FileAccess.open(to + ".new", FileAccess.WRITE)
+			if b.is_empty() or Store.sum(b) != l[k].sha256: bad.append("A launcher update was damaged and has been thrown away.")
+			elif o == null or not o.store_buffer(b): bad.append("There is no room for the launcher update."))
+		if bad: break
+	goal = 0; had = 0
+	if need and not bad:
+		line.text = "Restarting the launcher"; await get_tree().create_timer(.2).timeout
+		if not swap(need): bad.append("The launcher could not be updated this time.")
+		elif await hand_over(int(l.build)): leaving = true; get_tree().quit(); return true
+		else: back(need); store.prefs.skip = str(int(l.build)); store.keep(); bad.append("The new launcher would not start here, so this one stays.")
+	for k: String in PARTS: for f: String in [".tmp", ".new"]: if FileAccess.file_exists(own() + PARTS[k] + f): DirAccess.remove_absolute(own() + PARTS[k] + f)
+	busy = false; trouble = bad[0] if bad else ""; return false
+func work(f: Callable) -> void:
+	var t := Thread.new(); t.start(f); while t.is_alive(): await get_tree().process_frame
+	t.wait_to_finish()
+## Windows lets a running program be renamed, so the old files step aside and the new ones take their names.
+func swap(need: Array) -> bool:
+	for k: String in need:
+		var f: String = own() + PARTS[k]
+		if DirAccess.rename_absolute(f, f + ".old") != OK or DirAccess.rename_absolute(f + ".new", f) != OK: back(need); return false
+	return true
+func back(need: Array) -> void:
+	for k: String in need: var f: String = own() + PARTS[k]; if FileAccess.file_exists(f + ".old"): DirAccess.rename_absolute(f + ".old", f)
+func hand_over(build: int) -> bool:
+	var ok := own() + ".ok"; if FileAccess.file_exists(ok): DirAccess.remove_absolute(ok)
+	var more := ["--"]; more.append_array(OS.get_cmdline_user_args()); more.append_array(["--updated=%d" % build]); var pid := OS.create_process(OS.get_executable_path(), more)
+	if pid < 0: return false
+	for i in 125:
+		if FileAccess.file_exists(ok): DirAccess.remove_absolute(ok); return true
+		if not OS.is_process_running(pid): return false
+		await get_tree().create_timer(.2).timeout
+	OS.kill(pid); await gone(pid); return false
 # ---------------------------------------------------------------- self-test
 func tell(n: String, ok: bool, more := "") -> void: print("PASS " if ok else "ERROR FAIL ", n, " ", more)
 func snap(n: String) -> void:

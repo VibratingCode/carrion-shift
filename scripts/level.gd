@@ -1,0 +1,301 @@
+class_name Level extends Node3D
+## Rooms and corridors on a 2 m grid, with a 1 m flow field that leads everything to the marine.
+const T := 2.0
+const N := 40
+const SIZE := 80.0
+const M := 80
+const THEMES := [
+	{name = "Receiving", floor = Color(0.66, 0.70, 0.78), wall = Color(0.38, 0.42, 0.47), lamp = Color(.72, .86, 1), flesh = .25},
+	{name = "Waste treatment", floor = Color(0.56, 0.66, 0.51), wall = Color(0.28, 0.36, 0.27), lamp = Color(.72, 1, .55), flesh = .55},
+	{name = "Reactor ring", floor = Color(0.78, 0.65, 0.53), wall = Color(0.46, 0.32, 0.23), lamp = Color(1, .6, .28), flesh = .5},
+	{name = "Gene vault", floor = Color(0.66, 0.58, 0.78), wall = Color(0.32, 0.27, 0.42), lamp = Color(.72, .5, 1), flesh = .85},
+	{name = "The womb", floor = Color(0.78, 0.51, 0.46), wall = Color(0.38, 0.17, 0.15), lamp = Color(1, .28, .2), flesh = 1.5},
+	{name = "Ändlös", floor = Color(.95, .95, .95), wall = Color(.78, .78, .74), lamp = Color(1, .96, .88), flesh = 0.0, style = 1, tex = "floor_store"},
+	{name = "The yellow rooms", floor = Color(.86, .86, .84), wall = Color(.8, .69, .3), lamp = Color(1, .88, .5), flesh = 0.0, style = 2, tex = "floor_back"},
+	{name = "The last generator", floor = Color(.7, .66, .6), wall = Color(.4, .36, .32), lamp = Color(1, .74, .42), flesh = .12}]
+var style := 0
+var power := 1.0 # the store and the yellow rooms can lose theirs
+var what := PackedByteArray() # 0 wall, 1 storage rack, 2 showroom partition
+var core := PackedInt32Array() # a second flow field, towards the camp generator
+var open := PackedByteArray()
+var rooms: Array[Rect2i] = []
+var seen: Array[bool] = []
+var dist := PackedInt32Array()
+var start := Vector2()
+var goal := Vector2()
+var lamps: Array = []
+var last_cell := -1
+var map: ImageTexture
+var lift: Node3D
+var lift_light: OmniLight3D
+func at(i: int, j: int) -> bool: return i >= 0 and j >= 0 and i < N and j < N and open[i + j * N] == 1
+func solid(x: float, z: float) -> bool: return not at(floori(x / T), floori(z / T))
+func carve(r: Rect2i) -> void:
+	for j in range(r.position.y, r.end.y): for i in range(r.position.x, r.end.x): open[i + j * N] = 1
+func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
+	seed(sd)
+	open.resize(N * N); open.fill(0); dist.resize(M * M); what.resize(N * N); what.fill(0); style = th.get("style", 0)
+	if style > 0: sprawl()
+	elif arena:
+		rooms.append(Rect2i(6, 6, 28, 28)); carve(rooms[0])
+		for p in [[12, 12], [26, 12], [12, 26], [26, 26], [19, 10], [19, 28], [10, 19], [28, 19]]:
+			for j in 2: for i in 2: open[p[0] + i + (p[1] + j) * N] = 0
+	else:
+		for j in 3: for i in 3:
+			var w := randi_range(8, 10); var h := randi_range(8, 10)
+			rooms.append(Rect2i(1 + i * 13 + randi_range(0, 11 - w), 1 + j * 13 + randi_range(0, 11 - h), w, h))
+		for r in rooms: carve(r)
+		var links := []; var inn := [0]; var edges := []
+		for j in 3: for i in 3:
+			if i < 2: edges.append([i + j * 3, i + 1 + j * 3])
+			if j < 2: edges.append([i + j * 3, i + j * 3 + 3])
+		edges.shuffle()
+		while inn.size() < 9:
+			for e in edges:
+				if inn.has(e[0]) != inn.has(e[1]): links.append(e); inn.append(e[1] if inn.has(e[0]) else e[0]); break
+		for e in edges: if not links.has(e) and randf() < .4: links.append(e)
+		for e in links:
+			var a := rooms[e[0]]; var b := rooms[e[1]]
+			if e[1] - e[0] == 1:
+				var y := clampi(randi_range(maxi(a.position.y, b.position.y), mini(a.end.y, b.end.y) - 3), 1, N - 4)
+				carve(Rect2i(a.end.x - 1, y, b.position.x - a.end.x + 2, 3))
+			else:
+				var x := clampi(randi_range(maxi(a.position.x, b.position.x), mini(a.end.x, b.end.x) - 3), 1, N - 4)
+				carve(Rect2i(x, a.end.y - 1, 3, b.position.y - a.end.y + 2))
+		for i in range(1, 9):
+			var r := rooms[i]
+			match (randi() % 4 if i < 8 else 0): # the lift room keeps its centre clear
+				0: for p in [Vector2i(2, 2), Vector2i(r.size.x - 3, 2), Vector2i(2, r.size.y - 3), Vector2i(r.size.x - 3, r.size.y - 3)]: open[r.position.x + p.x + (r.position.y + p.y) * N] = 0
+				1: for k in 2: open[r.position.x + r.size.x / 2 - 1 + k + (r.position.y + r.size.y / 2) * N] = 0
+				2: for k in 3: open[r.position.x + 3 + (r.position.y + 3 + k) * N] = 0
+	for r in rooms: seen.append(false)
+	start = centre(0) + (Vector2(0, 23) if arena else Vector2()); goal = centre(rooms.size() - 1) - (Vector2(0, 12) if arena else Vector2())
+	randomize()
+	draw(th, gore)
+## One huge floor instead of rooms: aisles and showrooms, or walls with no reason behind them.
+func sprawl() -> void:
+	carve(Rect2i(1, 1, N - 2, N - 2))
+	for j in 3: for i in 3: rooms.append(Rect2i(1 + i * 13, 1 + j * 13, 12, 12))
+	var wall := func(x: int, y: int, k: int) -> void: if x > 0 and y > 0 and x < N - 1 and y < N - 1: open[x + y * N] = 0; what[x + y * N] = k
+	if style == 1:
+		for r in 9:
+			var o := rooms[r].position
+			if (r % 2 == 0) != (randf() < .15): # storage aisles
+				var turned := randf() < .5
+				for a in [2, 5, 8]:
+					var gap := randi_range(3, 8)
+					for q in range(1, 11):
+						if q == gap or q == gap + 1: continue
+						if turned: wall.call(o.x + q, o.y + a, 1)
+						else: wall.call(o.x + a, o.y + q, 1)
+			else: # showrooms: little three-walled lives
+				for y in [0, 6]: for x in [0, 6]:
+					var side := randi() % 4
+					for q in 5:
+						if side != 0: wall.call(o.x + x + q, o.y + y, 2)
+						if side != 1 and q < 4: wall.call(o.x + x, o.y + y + q, 2)
+						if side == 2 and q < 3: wall.call(o.x + x + 4, o.y + y + q, 2)
+	else:
+		for b in range(0, 10): for a in range(0, 10):
+			var x := 2 + a * 4; var y := 2 + b * 4
+			if randf() < .12: wall.call(x + 1, y + 1, 0); continue
+			if randf() < .2: wall.call(x, y, 0); continue
+			var across := randf() < .5
+			for q in randi_range(2, 5): wall.call(x + (q if across else 0), y + (0 if across else q), 0)
+	for r in [0, 8]: carve(Rect2i(rooms[r].position + Vector2i(3, 3), Vector2i(6, 6)))
+	var todo := [Vector2i(6, 6)]; var got := {Vector2i(6, 6): true}; var links := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	while true: # anything that cannot be reached is opened up, one wall at a time
+		while not todo.is_empty():
+			var c: Vector2i = todo.pop_back()
+			for d: Vector2i in links: var n := c + d; if at(n.x, n.y) and not got.has(n): got[n] = true; todo.append(n)
+		var lost := false
+		for y in range(1, N - 1): for x in range(1, N - 1):
+			if lost or at(x, y): continue
+			var near := links.map(func(d: Vector2i) -> Vector2i: return Vector2i(x, y) + d)
+			if near.any(func(n: Vector2i) -> bool: return got.has(n)) and near.any(func(n: Vector2i) -> bool: return at(n.x, n.y) and not got.has(n)): open[x + y * N] = 1; got[Vector2i(x, y)] = true; todo.append(Vector2i(x, y)); lost = true
+		if not lost: break
+	for y in N: for x in N: if at(x, y) and not got.has(Vector2i(x, y)): open[x + y * N] = 0
+func centre(i: int) -> Vector2: return Vector2(rooms[i].position * 2 + rooms[i].size) * T / 2
+func room_at(p: Vector2) -> int:
+	for i in rooms.size(): if Rect2(Vector2(rooms[i].position) * T, Vector2(rooms[i].size) * T).has_point(p): return i
+	return -1
+func spot(i: int, clear := 1.0) -> Vector2:
+	var r := rooms[i]
+	for k in 60:
+		var p := Vector2(randf_range(r.position.x * T + clear, r.end.x * T - clear), randf_range(r.position.y * T + clear, r.end.y * T - clear))
+		if roomy(p, clear): return p
+	return centre(i)
+func roomy(p: Vector2, r: float) -> bool:
+	for a in 8: if solid(p.x + cos(a * TAU / 8) * r, p.y + sin(a * TAU / 8) * r): return false
+	return not solid(p.x, p.y)
+func box(st: SurfaceTool, c: Vector3, s: Vector3) -> void:
+	var m := BoxMesh.new(); m.size = s; st.append_from(m, 0, Transform3D(Basis(), c))
+func many(mesh: Mesh, mat: Material, xs: Array, shadow := true) -> void:
+	if xs.is_empty(): return
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = xs.size()
+	for i in xs.size(): mm.set_instance_transform(i, xs[i])
+	var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = mat
+	if not shadow: n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(n)
+func wmat(tint: Color, flesh: float, metal := .4, glow := Color.BLACK, power := 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/wall.gdshader")
+	for p in [["style", style], ["tint", tint], ["flesh", flesh], ["metal", metal], ["glow", glow], ["glow_power", power]]: m.set_shader_parameter(p[0], p[1])
+	return m
+func draw(th: Dictionary, gore: Texture2D) -> void:
+	var pm := PlaneMesh.new(); pm.size = Vector2(SIZE, SIZE)
+	var fm := ShaderMaterial.new(); fm.shader = load("res://shaders/floor.gdshader")
+	for p in [["tiles", load("res://textures/%s.png" % th.get("tex", "floor"))], ["bump", load("res://textures/%s_n.png" % th.get("tex", "floor"))], ["gore", gore], ["tint", th.floor], ["flesh", th.flesh * .8]]: fm.set_shader_parameter(p[0], p[1])
+	var f := MeshInstance3D.new(); f.mesh = pm; f.material_override = fm; f.position = Vector3(SIZE / 2, 0, SIZE / 2); f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(f)
+	if style > 0: fm.set_shader_parameter("dry", 1.0)
+	var racks := []; var blocks := []; var faces := []; var lit := []; var pipes := []; var tumours := []
+	for j in N: for i in N:
+		if at(i, j): continue
+		if what[i + j * N] == 1:
+			var turned := (i > 0 and what[i - 1 + j * N] == 1) or (i < N - 1 and what[i + 1 + j * N] == 1)
+			racks.append(Transform3D(Basis(Vector3.UP, 0.0 if turned else PI / 2), Vector3((i + .5) * T, 0, (j + .5) * T))); continue
+		var edge := false
+		for q in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+			if at(i + q[0], j + q[1]):
+				edge = true
+				var b := Basis(Vector3.UP, atan2(q[0], q[1])); var o := Vector3((i + .5 + q[0] * .5) * T, 0, (j + .5 + q[1] * .5) * T)
+				faces.append(Transform3D(b, o))
+				if style > 0: continue
+				var k := i + j if q[0] == 0 else j + i
+				if (i * 7 + j * 5) % 5 == 0: lit.append(Transform3D(b, o)); lamps.append(o + b.z * .55 + Vector3.UP * 1.95)
+				elif k % 3 == 0: pipes.append(Transform3D(b, o))
+				if randf() < th.flesh * .28: tumours.append(Transform3D(b * Basis.from_scale(Vector3(randf_range(.4, 1.1), randf_range(.4, 1.3), randf_range(.2, .45))), o + b.x * randf_range(-.7, .7) + Vector3.UP * randf_range(0, 1.9)))
+		if not edge: for q in [[1, 1], [-1, 1], [1, -1], [-1, -1]]: edge = edge or at(i + q[0], j + q[1])
+		if edge: blocks.append(Transform3D(Basis(), Vector3((i + .5) * T, 2.5, (j + .5) * T)))
+	var bm := PlaneMesh.new(); bm.size = Vector2(T, T)
+	var wall: Color = th.wall
+	many(bm, wmat(wall * .9, th.flesh), blocks)
+	if not racks.is_empty(): shelve(racks)
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if style > 0:
+		box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .08, .02), Vector3(T, .16, .06)); overhead()
+	else: box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .14, .06), Vector3(T, .28, .14)); box(st, Vector3(0, 2.38, .07), Vector3(T, .24, .18)); box(st, Vector3(-.92, 1.25, .05), Vector3(.16, 2.5, .13)); box(st, Vector3(.92, 1.25, .05), Vector3(.16, 2.5, .13))
+	if style == 0: box(st, Vector3(0, .82, .02), Vector3(1.5, .92, .07)); box(st, Vector3(0, 1.78, .02), Vector3(1.5, .72, .07))
+	if style == 0: for x in [-.66, .66]: for y in [.45, 1.18, 1.5, 2.06]: box(st, Vector3(x, y, .06), Vector3(.05, .05, .03))
+	many(st.commit(), wmat(wall, th.flesh * .8), faces)
+	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in [[-.45, .06], [-.25, .045], [.42, .075]]:
+		var c := CylinderMesh.new(); c.top_radius = p[1]; c.bottom_radius = p[1]; c.height = 2.3; c.radial_segments = 12; st.append_from(c, 0, Transform3D(Basis(), Vector3(p[0], 1.2, .14)))
+		for y in [.5, 1.3, 2.0]: box(st, Vector3(p[0], y, .1), Vector3(p[1] * 2.7, .06, .2))
+	box(st, Vector3(.05, 1.15, .1), Vector3(.34, .5, .16))
+	many(st.commit(), wmat(wall.lerp(Color(.3, .18, .1), .35), th.flesh * .6, .7), pipes)
+	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 1.98, .12), Vector3(1.0, .1, .06)); many(st.commit(), wmat(th.lamp, 0, 0, th.lamp, 4.5), lit, false)
+	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, 2.08, .12), Vector3(1.2, .1, .2)); box(st, Vector3(0, 1.88, .12), Vector3(1.2, .08, .2)); many(st.commit(), wmat(wall * .6, 0, .8), lit)
+	var sp := SphereMesh.new(); sp.radius = .5; sp.height = 1; sp.radial_segments = 20; sp.rings = 12
+	var tm := StandardMaterial3D.new(); tm.albedo_color = Color(.3, .025, .025); tm.roughness = .22
+	var ns := NoiseTexture2D.new(); ns.as_normal_map = true; ns.bump_strength = 14; var fn := FastNoiseLite.new(); fn.frequency = .03; ns.noise = fn; ns.seamless = true
+	tm.normal_enabled = true; tm.normal_texture = ns; many(sp, tm, tumours)
+	var n := 0
+	for p: Vector3 in lamps:
+		var l := OmniLight3D.new(); l.position = p; l.light_color = th.lamp; l.light_energy = 3.4 if style == 0 else 2.3; l.omni_range = 10.0; l.omni_attenuation = 1.3; l.distance_fade_enabled = true; l.distance_fade_begin = 30; l.distance_fade_length = 8; l.light_volumetric_fog_energy = 1.4
+		l.set_meta("bad", n % 6 == 2); n += 1; add_child(l); l.add_to_group("lamps")
+	lift = Node3D.new(); lift.position = Vector3(goal.x, 0, goal.y); add_child(lift)
+	var ring := MeshInstance3D.new(); var tr := TorusMesh.new(); tr.inner_radius = 1.5; tr.outer_radius = 1.68; tr.rings = 64; ring.mesh = tr; ring.scale.y = .3
+	var rm := StandardMaterial3D.new(); rm.albedo_color = Color.BLACK; rm.emission_enabled = true; rm.emission = Color(1, .1, .05); rm.emission_energy_multiplier = 1.5; ring.material_override = rm; ring.name = "Ring"; lift.add_child(ring)
+	lift_light = OmniLight3D.new(); lift_light.position.y = 1.5; lift_light.light_color = Color(1, .1, .05); lift_light.light_energy = 1; lift_light.omni_range = 6; lift.add_child(lift_light)
+	if style > 0: way_out()
+	var im := Image.create(N * 4, N * 4, false, Image.FORMAT_RGBA8)
+	for y in N * 4: for x in N * 4: if at(x / 4, y / 4): im.set_pixel(x, y, Color(.62, .5, .45, .55))
+	map = ImageTexture.create_from_image(im)
+## Hanging lights: nothing on the walls, just pools from above.
+func overhead() -> void:
+	for j in range(3, N - 2, 5): for i in range(3 + (j % 2) * 2, N - 2, 5): lamps.append(Vector3((i + .5) * T, 2.9, (j + .5) * T))
+## Tall storage racks, with three ways of stacking the same brown boxes.
+func shelve(at_: Array) -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in [-.97, .97]: for z in [-.62, .62]: box(st, Vector3(x, 1.5, z), Vector3(.07, 3.0, .07))
+	many(st.commit(), wmat(Color(.02, .08, .3), 0, .3), at_)
+	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for y in [.2, 1.15, 2.1]: for z in [-.62, .62]: box(st, Vector3(0, y, z), Vector3(T, .1, .05))
+	many(st.commit(), wmat(Color(.8, .3, .02), 0, .2), at_)
+	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for y in [.24, 1.19, 2.14]: box(st, Vector3(0, y, 0), Vector3(1.96, .03, 1.2))
+	many(st.commit(), wmat(Color(.45, .42, .36), 0, 0), at_)
+	for v in 3:
+		var some := at_.filter(func(_t: Transform3D) -> bool: return randf() < 1.0 / (3 - v)); at_ = at_.filter(func(t: Transform3D) -> bool: return not t in some)
+		var card := SurfaceTool.new(); card.begin(Mesh.PRIMITIVE_TRIANGLES); var tag := SurfaceTool.new(); tag.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for y in [.26, 1.21, 2.16]:
+			var x := -.9
+			while x < .75:
+				var w := randf_range(.35, .8); w = minf(w, .92 - x); var h := randf_range(.35, .78)
+				if randf() < .88: box(card, Vector3(x + w / 2, y + h / 2, randf_range(-.05, .05)), Vector3(w - .03, h, 1.05)); for z in [-1, 1]: box(tag, Vector3(x + w * .5, y + h * .5, z * .565), Vector3(w * .4, .1, .02))
+				x += w
+		if some.is_empty(): continue
+		many(card.commit(), wmat([Color(.5, .33, .16), Color(.43, .27, .13), Color(.56, .4, .22)][v], 0, 0), some); many(tag.commit(), wmat([Color(.85, .84, .8), Color(.9, .65, .05), Color(.05, .2, .55)][v], 0, 0), some, false)
+var door: Node3D
+## The way out: a door you put together yourself, or a lift door standing in the middle of nothing.
+func way_out() -> void:
+	door = Node3D.new(); lift.add_child(door); var c := Color(.55, .4, .22) if style == 1 else Color(.3, .3, .28); var m := Arms.steel(c, .0 if style == 1 else .8, .5); var y := Arms.steel(Color(.1, .8, .35), 0, .5, Color(.1, 1, .4))
+	for q in [[Vector3(-.75, 1.2, 0), Vector3(.14, 2.4, .3)], [Vector3(.75, 1.2, 0), Vector3(.14, 2.4, .3)], [Vector3(0, 2.4, 0), Vector3(1.64, .14, .3)], [Vector3(-.34, 1.17, 0), Vector3(.64, 2.3, .07)], [Vector3(.34, 1.17, 0), Vector3(.64, 2.3, .07)], [Vector3(0, 2.72, 0), Vector3(1.0, .3, .1)]]: Arms.part(door, Arms.block(q[1].x, q[1].y, q[1].z), m if q[0].y < 2.6 else y, q[0])
+	door.rotation.y = PI / 4; door.position = Vector3(-1.0, 0, -1.0); built(0)
+func built(k: float) -> void: if door: for i in door.get_child_count(): door.get_child(i).visible = i < ceili(k * door.get_child_count() - .01)
+func unlock() -> void:
+	built(1)
+	(lift.get_node("Ring").material_override as StandardMaterial3D).emission = Color(.2, 1, .4)
+	(lift.get_node("Ring").material_override as StandardMaterial3D).emission_energy_multiplier = 6
+	lift_light.light_color = Color(.2, 1, .4); lift_light.light_energy = 5
+## Distance to the first wall along a ray: [distance, wall normal], or [] when clear.
+func ray(p: Vector2, d: Vector2, far: float) -> Array:
+	var i := floori(p.x / T); var j := floori(p.y / T)
+	var sx := 1 if d.x > 0 else -1; var sy := 1 if d.y > 0 else -1
+	var ix := absf(T / d.x) if absf(d.x) > 1e-5 else 1e9; var iy := absf(T / d.y) if absf(d.y) > 1e-5 else 1e9
+	var tx := ((i + (1 if sx > 0 else 0)) * T - p.x) / d.x if absf(d.x) > 1e-5 else 1e9
+	var ty := ((j + (1 if sy > 0 else 0)) * T - p.y) / d.y if absf(d.y) > 1e-5 else 1e9
+	while true:
+		var t := minf(tx, ty)
+		if t > far: return []
+		var n := Vector2(-sx, 0) if tx < ty else Vector2(0, -sy)
+		if tx < ty: tx += ix; i += sx
+		else: ty += iy; j += sy
+		if not at(i, j): return [t, n]
+	return []
+func sees(a: Vector2, b: Vector2) -> bool:
+	var d := b - a; var l := d.length()
+	return l < .01 or ray(a, d / l, l).is_empty()
+## Does a wall stand between this point and the camera?
+func hides(p: Vector3, eye: Vector3) -> bool:
+	var u := (eye - p).normalized() * .12; var q := p
+	while q.y < 3.05:
+		q += u
+		if solid(q.x, q.z) and q.y < (3.05 if what[clampi(floori(q.x / T), 0, N - 1) + clampi(floori(q.z / T), 0, N - 1) * N] == 1 else 2.5): return true
+	return false
+func slide(p: Vector2, r: float) -> Vector2:
+	for j in range(floori((p.y - r) / T), floori((p.y + r) / T) + 1): for i in range(floori((p.x - r) / T), floori((p.x + r) / T) + 1):
+		if at(i, j): continue
+		var c := Vector2(clampf(p.x, i * T, i * T + T), clampf(p.y, j * T, j * T + T)); var d := p - c; var l := d.length()
+		if l < 1e-4: continue
+		if l < r: p = c + d / l * r
+	return p
+func flow(p: Vector2) -> void:
+	var c := clampi(int(p.x), 0, M - 1) + clampi(int(p.y), 0, M - 1) * M
+	if c == last_cell: return
+	last_cell = c
+	dist.fill(9999); dist[c] = 0
+	var q := PackedInt32Array([c]); var h := 0
+	while h < q.size():
+		var k := q[h]; h += 1
+		var e := dist[k] + 1; var x := k % M
+		for o: int in [k + 1 if x < M - 1 else -1, k - 1 if x > 0 else -1, k + M, k - M]:
+			if o < 0 or o >= M * M or dist[o] <= e: continue
+			if open[(o % M) / 2 + (o / M) / 2 * N] == 0: continue
+			dist[o] = e; q.append(o)
+func steer(p: Vector2, field := PackedInt32Array()) -> Vector2:
+	var dist := field if not field.is_empty() else self.dist
+	var x := clampi(int(p.x), 1, M - 2); var y := clampi(int(p.y), 1, M - 2); var best := dist[x + y * M]; var g := Vector2()
+	for j in range(-1, 2): for i in range(-1, 2):
+		var d := dist[x + i + (y + j) * M]
+		if d < best and (i == 0 or j == 0 or (dist[x + i + y * M] < 9999 and dist[x + (y + j) * M] < 9999)): best = d; g = Vector2(x + i + .5, y + j + .5)
+	return (g - p).normalized() if g != Vector2() else Vector2()
+func _process(_d: float) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	for l: OmniLight3D in get_tree().get_nodes_in_group("lamps"):
+		if style > 0:
+			var bad: bool = l.get_meta("bad") and style == 2; var on := power if power >= 1 or power <= 0 else power * float(sin(t * 47 + l.position.x * 3) > -.2)
+			l.light_energy = 2.3 * on * (1.0 if not bad or sin(t * 23 + l.position.x) * sin(t * 7.3 + l.position.z) > -.25 else .2); continue
+		if l.get_meta("bad"): l.light_energy = 3.4 if sin(t * 23 + l.position.x) * sin(t * 7.3 + l.position.z) > -.25 else .15

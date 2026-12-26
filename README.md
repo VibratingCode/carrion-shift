@@ -1,0 +1,52 @@
+# Carrion Shift
+
+An isometric horde shooter in the spirit of the old Alien Shooter games: high-poly monsters, a lot of them, and blood that stays on the floor. Built in Godot 4.7.
+
+![Holding out around the generator](docs/holdout.jpg)
+
+**Very gory.** Gore can be turned down, and the blood can be any colour you like, in the options.
+
+## Play it
+
+Download `CarrionShift.exe` from the [Releases page](../../releases/latest) and run it. Windows only. Windows may warn you about it, because the file isn't signed.
+
+## Ways to play
+
+- **Campaign**: five sectors down to the thing that lays the eggs. Win it for new game plus, where you keep everything you own.
+- **Holdout**: five people and one generator. Build walls and turrets, train the crew, give them orders, and rest between waves.
+- **Ändlös**: a furniture store that never ends. Staff are helpful until closing time.
+- **The yellow rooms**: one thing hunts by ear, one hates being stared at, and one only moves when you look away.
+- **Survival**: one arena, endless waves.
+
+| | |
+|---|---|
+| ![The store after closing time](docs/store.jpg) | ![The yellow rooms](docs/yellow-rooms.jpg) |
+| ![The crew screen](docs/crew.jpg) | ![The campaign](docs/campaign.jpg) |
+
+## Controls
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Move, aim | WASD, mouse | Left stick, right stick |
+| Fire, grenade | Left click, right click | RT, LT |
+| Dash | Space | LB |
+| Ground slam | Shift | A |
+| Glory kill, beside a staggered monster | F | A |
+| Rage, when the meter is full | C | Y |
+| Artifact, turret, change turret | Q, E, R | B, X, View |
+| Weapons | 1 to 4, wheel | D-pad, RB |
+| Holdout: build | B | View |
+| Holdout: talk, start the wave | F | A |
+| Holdout: crew and orders | T | Click right stick |
+
+## Open the project
+
+Open `project.godot` in Godot 4.7.2 or later. The first import takes a minute. Levels, menus, weapons and effects are built by the scripts in `scripts/`, so there is only one scene.
+
+The Holdout crew (names, looks, lines and upgrades) is a plain list at the top of `scripts/camp.gd`.
+
+`tools/` holds what made the assets: `bake/` sculpts the monsters in a browser, `synth.py` makes the weapon sounds, `textures.py` paints the floors. `tools/test.sh <godot> crew store back` plays parts of the game by itself and prints what passed.
+
+## Credits
+
+Made by VibratingCode with Claude Code. Runs on [Godot Engine](https://godotengine.org), used under the [MIT license](https://godotengine.org/license). The sculpting tool uses [three.js](https://threejs.org), also MIT.

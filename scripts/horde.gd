@@ -1,0 +1,473 @@
+class_name Horde extends Node3D
+## Everything that wants to eat you, and everything that used to.
+const KIND := {
+	gnawer = {hp = 20.0, speed = 6.4, r = .33, dmg = 5.0, reach = 1.05, cd = .75, cash = 3, size = 1.0, mass = .5, meat = 5, cry = "squeal", pitch = 1.5, ichor = false},
+	husk = {hp = 48.0, speed = 3.1, r = .4, dmg = 11.0, reach = 1.35, cd = 1.1, cash = 6, size = 1.0, mass = 1.0, meat = 9, cry = "groan", pitch = 1.0, ichor = false},
+	skitter = {hp = 40.0, speed = 5.5, r = .55, dmg = 8.0, reach = 1.4, cd = .9, cash = 8, size = 1.0, mass = .8, meat = 7, cry = "screech", pitch = 1.25, ichor = true},
+	marrow = {hp = 85.0, speed = 2.5, r = .42, dmg = 15.0, reach = 7.2, cd = 3.6, cash = 14, size = 1.0, mass = 1.1, meat = 10, cry = "groan", pitch = 1.3, ichor = false},
+	reaver = {hp = 135.0, speed = 5.2, r = .6, dmg = 18.0, reach = 2.0, cd = 1.2, cash = 20, size = 1.0, mass = 1.7, meat = 13, cry = "screech", pitch = .8, ichor = false},
+	spitter = {hp = 120.0, speed = 2.3, r = .7, dmg = 16.0, reach = 11.0, cd = 2.4, cash = 22, size = 1.0, mass = 2.0, meat = 12, cry = "groan", pitch = .7, ichor = true},
+	brute = {hp = 850.0, speed = 2.9, r = 1.15, dmg = 34.0, reach = 2.8, cd = 1.7, cash = 90, size = 1.0, mass = 9.0, meat = 30, cry = "roar", pitch = .9, ichor = false},
+	matriarch = {hp = 11000.0, speed = 2.5, r = 2.3, dmg = 42.0, reach = 4.9, cd = 1.9, cash = 1500, size = 1.0, mass = 99.0, meat = 90, cry = "roar", pitch = .6, ichor = false},
+	clerk = {hp = 95.0, speed = 3.7, r = .42, dmg = 14.0, reach = 1.75, cd = 1.0, cash = 10, size = 1.0, mass = 1.1, meat = 10, cry = "groan", pitch = .55, ichor = false},
+	stocker = {hp = 520.0, speed = 2.3, r = .85, dmg = 26.0, reach = 2.2, cd = 2.0, cash = 45, size = 1.0, mass = 4.5, meat = 22, cry = "roar", pitch = 1.25, ichor = false},
+	hound = {hp = 72.0, speed = 6.3, r = .5, dmg = 11.0, reach = 1.5, cd = .85, cash = 10, size = 1.0, mass = .9, meat = 8, cry = "screech", pitch = 1.5, ichor = false},
+	lurk = {hp = 260.0, speed = 5.0, r = .45, dmg = 24.0, reach = 2.0, cd = 1.3, cash = 28, size = 1.0, mass = 1.4, meat = 5, cry = "it_lurk", pitch = 1.0, ichor = false},
+	grin = {hp = 170.0, speed = 7.2, r = .5, dmg = 28.0, reach = 1.6, cd = 1.2, cash = 30, size = 1.0, mass = 1.3, meat = 6, cry = "it_grin", pitch = 1.0, ichor = false},
+	nest = {hp = 1300.0, speed = 0.0, r = 1.35, dmg = 0.0, reach = 0.0, cd = 2.6, cash = 150, size = 1.0, mass = 999.0, meat = 40, cry = "squelch_big", pitch = 1.0, ichor = false}}
+class Mon:
+	var heard := Vector2() # where it last thought something was
+	var kind := ""
+	var k: Dictionary
+	var lib: Lib.Kind
+	var p := Vector2()
+	var y := 0.0
+	var vy := 0.0
+	var yaw := 0.0
+	var hp := 1.0
+	var top := 1.0
+	var t := 0.0
+	var state := "rise"
+	var cd := 0.0
+	var struck := false
+	var mask := 0
+	var ice := 0.0
+	var burn := 0.0
+	var flash := 0.0
+	var push := Vector2()
+	var size := 1.0
+	var hue := 0.0
+	var sees := false
+	var look := 0.0
+	var dash := Vector2()
+	var dead := false
+	var power := 0.0
+	var pace := 1.0
+	var pin := 0.0
+	var side := 1.0 # which way round it likes to go
+	var mind := 0.0 # patience, or time spent on the current idea
+	var rush := 0.0 # committed to the attack for this long
+	var rest := 0.0 # backing off after a hit
+	var mad := false # wounded and past caring
+	var tried := false # has already had its chance to stagger
+	var go := Vector2() # what the tactics decided this frame
+	var gait := 1.0
+	var stare := false # keeps facing the player while moving
+	var scald := 22.0 # burn damage per second
+class Corpse:
+	var lib: Lib.Kind
+	var p := Vector2()
+	var y := 0.0
+	var yaw := 0.0
+	var size := 1.0
+	var t := 0.0
+	var mask := 0
+	var tint := 0.0
+	var hue := 0.0
+	var v := Vector2()
+	var meat := 5
+	var ichor := false
+	var pool := 0.0
+	var len := .7
+	var r := .4
+	var trail := Vector2()
+var g: Node # Game
+var mons: Array[Mon] = []
+var dead: Array[Corpse] = []
+var shots: Array = [] # [pos, vel, kind, dmg, trail]
+var puddles: Array = [] # [pos, radius, life]
+var hash := {}
+var hard := 1.0
+var tick := 0
+var pack := 0 # gnawers circling, waiting for enough friends
+var pack_was := 0
+var stats := {} # counts what the horde decided to do, for the self-test
+func add(kind: String, p: Vector2, rise := true) -> Mon:
+	var m := Mon.new()
+	m.kind = kind; m.k = KIND[kind]; m.lib = g.lib.kinds[kind]; m.p = p; m.yaw = randf() * TAU
+	m.top = m.k.hp * (1.0 if kind == "nest" else 1 + (hard - 1) * .55) * (1.0 if kind != "nest" else 1 + (hard - 1) * .3); m.hp = m.top
+	m.size = m.k.size * (randf_range(.9, 1.14) if kind not in ["nest", "matriarch"] else 1.0); m.hue = maxf(0, randfn(-.1, .35)); m.t = randf(); m.cd = randf_range(.2, 1); m.pace = randf_range(.86, 1.16); m.side = 1.0 if randf() < .5 else -1.0
+	if rise and kind not in ["nest", "matriarch"]: m.state = "rise"; m.t = 0
+	else: m.state = "walk"
+	m.sees = p.distance_to(g.player.p) < 24 and g.level.sees(p, g.player.p); mons.append(m)
+	return m
+func xf(m: Mon) -> Transform3D:
+	var c := cos(m.yaw) * m.size; var s := sin(m.yaw) * m.size
+	return Transform3D(Vector3(c, 0, -s), Vector3(0, m.size, 0), Vector3(s, 0, c), Vector3(m.p.x, m.y, m.p.y))
+func near(p: Vector2, r: float) -> Array:
+	var o := []
+	for j in range(floori((p.y - r) / 3), floori((p.y + r) / 3) + 1): for i in range(floori((p.x - r) / 3), floori((p.x + r) / 3) + 1):
+		var c: Variant = hash.get(i + j * 64)
+		if c != null: o.append_array(c)
+	return o
+func run(d: float) -> void:
+	tick += 1; pack_was = pack; pack = 0
+	var pl: Player = g.player; var lv: Level = g.level; var hero := pl.p; var alive := pl.hp > 0
+	hash.clear()
+	for m in mons:
+		var c := floori(m.p.x / 3) + floori(m.p.y / 3) * 64
+		if hash.has(c): hash[c].append(m)
+		else: hash[c] = [m]
+	var i := 0
+	for m: Mon in mons.duplicate():
+		if m.dead: continue
+		if m.state == "held": continue
+		i += 1
+		m.flash = maxf(0, m.flash - d * 7)
+		m.pin -= d
+		var bait: Variant = g.items.lure(m.p, hero) if not g.items.lures.is_empty() and m.kind != "nest" else null
+		if bait == null and g.camp.on: bait = g.camp.bait(m, hero)
+		var to := (hero if bait == null else bait as Vector2) - m.p; var far := to.length(); var k := m.k
+		if m.burn > 0:
+			m.burn -= d
+			if randf() < d * 16: g.fx.spawn(g.fx.glow, Vector3(m.p.x + randfn(0, k.r * .5), m.y + randf() * 1.4 * m.size, m.p.y + randfn(0, k.r * .5)), Vector3(0, 1.6, 0), .24, .45, Color(1, .4, .08), 3, 0, 0, 1, .8, 1)
+			hurt(m, m.scald * d, Vector3(), Vector3(m.p.x, 1, m.p.y), "fire")
+			if m.dead: continue
+		if m.ice > 0 and m.ice < 1: m.ice = maxf(0, m.ice - d * .18)
+		elif m.ice >= 1:
+			m.power += d
+			if m.power > 3.5: m.ice = .5; m.power = 0
+			continue
+		var slow := 1 - m.ice * .75
+		if (tick + i) % 14 == 0: m.sees = far < 24 and lv.sees(m.p, hero)
+		if m.kind == "nest":
+			m.t += d * .35; m.cd -= d * (1.0 if m.hp > m.top * .5 else 1.9) # a dying nest panics
+			if m.cd <= 0 and far < 34 and alive and mons.size() < g.max_alive:
+				m.cd = k.cd * randf_range(.7, 1.2) / (1 + hard * .1)
+				for q in 1 + int(hard * .7 * randf() + .4):
+					var a := randf() * TAU; var n := add(g.brood(), lv.slide(m.p + Vector2(cos(a), sin(a)) * 1.9, .5), false)
+					n.y = 1.2; n.vy = 4; n.push = Vector2(cos(a), sin(a)) * 6
+				g.fx.spray(Vector3(m.p.x, 2, m.p.y), Vector3.UP, 14, 4); Sfx.hit("squelch", m.p, -4)
+			continue
+		if m.y > 0 or m.vy != 0:
+			m.vy -= 16 * d; m.y += m.vy * d
+			if m.y <= 0: m.y = 0; m.vy = 0
+		match m.state:
+			"rise":
+				if m.t == 0: Sfx.hit("crush", m.p, -8); for q in 5: g.fx.puff(Vector3(m.p.x, .1, m.p.y), .5, Color(.1, .08, .07, .5), .9)
+				m.t += d * 1.9; m.y = -1.9 * m.size * (1 - ease(m.t, .4)); m.vy = 0
+				if m.t >= 1: m.state = "walk"; m.y = 0; m.t = randf()
+				if far > .1: m.yaw = atan2(to.x, to.y)
+				continue
+			"walk":
+				var dir := Vector2(); var calm := false
+				m.gait = 1.0; m.stare = false; m.rest = maxf(0, m.rest - d); m.rush = maxf(0, m.rush - d)
+				if alive:
+					var idle: Variant = drift(m, far, hero, d) if m.kind in ["clerk", "stocker", "lurk"] and bait == null else null; calm = idle != null
+					if calm: dir = idle
+					elif bait != null and g.camp.on and far > 6: dir = lv.steer(m.p, lv.core)
+					elif not m.sees or bait != null: dir = lv.steer(m.p) if bait == null else to / maxf(far, .01)
+					else: think(m, to, far, pl, d); dir = m.go
+					if m.dead: continue
+				for o: Mon in near(m.p, 1.2 + k.r):
+					if o == m or o.y > 1.5: continue
+					var v := m.p - o.p; var need: float = (k.r + o.k.r) * .95; var l := v.length_squared()
+					if l < need * need:
+						l = sqrt(l); if l < .01: v = Vector2(randf() - .5, randf() - .5); l = .5
+						m.p += v / l * (need - l) * minf(.5, o.k.mass / (o.k.mass + k.mass))
+				if m.pin > 0: dir = Vector2()
+				var sp: float = k.speed * m.pace * slow * (1 + (hard - 1) * .05) * m.gait
+				m.p += dir * sp * d
+				if m.stare and (tick + i) % 20 == 0 and dir != Vector2() and lv.slide(m.p + dir * .4, minf(k.r, .95)).distance_to(m.p) < .15: m.side = -m.side # hit a wall, go round the other way
+				m.t += d * sp * (.0 if dir == Vector2() else 1.0) * {gnawer = .42, skitter = .36, husk = .42, reaver = .26, spitter = .42, brute = .22, marrow = .42, matriarch = .13, clerk = .34, stocker = .3, hound = .34, lurk = .3, grin = .2}[m.kind]
+				var face := to if (m.stare or dir == Vector2()) else dir
+				m.yaw = lerp_angle(m.yaw, atan2(face.x, face.y), minf(1, d * (9 if k.mass < 5 else 3.5)))
+				m.cd -= d * slow
+				if alive and not calm and m.cd <= 0 and (m.sees or far < 2):
+					if far < k.reach + pl.R * .5:
+						m.state = "atk"; m.t = 0; m.struck = false
+						if randf() < .4: Sfx.hit(k.cry, m.p, -7, k.pitch, .25)
+					elif bait != null: pass
+					elif m.kind == "stocker" and m.rest <= 0 and far > 4.5 and far < 12: m.state = "atk"; m.t = 0; m.struck = false; Sfx.hit("roar", m.p, -3, 1.3)
+					elif m.kind == "reaver" and m.rest <= 0 and far > 3.6 and far < 9 and (m.mind > 2.6 or pl.aim.dot(-to / far) < .25 and m.mind > .5): note("ambush" if m.mind <= 2.6 else "leap"); m.mind = 0; m.state = "leap"; m.t = 0; m.dash = to / far * (far + .5) / .62; m.vy = 5; m.y = .01; m.struck = false; Sfx.hit("screech", m.p, -2, .8)
+					elif m.kind == "brute" and far > 4.5 and far < 14 and randf() < d * 1.3 and lv.sees(m.p, hero + to / far * .5): m.state = "charge"; m.t = -.55; m.dash = to / far; m.struck = false; Sfx.hit("roar", m.p, 0, .9)
+					elif m.kind == "matriarch" and far > 6 and randf() < d * (1.1 if m.hp > m.top * .4 else 2.0): m.rest = 4.5; m.state = "brood"; m.t = 0; m.struck = false; Sfx.hit("roar", m.p, 2, .65)
+			"atk":
+				m.t += d * slow * (.85 if m.kind == "marrow" else 1.9 if k.mass < 1.5 else 1.35 if k.mass < 5 else 1.0)
+				if far > .1 and m.t < .4: m.yaw = lerp_angle(m.yaw, atan2(to.x, to.y), d * 9)
+				if m.t > .5 and not m.struck:
+					m.struck = true
+					var arms := 1.0 - (.35 if m.mask != 0 and k.mass < 5 else 0.0)
+					if m.kind == "spitter": # leads the target, and now and then lays one behind to cut off the way back
+						var aim_at := hero + pl.v * clampf(far / 11, .4, 1.4) * randf_range(.7, 1.05)
+						if pl.v.length() < 1 and randf() < .35: aim_at = hero + to.normalized() * 2.2
+						if bait != null: aim_at = m.p + to
+						note("lead"); spit(m, aim_at - m.p, (aim_at - m.p).length())
+					elif m.kind == "marrow":
+						var u := to.normalized().rotated(randfn(0, .04)); var side := Vector2(u.y, -u.x) * -.38 * m.size; var o := Vector3(m.p.x + side.x + u.x * .95, 1.2, m.p.y + side.y + u.y * .95); var v := (to - side - u * .95).normalized() * 6.4
+						shots.append([o, Vector3(v.x, 0, v.y), "clot", k.dmg * arms, 0.0]); g.fx.flash(o, Color(1, .45, .08), 2.4, .12, 6); g.fx.spray(o, Vector3(u.x, .2, u.y), 10, 4, false, .3, .04); g.fx.puff(o, .16, Color(.35, .1, .06, .4), .6); Sfx.hit("marrow", m.p, -3)
+					elif m.kind == "stocker" and bait == null and far > 4: # whatever was on the pallet
+						var t := clampf(far / 12, .4, 1.1); var u := (hero + pl.v * t * .7 - m.p) / t; shots.append([Vector3(m.p.x, 2.0, m.p.y), Vector3(u.x, (6 * t * t - 1.6) / t, u.y), "box", k.dmg * .8, 0.0]); note("throw"); Sfx.hit("dash", m.p, 0, .5)
+					elif bait != null and g.camp.on and far < k.reach + .7: g.camp.strike(bait, k.dmg * arms); Sfx.hit("claw", m.p, -5)
+					elif bait == null and far < k.reach + pl.R + .35:
+						pl.hurt(k.dmg * arms * (1 + (hard - 1) * .12), m.p)
+						if m.kind == "husk" and pl.dash <= 0: pl.snare = .55 # hands on you
+						Sfx.hit("claw" if k.mass > .7 else "bite", m.p, -2)
+						if k.mass > 5: g.shake(.5); pl.push += to.normalized() * 9
+					if k.mass > 5: g.fx.boom_dust(Vector3(m.p.x + to.normalized().x * k.reach * .7, 0, m.p.y + to.normalized().y * k.reach * .7)); g.shake(.3); Sfx.hit("crush", m.p, 2, .6)
+				if m.t >= 1: m.state = "walk"; m.t = randf(); m.cd = k.cd * randf_range(.7, 1.3); m.rest = {reaver = 1.5, marrow = 1.3, skitter = .7, stocker = 3.0}.get(m.kind, 0.0); m.side = -m.side if randf() < .4 else m.side
+			"leap":
+				m.t += d; m.p += m.dash * d
+				if far < 1.5 and not m.struck: m.struck = true; pl.hurt(k.dmg, m.p); Sfx.hit("claw", m.p)
+				if m.y <= 0 and m.t > .2: m.state = "walk"; m.cd = .5
+			"charge":
+				m.t += d; var was := m.p
+				if m.t < 0: # paws the ground and lines you up; this is the moment to move
+					m.dash = m.dash.slerp(to / maxf(far, .01), minf(1, d * 5)) if m.dash.dot(to) > 0 else m.dash; m.yaw = lerp_angle(m.yaw, atan2(m.dash.x, m.dash.y), d * 8)
+					if randf() < d * 14: g.fx.puff(Vector3(m.p.x, .1, m.p.y), .45, Color(.13, .11, .1, .5), .7, Vector3(-m.dash.x * 3, .8, -m.dash.y * 3))
+					m.p = lv.slide(m.p, minf(k.r, .95)); continue
+				m.yaw = atan2(m.dash.x, m.dash.y); m.p += m.dash * 11.5 * d * slow
+				for o: Mon in near(m.p, 2.2): # it does not go round its friends
+					if o != m and not o.dead and o.k.mass < 3 and o.y <= 0 and o.p.distance_to(m.p) < k.r + o.k.r: o.push += (o.p - m.p).normalized() * 9; o.vy = 4; o.y = .01; hurt(o, 30, Vector3(m.dash.x, .5, m.dash.y), Vector3(o.p.x, 1, o.p.y), "slam")
+				if far < 2 and not m.struck: m.struck = true; pl.hurt(k.dmg * 1.1, m.p); pl.push += m.dash * 16; g.shake(.7); Sfx.hit("crush", m.p, 3, .6)
+				if int(m.t * 7) != int((m.t - d) * 7): g.shake(.12); Sfx.hit("thud", m.p, -2, .6)
+				var wall := lv.slide(m.p, k.r).distance_to(m.p) > .02
+				if wall and m.t > .12: # missed you, found the wall: helpless for a while
+					m.state = "stun"; m.t = 0; note("stun"); g.shake(.5); Sfx.hit("crush", was, 4, .5); g.fx.boom_dust(Vector3(was.x + m.dash.x, 1, was.y + m.dash.y))
+				elif m.t > 1.3: m.state = "walk"; m.cd = 1.2
+			"stun":
+				m.t += d
+				if randf() < d * 9: g.fx.sparks(Vector3(m.p.x, 2.2 * m.size, m.p.y), Vector3.UP * .3, 1, Color(1, .85, .4), 2)
+				if m.t > 2.2: m.state = "walk"; m.t = randf(); m.cd = .8
+			"reel":
+				m.t += d; m.p += Vector2(sin(m.t * 5 + m.hue * 9), cos(m.t * 4)) * .25 * d
+				if randf() < d * 12: g.fx.spray(Vector3(m.p.x, (m.lib.meta.h as float) * m.size * .7, m.p.y), Vector3(0, .5, 0), 1, 2.2, k.ichor, .5, .05)
+				if m.t > 3.2: m.state = "walk"; m.t = randf(); m.cd = .4; m.mad = true
+			"brood":
+				m.t += d * .8; m.yaw = lerp_angle(m.yaw, atan2(to.x, to.y), d * 3)
+				if m.t > .5 and not m.struck:
+					m.struck = true
+					if randf() < .55 or mons.size() > 90:
+						for q in 7: spit(m, to.rotated((q - 3) * .2), clampf(far + randfn(0, 2), 4, 16))
+					else:
+						for q in 9:
+							var a := randf() * TAU
+							add(["gnawer", "gnawer", "skitter", "husk"].pick_random(), lv.slide(m.p + Vector2(cos(a), sin(a)) * 4, .5))
+				if m.t >= 1: m.state = "walk"; m.cd = 1.4
+		if m.push.length_squared() > .01: m.p += m.push * d; m.push *= exp(-7 * d)
+		m.p = lv.slide(m.p, minf(k.r, .95))
+	mons.assign(mons.filter(func(m: Mon) -> bool: return not m.dead))
+	run_shots(d, pl, lv)
+	run_dead(d, lv)
+func note(k: String) -> void: stats[k] = stats.get(k, 0) + 1
+## Tactics. Every kind has its own idea of how to kill you. Sets m.go, m.gait and m.stare.
+func think(m: Mon, to: Vector2, far: float, pl: Player, d: float) -> void:
+	var u := to / maxf(far, .01); var round_ := Vector2(-u.y, u.x) * m.side; var watched := pl.aim.dot(-u) # 1: you are looking straight at it
+	m.go = u
+	match m.kind:
+		"gnawer": # cowards alone, a tide together: they circle out of reach until there are enough, then all come at once
+			if m.rush > 0: m.gait = 1.15; m.go = u.rotated(sin(m.hue * 40 + tick * .05 * m.pace) * .35)
+			elif far < 3.0: m.rush = 1.0
+			elif far < 9.0:
+				pack += 1; m.mind += d; m.stare = true; m.gait = .85; m.go = (round_ + u * clampf((far - 6.2) * .6, -1, 1)).normalized()
+				if pack_was >= 7 or m.mind > 2.4:
+					note("pack rush"); Sfx.hit("squeal", m.p, -1, .75, .5); pack_was = 0
+					for o: Mon in near(m.p, 9): if o.kind == "gnawer": o.rush = 3.5; o.mind = randf_range(-.6, .3)
+		"husk": # walks, grabs, holds you still for the others; runs when it has nothing left to lose
+			if not m.mad and m.hp < m.top * .55: m.mad = true; note("berserk"); Sfx.hit("groan", m.p, 0, 1.5)
+			if m.mad: m.gait = 2.05
+			elif far > 3: m.go = u.rotated(sin(m.hue * 31) * .45)
+		"skitter": # never where you are pointing: sidesteps the muzzle and works its way behind you
+			if m.rest > 0: m.go = (round_ - u * .5).normalized(); m.stare = true; m.gait = 1.2
+			elif m.mind > 0: m.mind -= d; m.go = round_; m.stare = true; m.gait = 2.1 if m.mind > .55 else 1.0
+			elif watched > .93 and far > 2.2 and far < 12: note("dodge"); m.mind = .9; m.side = -signf(pl.aim.cross(-u)) if absf(pl.aim.cross(-u)) > .02 else m.side
+			elif far > 2.4 and watched > -.1: m.side = -signf(pl.aim.cross(-u)) if absf(watched) < .97 else m.side; round_ = Vector2(-u.y, u.x) * m.side; m.go = (round_ + u * clampf((far - 4) * .35, -.2, 1)).normalized(); m.gait = 1.2
+			else: m.gait = 1.25
+		"reaver": # stalks the edge of the light, waits for your back, hits once and is gone again
+			if m.rest > 0: m.go = (-u + round_ * .5).normalized(); m.stare = true; m.gait = 1.15
+			elif far > 9.5: m.gait = 1.1
+			elif far > 3: m.mind += d; m.stare = true; m.gait = .8; m.go = (round_ + u * clampf((far - 6.8) * .6, -1, 1)).normalized()
+		"marrow": # keeps its distance, backs away if you come close, moves after every shot
+			m.stare = true
+			if far < 4.0: m.go = (-u + round_ * .35).normalized(); m.gait = 1.45
+			elif m.rest > 0: m.go = round_; m.gait = 1.3
+			elif far < 5.8: m.go = Vector2()
+			else: m.stare = false
+		"spitter": # stands back and shells where you are going; when it is dying it brings the last one in person
+			if m.hp < m.top * .4: m.mad = true
+			if m.mad:
+				m.gait = 2.5; m.cd = 1
+				if far < 1.7: note("suicide"); pl.hurt(14, m.p); hurt(m, m.hp + 1, Vector3(u.x, .3, u.y), Vector3(m.p.x, 1, m.p.y), "blast")
+			elif far < 5: m.go = -u; m.stare = true
+			elif far < k_hold(m): m.go = round_ * .6; m.stare = true
+		"clerk": # comes on slowly with its arms out, and runs once you look the other way
+			m.gait = 1.9 if watched < .2 and far > 2.2 else 1.05
+			if far > 3: m.go = u.rotated(sin(m.hue * 31) * .35)
+		"stocker": m.stare = far < 11 and far > 5 and m.rest <= 0; m.gait = .7 if m.stare else 1.0
+		"hound": # stare it down and it hesitates; turn your back and it does not
+			if m.rush > 0 or far < 2.6: m.gait = 1.25
+			elif watched > .8 and far < 8 and m.mind < 2.2: m.mind += d; m.stare = true; m.gait = .5; m.go = (round_ - u * clampf((6 - far) * .5, -.4, 1)).normalized(); note("stared down")
+			elif far < 8: m.rush = 2.0; m.mind = 0; note("pounce"); Sfx.hit("screech", m.p, -3, 1.6)
+		"grin": # cannot move while you look at it. Never look away
+			m.stare = true
+			if watched > .86 and far < 15: m.go = Vector2(); m.gait = 0; m.cd = maxf(m.cd, .25); note("held by the eyes")
+		"brute": m.gait = 1.0 if far > 5 else 1.25
+		"matriarch": # hides behind her children while there are any, then comes herself
+			if m.hp < m.top * .35: m.gait = 1.5
+			elif m.rest > 0 and mons.size() > 6 and far < 10: m.go = (-u + round_ * .8).normalized(); m.stare = true
+## What a thing does when it is not hunting: a direction to stroll in, or null when it has you.
+func drift(m: Mon, far: float, hero: Vector2, d: float) -> Variant:
+	if m.kind == "lurk": # blind. It comes to where the noise was
+		if g.noise > 0 and far < 22:
+			if m.rush <= 0: note("heard"); g.items.snd("lurk", m.p, -4, randf_range(.9, 1.1), .6)
+			m.rush = 3.0; m.heard = hero
+		if far < 2.2 or m.rush > 0 and m.heard.distance_to(hero) < 5: return null
+	elif g.idx != 5 or g.night or m.mad: return null
+	m.gait = .33; m.mind -= d
+	if m.mind <= 0 or m.p.distance_to(m.heard) < 1: m.mind = randf_range(3, 8); var a := randf() * TAU; m.heard = g.level.slide(m.p + Vector2(cos(a), sin(a)) * randf_range(3, 9), 1.0); m.mind = m.mind if g.level.sees(m.p, m.heard) else .3
+	if m.kind != "lurk" and far < 4: m.stare = true; return Vector2() # may it help you?
+	return (m.heard - m.p).normalized() if m.mind < 5 else Vector2()
+func k_hold(m: Mon) -> float: return m.k.reach * .8
+## The marine tears one apart with his hands.
+func glory(m: Mon, how: int, dir: Vector3) -> void:
+	var top: Array = m.lib.limbs.filter(func(l: Array) -> bool: return String(l[2]).begins_with("head") and (int(l[0]) & m.mask) == 0)
+	if how == 1 and top.size() > 0: # uppercut: the head goes through the ceiling
+		sever(m, top[0], Vector3(dir.x * 1.5, 11, dir.z * 1.5)); kill(m, 1, dir * .3, "beam"); g.fx.spray(Vector3(m.p.x, 1.5, m.p.y), Vector3(0, 1.4, 0), 60, 6, m.k.ichor, .35, .08)
+	else: kill(m, m.top * 2, Vector3(dir.x, .6 if how == 0 else .1, dir.z), "glory")
+	g.fx.splat(m.p.x, m.p.y, 1.7 * sqrt(m.k.r / .4), m.k.ichor, .9)
+func spit(m: Mon, to: Vector2, far: float) -> void:
+	var u := to.normalized(); var t := clampf(far / 11, .4, 1.4); var h := 1.35 * m.size if m.kind == "spitter" else 3.0
+	shots.append([Vector3(m.p.x + u.x * .9 * m.k.r, h, m.p.y + u.y * .9 * m.k.r), Vector3(u.x * far / t, (6 * t * t - h) / t, u.y * far / t), "acid", m.k.dmg if m.kind == "spitter" else 14.0, 0.0]); Sfx.hit("spit", m.p, 0, .8)
+func run_shots(d: float, pl: Player, lv: Level) -> void:
+	var keep := []
+	for s: Array in shots:
+		var v: Vector3 = s[1]; var p: Vector3 = s[0]; var acid: bool = s[2] == "acid"
+		if acid or s[2] == "box": v.y -= 12 * d
+		p += v * d; s[0] = p; s[1] = v; s[4] += d
+		if acid: g.fx.spawn(g.fx.glow, p, Vector3(randfn(0, .3), 0, randfn(0, .3)), .2, .28, Color(.55, .9, .08), 2, 0, 0, 0, -.6, 1.2)
+		elif s[2] == "box": crate(s, p, d)
+		else:
+			g.fx.spawn(g.fx.glow, p, Vector3(), .3 + .05 * sin(s[4] * 30), .05, Color(1, .42, .06), 2, 0, 0, 0, 0, 1.5); g.fx.spawn(g.fx.mix, p + Vector3(sin(s[4] * 22), cos(s[4] * 22), 0) * .06, v, .13, .05, Color(.42, .1, .05)); g.fx.spawn(g.fx.mix, p - Vector3(sin(s[4] * 22), cos(s[4] * 22), 0) * .09, v, .06, .05, Color(.75, .62, .42))
+			if randf() < d * 30: g.fx.spawn(g.fx.mix, p, Vector3(randfn(0, .4), .3, randfn(0, .4)), .035, .5, Color(.25, .01, .005), 0, .03, 9)
+		if acid: g.fx.spawn(g.fx.mix, p, v * .2, .1, .3, Color(.45, .55, .04), 0, .02, 8)
+		var hit: bool = pl.hp > 0 and Vector2(p.x, p.z).distance_to(pl.p) < pl.R + .3 and p.y < 2
+		if hit: pl.hurt(s[3], Vector2(p.x - v.x, p.z - v.z))
+		if hit or lv.solid(p.x, p.z) or p.y < .05 or s[4] > 4:
+			if g.camp.on: g.camp.strike(Vector2(p.x, p.z), s[3] * .6)
+			if s[2] == "box":
+				(s[5] as Node3D).queue_free(); g.items.snd("ruin", Vector2(p.x, p.z), -4, 1.3); g.fx.boom_dust(Vector3(p.x, 0, p.z)); for q in 12: g.fx.throw_bit(g.fx.meat, p, Vector3(randfn(0, 3), randf_range(1, 5), randfn(0, 3)), randf_range(.05, .14), Color(.5, .34, .17), 0)
+				continue
+			if acid: puddles.append([Vector2(p.x, p.z), 1.3, 3.5]); Sfx.hit("acid_hit", Vector2(p.x, p.z), -3); g.fx.splat(p.x, p.z, 1.0, true, .7); g.fx.spray(Vector3(p.x, .2, p.z), Vector3.UP, 16, 3.5, true)
+			else: g.fx.chunks(p, -v.normalized() * .4 + Vector3.UP * .3, 7, 4, false, .05); g.fx.spray(p, -v.normalized() * .4, 14, 4, false, .5, .05); g.fx.flash(p, Color(1, .4, .06), 2, .12, 5); g.fx.splat(p.x, p.z, .6, false, .7); Sfx.hit("squelch", Vector2(p.x, p.z), -4)
+		else: keep.append(s)
+	shots = keep
+	keep = []
+	for u: Array in puddles:
+		u[2] -= d
+		if randf() < d * 9: g.fx.puff(Vector3(u[0].x + randfn(0, .5), .1, u[0].y + randfn(0, .5)), .3, Color(.4, .5, .08, .35), .8)
+		if pl.hp > 0 and pl.p.distance_to(u[0]) < u[1]: pl.hurt(13 * d, u[0], true)
+		if u[2] > 0: keep.append(u)
+	puddles = keep
+func crate(s: Array, p: Vector3, d: float) -> void:
+	if s.size() < 6: var n := Yard.make("flatpack"); add_child(n); s.append(n)
+	s[5].position = p - Vector3(0, .5, 0); s[5].rotation += Vector3(4, 2.5, 0) * d
+func clear() -> void:
+	for s: Array in shots: if s.size() > 5: s[5].queue_free()
+	mons.clear(); dead.clear(); shots.clear(); puddles.clear()
+func run_dead(d: float, lv: Level) -> void:
+	for c in dead:
+		if c.t < 1: c.t = minf(1, c.t + d / c.len)
+		if c.v.length_squared() > .05:
+			c.p = lv.slide(c.p + c.v * d, minf(c.r, .9)); c.v *= exp(-3.6 * d)
+			if c.t > .5 and c.p.distance_to(c.trail) > .16: c.trail = c.p; g.fx.splat(c.p.x, c.p.y, .3 * c.r / .4, c.ichor, .32)
+		elif c.pool > 0 and c.t >= 1:
+			c.pool -= d
+			if randf() < d * 7 and c.tint <= 0: g.fx.splat(c.p.x + randfn(0, .16), c.p.y + randfn(0, .16), c.r * (2.3 - c.pool * .5) * randf_range(.6, 1), c.ichor, .14)
+	while dead.size() > 260: dead.pop_front()
+## how: bullet, blast, fire, ice, beam
+func hurt(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how := "bullet") -> void:
+	if m.dead or m.state == "rise" and m.t < .3: return
+	var k := m.k; var fx: Fx = g.fx
+	if m.ice >= 1: dmg *= 2.2
+	if m.state == "stun": dmg *= 1.6
+	if m.state == "held" and how != "glory": return
+	m.hp -= dmg
+	if m.kind in ["clerk", "stocker"] and not m.mad: for o: Mon in near(m.p, 5): if o.kind in ["clerk", "stocker"]: o.mad = true # an unhappy customer
+	if m.kind == "lurk": m.heard = g.player.p; m.rush = 3.0
+	if how == "ice":
+		m.ice = minf(1, m.ice + dmg / m.top * 1.5 + .05 / k.mass)
+		if m.ice >= 1 and k.mass < 5: m.power = 0
+		elif k.mass >= 5: m.ice = minf(m.ice, .8)
+	if how != "fire" and how != "ice":
+		m.flash = 1
+		if k.mass < 90: m.push += Vector2(dir.x, dir.z) * minf(9, dmg * .085 / k.mass)
+		var amount := clampi(int(dmg * .22), 3, 16)
+		if how != "blast" and m.ice < 1:
+			fx.spray(pos, dir * .8, amount, 5.5, k.ichor, .34, .045 + minf(.03, dmg * .0006)); fx.mist(pos, dir, .28 + minf(.3, dmg * .003), k.ichor)
+			Sfx.hit("hit_flesh", m.p, -5)
+			if randf() < .22: fx.chunks(pos, dir, 1, 4, k.ichor, .05)
+	if m.hp <= 0: kill(m, dmg, dir, how); return
+	if m.hp < m.top * .34 and not m.tried and m.kind not in ["gnawer", "nest", "matriarch"] and m.ice < 1:
+		m.tried = true
+		if (k.mass > 5 or randf() < .5) and m.state in ["walk", "atk", "charge", "stun"] and m.y <= 0: m.state = "reel"; m.t = 0; m.burn = 0; note("reel"); g.items.snd("reel", m.p, -8, 1, .1)
+	# Limbs come off while it is still coming at you.
+	if how in ["bullet", "beam"] and m.kind not in ["nest", "matriarch"] and randf() < dmg / m.top * [.0, .4, .8][fx.gore]:
+		var free: Array = m.lib.limbs.filter(func(q: Array) -> bool:
+			var n: String = q[2]
+			return (int(q[0]) & m.mask) == 0 and not (n.begins_with("head") or n.begins_with("t") or n.begins_with("shin") or n.begins_with("s") or n == "jaw"))
+		if free.size() > 0: sever(m, free.pick_random(), dir * 4 + Vector3(0, 3, 0))
+func sever(m: Mon, l: Array, vel: Vector3) -> void:
+	var x := xf(m); m.mask |= int(l[0])
+	g.fx.throw_limb(m.lib, l, x, m.size, vel + Vector3(randfn(0, 1.5), randf_range(.5, 2.5), randfn(0, 1.5)), 1.0 if m.ice >= 1 else (-.9 if m.burn > 0 and m.hp <= 0 else 0.0), m.k.ichor)
+	if m.ice < 1: g.fx.spray(x * (l[1] as Vector3), vel.normalized() * .5 + Vector3(0, .5, 0), 14, 5, m.k.ichor, .4, .06)
+	Sfx.hit("squelch", m.p, -3)
+func kill(m: Mon, dmg: float, dir: Vector3, how: String) -> void:
+	m.dead = true
+	var k := m.k; var fx: Fx = g.fx; var mid := Vector3(m.p.x, m.y + (m.lib.meta.h as float) * m.size * .5, m.p.y)
+	g.killed(m, how)
+	if m.kind == "spitter" and how != "ice":
+		puddles.append([m.p, 1.9, 4.0]); fx.splat(m.p.x, m.p.y, 2.2, true, .8); Sfx.hit("squelch_big", m.p)
+		for o: Mon in near(m.p, 2.6): if o != m and not o.dead: hurt(o, 40, Vector3(o.p.x - m.p.x, .3, o.p.y - m.p.y).normalized(), Vector3(o.p.x, 1, o.p.y), "blast")
+	var frozen := m.ice >= 1
+	var gib: bool = frozen or m.kind == "spitter" or m.kind == "nest" or (how in ["blast", "fist", "glory"] and k.mass < 50) or (how in ["bullet", "beam"] and dmg > m.top * .62 and k.mass < 5)
+	Sfx.hit("shatter" if frozen else ("squelch" if k.mass < 3 else "squelch_big"), m.p, 0); if randf() < .5: Sfx.hit("die" if k.mass < 5 else k.cry, m.p, -4, k.pitch)
+	if gib:
+		var f := 5.0 if how != "blast" else 7.5
+		for l: Array in m.lib.limbs:
+			if int(l[0]) & m.mask: continue
+			if randf() < [.12, .45, .8][fx.gore]: sever(m, l, dir * f + Vector3(0, 2, 0))
+		if k.mass >= 5: Sfx.hit("squelch_big", m.p, 3); g.shake(.4)
+		fx.chunks(mid, dir * .8, k.meat, f, k.ichor, .07 + .05 * minf(k.mass, 5) * .5, frozen)
+		if not frozen:
+			fx.spray(mid, dir * .5, 34 + mini(60, int(k.mass * 10)), 6.5, k.ichor, .75, .07); fx.mist(mid, dir * .5, .8 + .2 * minf(k.mass, 6), k.ichor)
+			fx.splat(m.p.x, m.p.y, 1.05 * sqrt(k.r / .35), k.ichor, .8); fx.splat(m.p.x + dir.x * .9, m.p.y + dir.z * .9, .8 * sqrt(k.r / .35), k.ichor, .6)
+		return
+	var c := Corpse.new()
+	if how != "fire":
+		for q in (1 + randi() % 2):
+			var l: Array = m.lib.limbs.pick_random()
+			if randf() < [.0, .35, .75][fx.gore] and (int(l[0]) & m.mask) == 0 and l[2] != "jaw": sever(m, l, dir * 4.5 + Vector3(0, 2.5, 0))
+		fx.spray(mid, dir * .7, 22, 5, k.ichor, .5, .06)
+	else: c.tint = -1
+	c.lib = m.lib; c.p = m.p; c.yaw = m.yaw if randf() < .7 or m.kind == "matriarch" else m.yaw + randfn(0, .9); c.size = m.size; c.mask = m.mask; c.hue = m.hue; c.meat = k.meat; c.ichor = k.ichor; c.pool = 3.0; c.r = k.r; c.trail = m.p
+	c.v = Vector2(dir.x, dir.z) * minf(8, 2.5 + dmg * .05) / sqrt(k.mass); c.len = .55 if k.mass < 5 else 1.5
+	dead.append(c)
+func blast(p: Vector2, r: float, dmg: float, own := true, look := true) -> void:
+	g.shake(clampf(1.1 - p.distance_to(g.player.p) * .05, .1, .9))
+	if look: g.fx.boom(Vector3(p.x, .2, p.y), r); Sfx.hit("boom", p, 1)
+	for m: Mon in near(p, r + 2.4):
+		var d: float = m.p.distance_to(p) - m.k.r
+		if not m.dead and d < r and g.level.sees(p, m.p):
+			var v := (m.p - p).normalized(); if v == Vector2(): v = Vector2.RIGHT
+			hurt(m, dmg * (1 - .6 * maxf(0, d) / r), Vector3(v.x, .5, v.y), Vector3(m.p.x, 1, m.p.y), "blast")
+	for c: Corpse in dead.duplicate():
+		if c.p.distance_to(p) < r * .75 and c.lib.name != "matriarch":
+			dead.erase(c); var v := (c.p - p).normalized(); g.fx.chunks(Vector3(c.p.x, .3, c.p.y), Vector3(v.x, .6, v.y), c.meat, 6, c.ichor, .08); g.fx.spray(Vector3(c.p.x, .3, c.p.y), Vector3(v.x, .6, v.y) * .6, 24, 6, c.ichor, .6, .06)
+			for l: Array in c.lib.limbs: if (int(l[0]) & c.mask) == 0 and randf() < .5: g.fx.throw_limb(c.lib, l, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, .2, c.p.y)), c.size, Vector3(v.x * 5, randf_range(3, 7), v.y * 5), c.tint, c.ichor)
+	if own and g.player.p.distance_to(p) < r * .7: g.player.hurt(dmg * .12, p)
+	g.props_blast(p, r)
+func render(lib: Lib, cam: Vector3) -> void:
+	for m in mons:
+		if absf(m.p.x - cam.x) + absf(m.p.y - cam.z) > 38: continue
+		var f := 0.0
+		match m.state:
+			"walk", "rise": f = Lib.frame("walk", m.t) if m.kind != "nest" else Lib.frame("idle", m.t)
+			"atk", "brood": f = Lib.frame("atk", m.t)
+			"leap": f = Lib.frame("atk", .3)
+			"charge": f = Lib.frame("walk", m.t * 2.2) if m.t >= 0 else Lib.frame("atk", .18 + .1 * sin(m.t * 24))
+			"reel", "stun": f = Lib.frame("idle", m.t * 1.6)
+			"held": f = Lib.frame("idle", .1)
+		lib.put(m.lib, m.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range, xf(m), f, m.mask, m.flash * .5 + (.2 + .2 * sin(m.t * 15) if m.state == "reel" else 0.0), m.ice if m.ice > 0 else (-.5 if m.burn > 0 else 0.0), clampf(1 - m.hp / m.top, 0, 1) * .75, m.hue)
+	for c in dead:
+		if absf(c.p.x - cam.x) + absf(c.p.y - cam.z) > 38: continue
+		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0, c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue)

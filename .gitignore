@@ -1,0 +1,8 @@
+.godot/
+build/
+play/
+shots/*
+!shots/.gdignore
+tools/bake/raw/
+__pycache__/
+*.log

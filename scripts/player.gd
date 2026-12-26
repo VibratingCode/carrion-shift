@@ -1,0 +1,327 @@
+class_name Player extends Node3D
+const R := .4
+var g: Node # Game
+var p := Vector2()
+var v := Vector2()
+var push := Vector2()
+var aim := Vector2(1, 0)
+var target := Vector2()
+var yaw := 0.0
+var hips := 0.0
+var step := 0.0
+var hp := 100.0
+var top := 100.0
+var armour := 0.0
+var speed := 5.4
+var power := 1.0
+var magnet := 2.6
+var nades := 3
+var cash := 0
+var own := {nine = -1}
+var cur := 0
+var cd := 0.0
+var spin := 0.0
+var kick := 0.0
+var dash := 0.0
+var dash_cd := 0.0
+var nade_cd := 0.0
+var fall := 0.0
+var firing := false
+var flash := 0.0
+var hurt_t := 0.0
+var bloody := 0.0
+var foot := 0
+var lib: Lib.Kind
+var img: Image
+var tex: ImageTexture
+var row := PackedFloat32Array()
+var baked: Texture2D
+var guns: Array = []
+var torch := SpotLight3D.new()
+var W: Array[Transform3D] = []
+func setup(game: Node) -> void:
+	g = game; lib = g.lib.kinds.marine
+	baked = load("res://models/marine_bones.res")
+	row.resize(lib.names.size() * 12)
+	img = Image.create_from_data(lib.names.size() * 3, 1, false, Image.FORMAT_RGBAF, row.to_byte_array()); tex = ImageTexture.create_from_image(img)
+	for w: Dictionary in Arms.LIST:
+		var a := [Arms.build(w)]
+		if w.id == "pistols": a.append(Arms.build(w, true))
+		sts[w.id] = {since = 9.0, n = 0, spin = 0.0, heat = 0.0, on = 0.0, clock = 0.0, sides = [9.0, 9.0], draw = 9.0}
+		for n: Node3D in a: n.set_meta("k", n.scale.x)
+		for n: Node3D in a: add_child(n); n.visible = false
+		guns.append(a)
+	for r: Dictionary in Arms.RELICS: relics[r.id] = Arms.build(r); add_child(relics[r.id]); relics[r.id].visible = false
+	for r: Dictionary in Arms.WEAR: wears[r.id] = Arms.build(r); add_child(wears[r.id]); wears[r.id].visible = false
+	torch.spot_range = 24; torch.spot_angle = 31; torch.spot_angle_attenuation = .7; torch.light_energy = 4.2; torch.light_color = Color(1, .95, .85); torch.shadow_enabled = true; torch.shadow_blur = 1.4; torch.light_volumetric_fog_energy = .5; torch.spot_attenuation = .7
+	add_child(torch)
+func w() -> Dictionary: return Arms.LIST[cur]
+func has(i: int) -> bool: return own.has(Arms.LIST[i].id)
+func ammo() -> int: return own[w().id]
+func select(i: int) -> void:
+	if i >= 0 and i < Arms.LIST.size() and has(i) and i != cur: cur = i; cd = .18; spin = 0; st().draw = 0.0; Sfx.play("open", -14, 1.6)
+func cycle(s: int) -> void:
+	var i := cur
+	for k in Arms.LIST.size():
+		i = posmod(i + s, Arms.LIST.size())
+		if has(i) and own[Arms.LIST[i].id] != 0: select(i); return
+func give(id: String, n: int) -> void:
+	if not own.has(id): own[id] = 0
+	if own[id] >= 0: own[id] = mini(own[id] + n, 9999)
+func hurt(d: float, from: Vector2, soft := false) -> void:
+	if hp <= 0 or dash > 0 or not exe.is_empty() or air > 0 or g.god: return
+	if rage > 0: d *= .35
+	d = g.items.guard(d * g.pain, from, soft)
+	var a := minf(armour, d * .65); armour -= a; hp -= d - a
+	flash = 1; hurt_t = minf(1, hurt_t + d * .035 + .03)
+	if not soft:
+		var u := (p - from).normalized(); g.fx.spray(Vector3(p.x, 1.2, p.y), Vector3(u.x, .3, u.y), clampi(int(d * .7), 3, 14), 4, false, .4, .04); Sfx.play("hurt", -6, 1, .2); g.shake(minf(.4, d * .02))
+	if hp <= 0 and g.camp.revive(): return
+	if hp <= 0: hp = 0; fall = .001; Sfx.play("die", 2, .7); g.fx.spray(Vector3(p.x, 1.2, p.y), Vector3.UP, 60, 6, false, .7, .06); g.fx.splat(p.x, p.y, 1.4, false, .9); g.died()
+func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
+	flash = maxf(0, flash - d * 6); hurt_t = maxf(0, hurt_t - d * 1.4); cd -= d; dash_cd -= d; nade_cd -= d; kick = lerpf(kick, 0, minf(1, d * 13))
+	if hp <= 0: fall = minf(1, fall + d * 1.2); return
+	var lv: Level = g.level
+	slam_cd = maxf(0, slam_cd - d); snare = maxf(0, snare - d); fist_t += d; bare_t = maxf(0, bare_t - d)
+	if rage > 0:
+		rage -= d; fury = maxf(0, rage / RAGE)
+		if rage <= 0: rage = 0; fury = 0; g.items.snd("rage_off", p, -2); st().draw = 0.0
+	if not exe.is_empty(): run_glory(d); return
+	if air > 0:
+		air -= d / .5
+		if air <= 0: air = 0; land = .3; bare_t = .3; g.items.slam(p); st().draw = -.25
+	land = maxf(0, land - d)
+	if evade and dash_cd <= 0 and air <= 0 and move != Vector2(): snare = 0; dash = .2; dash_cd = .65 if wear == "echo" else 1.1; push = move.normalized() * 17; Sfx.play("dash", -8); g.items.dashed()
+	dash = maxf(0, dash - d)
+	var sp := speed * (float(w().get("slow", 1.0)) if fire and rage <= 0 else 1.0) * (1.35 if rage > 0 else 1.0) * (.5 if snare > 0 and dash <= 0 else 1.0) * (.25 if land > 0 else 1.0)
+	v = v.lerp(move * sp, minf(1, d * 14))
+	p += (v + push) * d; push *= exp(-9 * d)
+	p = g.props_push(lv.slide(p, R), R)
+	if g.camp.on: p = g.camp.block(p, R)
+	p = lv.slide(p, R)
+	var to := target - p
+	if to.length() > .5: aim = to.normalized()
+	yaw = lerp_angle(yaw, atan2(aim.x, aim.y), minf(1, d * 22))
+	var moving := v.length()
+	if moving > .4:
+		var rel := wrapf(atan2(v.x, v.y) - yaw, -PI, PI); var back := absf(rel) > 1.9
+		if back: rel = wrapf(rel + PI, -PI, PI)
+		hips = lerp_angle(hips, clampf(rel, -1.35, 1.35), minf(1, d * 12))
+		step += d * moving * 1.95 * (-1 if back else 1)
+		var f := floori(step / PI)
+		if f != foot:
+			foot = f; Sfx.play("step", -19)
+			if bloody > 0: var s := Vector2(aim.y, -aim.x) * (.13 if f % 2 else -.13); g.fx.splat(p.x + s.x, p.y + s.y, .13, false, minf(.6, bloody), false); bloody -= .07
+	else: hips = lerp_angle(hips, 0, minf(1, d * 8))
+	firing = false; dt = d
+	if rage > 0 or air > 0 or land > 0:
+		if rage > 0 and air <= 0 and fire and fist_t > .17: fist_t = 0; fist = -fist; push += aim * 3.2; g.items.punch(p, aim, fist)
+		fire = false; throw = false
+	var q := w(); var s := st(); var trig := fire and ammo() != 0
+	for k: Dictionary in sts.values(): k.since += d; k.clock += d; k.sides[0] += d; k.sides[1] += d; k.draw += d; k.heat = maxf(0, k.heat - d * .3); k.on = move_toward(k.on, 1.0 if trig and k == s and (not q.has("spin") or spin >= 1) else 0.0, d * 7)
+	if q.has("spin"): s.spin = spin; s.heat = minf(1, s.heat + d * .55 * float(trig and spin >= 1))
+	relic_cd = maxf(0, relic_cd - d); relic_s.clock += d; relic_s.since += d; relic_s.on = maxf(0, relic_s.on - d * .35); wear_s.clock += d; wear_s.since += d
+	if q.has("spin"): spin = move_toward(spin, 1.0 if fire and ammo() != 0 else 0.0, d / float(q.spin))
+	if fire or air > 0 or dash > 0: g.noise = maxf(g.noise, .8)
+	if fire and cd <= 0:
+		if ammo() == 0: Sfx.play("nope", -10, 1, .3); cd = .25; cycle(-1)
+		elif not q.has("spin") or spin >= 1: shoot(q)
+	if throw and nade_cd <= 0 and nades > 0:
+		nades -= 1; nade_cd = .55; g.lob(p + aim * .5, target, 4.4, 220, true); Sfx.play("dash", -10, 1.5)
+func tip(i := -1) -> Vector3:
+	var n: Node3D = guns[cur][side % guns[cur].size() if i < 0 else i]
+	return n.global_transform * Vector3(0, .03, n.get_meta("tip"))
+var side := 0
+var dt := 0.0
+var sts := {}
+var gear: Array = [] # artifacts and armour owned
+var relic := ""
+var relic_cd := 0.0
+var relic_s := {since = 9.0, on = 0.0, clock = 0.0}
+var relics := {}
+var wear := ""
+var wear_s := {since = 9.0, on = 0.0, clock = 0.0}
+var wears := {}
+var kits := {nailer = 0, coil = 0, butcher = 0}
+var tur := "nailer"
+func st() -> Dictionary: return sts[w().id]
+func shoot(q: Dictionary) -> void:
+	cd = q.rate; firing = true; kick = 1
+	if own[q.id] > 0: own[q.id] -= 1
+	side = (side + 1) % guns[cur].size(); var s := st(); s.n += 1; s.since = 0.0; s.sides[side] = 0.0
+	g.items.fire(q, tip(side), side, s)
+## ---------- moves ----------
+const RAGE := 8.0
+var exe := {} # the glory kill in progress: {m, t, kind, len, hit, from}
+var air := 0.0 # 1 at take-off, 0 at landing
+var land := 0.0
+var slam_cd := 0.0
+var fury := 0.0 # 0..1, filled by killing
+var rage := 0.0
+var fist := 1
+var fist_t := 9.0
+var bare_t := 0.0
+var snare := 0.0
+func bare() -> bool: return not exe.is_empty() or rage > 0 or air > 0 or land > 0 or bare_t > 0
+func prey() -> Horde.Mon:
+	var best: Horde.Mon = null; var bd := 3.6
+	for m: Horde.Mon in g.horde.mons:
+		var l: float = m.p.distance_to(p) - m.k.r
+		if not m.dead and m.state == "reel" and l < bd and g.level.sees(p, m.p): bd = l; best = m
+	return best
+func use_glory() -> void:
+	if hp <= 0 or not exe.is_empty() or air > 0: return
+	var m := prey()
+	if m == null: Sfx.play("nope", -14, 1.3, .3); return
+	glory_n += 1; m.state = "held"; m.flash = 0
+	exe = {m = m, t = 0.0, kind = 3 if m.k.mass > 5 else glory_n % 3, len = 1.05 if m.k.mass > 5 else .62, hit = 0, from = p}; g.slowmo = .1; Sfx.hit(m.k.cry, m.p, -2, m.k.pitch * 1.2)
+var glory_n := 0
+func run_glory(d: float) -> void:
+	dt = d; firing = false; var m: Horde.Mon = exe.m; var was: float = exe.t; exe.t += d / exe.len; var t: float = exe.t; bare_t = .12; v = Vector2()
+	var u: Vector2 = (m.p - exe.from).normalized() if m.p.distance_to(exe.from) > .05 else aim
+	aim = u; target = m.p; yaw = lerp_angle(yaw, atan2(u.x, u.y), minf(1, d * 30)); m.yaw = lerp_angle(m.yaw, atan2(-u.x, -u.y), minf(1, d * 20))
+	var spot: Vector2 = m.p - u * (m.k.r * (.55 if exe.kind == 3 else 1.0) + .52); p = g.level.slide((exe.from as Vector2).lerp(spot, smoothstep(0, .3, t)), R)
+	for at: float in ([.42, .6, .78] if exe.kind == 3 else [.55]):
+		if was < at and t >= at:
+			exe.hit += 1; var last: bool = exe.kind != 3 or exe.hit == 3; g.shake(.35 if not last else .7); Sfx.hit("it_glory" if last else "it_punch_hit", m.p, 1)
+			var c := Vector3(m.p.x, (m.lib.meta.h as float) * m.size * .7, m.p.y)
+			if not last: g.fx.spray(c, Vector3(0, .8, 0), 30, 6, m.k.ichor, .8, .07); g.fx.chunks(c, Vector3.UP, 4, 5, m.k.ichor, .07)
+			elif not m.dead:
+				g.horde.glory(m, exe.kind, Vector3(u.x, 0, u.y)); g.slowmo = .16; hp = minf(top, hp + (45 if m.k.mass > 5 else 20)); fury = minf(1, fury + (.0 if rage > 0 else .08)); bloody = 1.6
+				g.fx.flash(c, Color(1, .3, .15), 3, .15); Sfx.play("powerup", -9, 1.3)
+	if t >= 1: exe = {}; st().draw = 0.0; push = -u * 3
+func use_slam() -> void:
+	if hp <= 0 or not exe.is_empty() or air > 0: return
+	if slam_cd > 0: Sfx.play("nope", -12, 1.2, .3); return
+	air = 1.0; slam_cd = 9.0; Sfx.play("dash", -4, .7)
+func use_rage() -> void:
+	if hp <= 0 or rage > 0: return
+	if fury < 1: Sfx.play("nope", -12, .8, .3); return
+	rage = RAGE; fist_t = 9; g.items.snd("rage", p, 3); g.shake(.6); g.slowmo = .2; hp = minf(top, hp + 20); g.items.aura()
+	for m: Horde.Mon in g.horde.near(p, 5): if not m.dead and m.k.mass < 90: m.push += (m.p - p).normalized() * 9 / sqrt(m.k.mass)
+func use_relic() -> void:
+	if relic == "" or hp <= 0: return
+	if relic_cd > 0: Sfx.play("nope", -12, 1.2, .3); return
+	relic_cd = Arms.find(relic).cool; relic_s.on = 1.0; relic_s.since = 0.0; g.items.invoke(relic)
+func use_turret() -> void:
+	if hp <= 0: return
+	if kits[tur] <= 0: next_turret()
+	if kits[tur] > 0 and g.items.place(tur): kits[tur] -= 1
+	else: Sfx.play("nope", -12, 1, .3)
+func next_turret() -> void:
+	var k := kits.keys()
+	for i in 3:
+		tur = k[(k.find(tur) + 1) % 3]
+		if kits[tur] > 0: return
+func pick(group: int) -> void:
+	for i in range(1, Arms.LIST.size() + 1):
+		var j := (cur + i) % Arms.LIST.size()
+		if Arms.LIST[j].group == group and has(j) and own[Arms.LIST[j].id] != 0: select(j); return
+func dress(id: String) -> void:
+	wear = id
+	for k: String in wears: wears[k].visible = k == id
+func show_gear(x: Transform3D, dead: bool) -> void:
+	for k: String in relics:
+		var n: Node3D = relics[k]; n.visible = k == relic and not dead
+		if n.visible: var c: float = relic_s.clock; var r := Vector3(p.x, 1.95 + .06 * sin(c * 2), p.y) + Vector3(cos(yaw), 0, -sin(yaw)) * .62 - Vector3(sin(yaw), 0, cos(yaw)) * .2; n.position = r if n.position.distance_to(r) > 4 else n.position.lerp(r, minf(1, dt * 9)); n.rotation = Vector3(-.5, lerp_angle(n.rotation.y, PI / 4, .1), 0); n.scale = Vector3.ONE * (1.15 + relic_s.on * .5) * (.75 if relic_cd > 0 and relic_s.on <= 0 else 1.0); Relics.move(n, k, relic_s, dt)
+	if wear != "":
+		var n: Node3D = wears[wear]; n.visible = not dead
+		if n.visible:
+			for b: Node3D in n.get_children(): b.transform = x * W[lib.names.find(String(b.name))]
+			Relics.move(n, wear, wear_s, dt)
+func pose() -> Dictionary:
+	var a := minf(1, v.length() / speed); var o := {}; var s := sin(step); var A := .85 * a
+	o.root = Vector3(.1 * a, hips, .04 * s * a); o.spine = Vector3(.04 - kick * .06, -hips + .05 * s * a, -.03 * s * a); o.head = Vector3(.05, 0, 0)
+	for q in [["L", 0.0], ["R", PI]]:
+		var ph: float = step + q[1]; var th := -A * sin(ph) - .06; var k := A * 1.35 * maxf(0, cos(ph)) + .12
+		o["t" + q[0]] = Vector3(th, 0, .05 if q[1] == 0.0 else -.05); o["s" + q[0]] = Vector3(k, 0, 0); o["k" + q[0]] = Vector3(-(th + k) * .6, 0, 0)
+	if not exe.is_empty():
+		var t: float = exe.t; var a0 := smoothstep(.05, .32, t); var go := smoothstep(.4, .56, t); var end := 1 - smoothstep(.8, 1.0, t)
+		match int(exe.kind):
+			0: o.spine = Vector3(.45 * a0 - .75 * go, 0, 0) * end; o.head = Vector3(-.2 * a0 + .5 * go, 0, 0) * end; o.tL = Vector3(-.5 * a0, 0, .1); o.sL = Vector3(.5 * a0, 0, 0); o.tR = Vector3(.35 * a0, 0, -.1)
+			1: o.root = Vector3(.25 * a0 - .3 * go, .5 * a0 - 1.0 * go, 0) * end; o.spine = Vector3(.35 * a0 - .55 * go, .5 * a0 - .9 * go, .1) * end; o.tL = Vector3(-.75 * a0 * (1 - go), 0, .08); o.sL = Vector3(1.0 * a0 * (1 - go), 0, 0); o.tR = Vector3(.1 * a0, 0, -.08); o.sR = Vector3(.7 * a0 * (1 - go), 0, 0)
+			2: o.spine = Vector3(-.25 * a0 + .6 * go, .2 * a0, 0) * end; o.tR = Vector3(-1.75 * a0 + 1.35 * go, 0, 0) * end; o.sR = Vector3(1.6 * a0 - 1.3 * go, 0, 0) * end; o.tL = Vector3(.12, 0, .05); o.kR = Vector3()
+			3: var b := absf(sin(clampf((t - .24) / .18, 0, 3) * PI)); o.spine = Vector3(.6 - 1.0 * b, .25 * sin(t * 17), 0) * end * a0; o.tL = Vector3(-1.2 * a0 * end, 0, .5 * a0); o.tR = Vector3(-1.0 * a0 * end, 0, -.5 * a0); o.sL = Vector3(1.6 * a0 * end, 0, 0); o.sR = Vector3(1.5 * a0 * end, 0, 0)
+	elif air > 0:
+		var u := 1 - air; var tuck := sin(u * PI); o.spine = Vector3(-.45 * smoothstep(0, .5, u) + 1.0 * smoothstep(.6, 1, u), 0, 0); o.root = Vector3(.15, 0, 0); for q in ["L", "R"]: o["t" + q] = Vector3(-1.1 * tuck, 0, 0); o["s" + q] = Vector3(1.5 * tuck, 0, 0)
+	elif land > 0:
+		var k := smoothstep(0, .2, land); o.root = Vector3(.35 * k, 0, 0); o.spine = Vector3(.75 * k, 0, 0); o.head = Vector3(-.6 * k, 0, 0); o.tL = Vector3(-1.3 * k, 0, .1); o.sL = Vector3(1.7 * k, 0, 0); o.kL = Vector3(-.5 * k, 0, 0); o.tR = Vector3(-.2 * k, 0, -.1); o.sR = Vector3(1.6 * k, 0, 0); o.kR = Vector3(-.2 * k, 0, 0)
+	elif rage > 0:
+		var j := Arms.ex(fist_t, 9); o.spine = Vector3(.22 + .1 * j, -hips - .75 * j * fist, .05 * sin(step)); o.head = Vector3(-.15, .55 * j * fist, 0)
+	elif w().id == "shotgun":
+		var k := Arms.rack(st().since); o.spine += Vector3(-.09 * Arms.ex(st().since, 9) + .07 * k, .16 * k, 0)
+	return o
+## Where each empty hand goes, in the chest's own space. Second value: the other hand.
+func fists() -> Array:
+	var L := Vector3(.17, 1.3, .4); var R_ := Vector3(-.17, 1.28, .38)
+	if not exe.is_empty():
+		var t: float = exe.t; var a0 := smoothstep(.05, .32, t); var go := smoothstep(.4, .56, t)
+		match int(exe.kind):
+			0: return [L.lerp(Vector3(.09, 1.36, .66), a0).lerp(Vector3(.72, 1.6, .22), go), R_.lerp(Vector3(-.09, 1.36, .66), a0).lerp(Vector3(-.72, 1.6, .22), go)]
+			1: return [L.lerp(Vector3(.12, 1.4, .5), a0).lerp(Vector3(.25, 1.1, .1), go), R_.lerp(Vector3(-.34, .95, -.05), a0).lerp(Vector3(-.1, 2.05, .4), go)]
+			2: return [L.lerp(Vector3(.45, 1.55, .3), a0).lerp(Vector3(.4, 1.0, .1), go), R_.lerp(Vector3(-.5, 1.45, .1), a0).lerp(Vector3(-.4, 1.05, -.1), go)]
+			3: var b := absf(sin(clampf((t - .24) / .18, 0, 3) * PI)); return [L.lerp(Vector3(.07, 1.15, .62).lerp(Vector3(.1, 2.05, .12), b), a0), R_.lerp(Vector3(-.07, 1.15, .62).lerp(Vector3(-.1, 2.05, .12), b), a0)]
+	if air > 0:
+		var u := 1 - air; var up := smoothstep(0, .45, u); var dn := smoothstep(.62, .95, u); return [L.lerp(Vector3(.07, 2.08, .02), up).lerp(Vector3(.09, 1.0, .5), dn), R_.lerp(Vector3(-.07, 2.08, .02), up).lerp(Vector3(-.09, 1.0, .5), dn)]
+	if land > 0: return [Vector3(.12, .95, .52), Vector3(-.12, .95, .52)]
+	var j := Arms.ex(fist_t, 11); var out := Vector3(0, 1.36, .74); var back := Vector3(0, 1.22, .16)
+	if fist > 0: return [L.lerp(out + Vector3(.05, 0, 0), j), R_.lerp(back - Vector3(.24, 0, 0), j)]
+	return [L.lerp(back + Vector3(.24, 0, 0), j), R_.lerp(out - Vector3(.05, 0, 0), j)]
+## Two-bone reach: shoulder, elbow and hand as sculpted, bent so the hand lands on the target.
+func reach_arm(q: String, hand: Vector3, to: Vector3, chest: Transform3D) -> void:
+	var ai := lib.names.find("a" + q); var fi := lib.names.find("f" + q); var S := lib.piv[ai]; var E := lib.piv[fi]; var l1 := S.distance_to(E); var l2 := E.distance_to(hand); var most := (l1 + l2) * .985
+	var S2 := S + (to - S).limit_length(clampf(S.distance_to(to) - most * .94, 0, .15)); var d := to - S2; var far := clampf(d.length(), absf(l1 - l2) + .02, most); var u := d.normalized()
+	var pole := Vector3(.75 if q == "L" else -.75, -.8, -.25); pole = (pole - u * pole.dot(u)).normalized()
+	var along := (l1 * l1 - l2 * l2 + far * far) / (2 * far); var E2 := S2 + u * along + pole * sqrt(maxf(0, l1 * l1 - along * along)); var H2 := S2 + u * far
+	W[ai] = chest * Transform3D(Basis(), S2) * Transform3D(turn(E - S, E2 - S2), Vector3()) * Transform3D(Basis(), -S)
+	W[fi] = chest * Transform3D(Basis(), E2) * Transform3D(turn(hand - E, H2 - E2), Vector3()) * Transform3D(Basis(), -E)
+static func turn(a: Vector3, b: Vector3) -> Basis:
+	a = a.normalized(); b = b.normalized(); return Basis() if a.dot(b) > .99999 or a.dot(b) < -.9999 else Basis(Quaternion(a, b))
+## Each gun's place in the chest's space, kick and handling included.
+func hold(i: int) -> Transform3D:
+	var id: String = w().id; var two: bool = guns[cur].size() > 1; var at := Vector3(-.165, 1.24, .2)
+	if two: at = Vector3(.1, 1.26, .42) if i else Vector3(-.17, 1.24, .28)
+	elif id not in ["leech"]: at.x = -.1 if id in ["nine", "judge"] else -.125
+	if id in ["nine", "judge"]: at.z = .36
+	var s := st(); var was: float = s.since
+	if two: s.since = s.sides[i]
+	var up := exp(-maxf(0, s.draw) * 11); var x := Transform3D(Basis.from_euler(Vector3(.9 * up, 0, 0)), at - Vector3(0, .22 * up, 0)) * Arms.recoil(id, s); s.since = was; return x
+func squat() -> float:
+	if land > 0: return .34 * smoothstep(0, .2, land)
+	if exe.is_empty(): return 0.0
+	return .16 * smoothstep(.05, .3, exe.t) * (1 - smoothstep(.42, .55, exe.t)) if exe.kind == 1 else 0.0
+func render() -> void:
+	var high := 1.7 * sin((1 - air) * PI) if air > 0 else 0.0
+	if not exe.is_empty() and exe.kind == 3: high = (exe.m.lib.meta.h as float) * exe.m.size * .5 * smoothstep(.08, .32, exe.t) * (1 - smoothstep(.82, 1.0, exe.t))
+	var x := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, high, p.y))
+	var o := pose(); W.clear()
+	for b in lib.names.size():
+		var e: Vector3 = o.get(lib.names[b], Vector3()); var c := lib.piv[b]
+		var t := Transform3D(Basis.from_euler(e), c) * Transform3D(Basis(), -c)
+		if b == 0: t.origin.y -= .035 - .05 * absf(cos(step)) * minf(1, v.length() / speed) + squat()
+		else: t = W[lib.parents[b]] * t
+		W.append(t)
+	var chest := W[lib.names.find("spine")]; var free := bare()
+	if fall <= 0:
+		var hl := Vector3(.1, 1.2, .52); var hr := Vector3(-.17, 1.17, .24)
+		if free: var f := fists(); reach_arm("L", hl, f[0], chest); reach_arm("R", hr, f[1], chest)
+		else:
+			var id: String = w().id; var a := hold(0); var k: float = guns[cur][0].get_meta("k"); reach_arm("R", hr, a * (Arms.right_hand(id) * k), chest)
+			if guns[cur].size() > 1: reach_arm("L", hl, hold(1) * (Vector3(.005, -.1, -.06) * k), chest)
+			else: reach_arm("L", hl, a * (Arms.left_hand(id, st()) * k), chest)
+	for b in lib.names.size():
+		var t := W[b]
+		for i in 3: var k := b * 12 + i * 4; row[k] = t.basis.x[i]; row[k + 1] = t.basis.y[i]; row[k + 2] = t.basis.z[i]; row[k + 3] = t.origin[i]
+	var dead := fall > 0
+	if not dead: img.set_data(lib.names.size() * 3, 1, false, Image.FORMAT_RGBAF, row.to_byte_array()); tex.update(img)
+	lib.mat.set_shader_parameter("bones", baked if dead else tex)
+	g.lib.put(lib, true, x, Lib.frame("die", fall) if dead else 0.0, 0, flash * .4, 0, clampf(1 - hp / top, 0, 1) * .7, 0)
+	for i in guns.size(): for n: Node3D in guns[i]: n.visible = i == cur and not dead and not free
+	var sp := x * W[1]
+	for i in guns[cur].size():
+		var n: Node3D = guns[cur][i]
+		var s := st(); var was: float = s.since
+		if guns[cur].size() > 1: s.since = s.sides[i]
+		n.transform = sp * hold(i) * Transform3D(Basis.from_scale(Vector3.ONE * n.get_meta("k")), Vector3()); Arms.move(n, w().id, s, dt); s.since = was
+	show_gear(x, dead); dt = 0
+	torch.position = Vector3(p.x + aim.x * .35, 1.75, p.y + aim.y * .35); torch.rotation = Vector3(-.13, yaw + PI, 0); torch.visible = not dead

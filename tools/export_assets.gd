@@ -21,6 +21,12 @@ func run() -> void:
 	for k: String in Vfx.S: var n := Vfx.node(k, SphereMesh.new() if Vfx.S[k][0] == "mesh" else null); var m: ShaderMaterial = n.material_override; put.call("%s/Shaders/Effects/%s.gdshader" % [out, k], m.shader.code); n.free()
 	for q in [["button", Slab.BUTTON], ["plate", Slab.PLATE], ["logo", Slab.LOGO], ["drips", Slab.DRIPS], ["splat", Slab.SPLAT], ["armoury_room", Slab.ROOM], ["blood_curtain", Ui.CURTAIN]]: put.call("%s/Shaders/Menus/%s.gdshader" % [out, q[0]], q[1])
 	quit()
+static func bare(src: Mesh) -> ArrayMesh: # the wear mask lives in vertex colour; other programs would paint with it
+	var o := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var a := src.surface_get_arrays(s); a[Mesh.ARRAY_COLOR] = null; o.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); o.surface_set_material(s, src.surface_get_material(s))
+		if src is ArrayMesh: o.surface_set_name(s, src.surface_get_name(s))
+	return o
 func plain(id: String, done: Dictionary) -> StandardMaterial3D:
 	if done.has(id): return done[id]
 	var f := Smith.fin(id); var s := StandardMaterial3D.new(); s.resource_name = id
@@ -43,7 +49,7 @@ func creature(k: String, o: Dictionary, dir: String) -> void:
 	if k == "marine": # his armour, one piece per bone
 		var suit := Suit.wear(); var std := {}
 		for h: Node3D in suit.get_children():
-			var b := Suit.which(h, o.names); var at := BoneAttachment3D.new(); at.name = "Armour_" + String(h.name); sk.add_child(at); at.bone_name = o.names[b]; var m := MeshInstance3D.new(); m.mesh = (h.get_node("Plates") as MeshInstance3D).mesh.duplicate(); m.name = "Plates_" + String(h.name); m.position = -Vector3(o.piv[b][0], o.piv[b][1], o.piv[b][2]); at.add_child(m)
+			var b := Suit.which(h, o.names); var at := BoneAttachment3D.new(); at.name = "Armour_" + String(h.name); sk.add_child(at); at.bone_name = o.names[b]; var m := MeshInstance3D.new(); m.mesh = bare((h.get_node("Plates") as MeshInstance3D).mesh); m.name = "Plates_" + String(h.name); m.position = -Vector3(o.piv[b][0], o.piv[b][1], o.piv[b][2]); at.add_child(m)
 			for i in m.mesh.get_surface_count(): m.mesh.surface_set_material(i, plain(m.mesh.surface_get_name(i), std))
 		suit.free()
 	var im: Image = (load("res://models/%s_bones.res" % k) as Texture2D).get_image(); var lib := AnimationLibrary.new()

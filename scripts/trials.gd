@@ -4,6 +4,8 @@ static func go(g: Node, what: String) -> void:
 	if what == "out": await outside(g)
 	elif what == "limbs": await limbs(g)
 	elif what == "climb": await climb(g)
+	elif what == "misc": await misc(g)
+	elif what == "speed": await speed(g)
 	elif what == "legs": await legs(g)
 	elif what.begins_with("ride_"): await ride(g, what.substr(5))
 	else: await boss(g, what.substr(5))
@@ -96,3 +98,16 @@ static func ride(g: Node, id: String) -> void:
 		elif g.boss and g.boss.b.act in ["ride", "leap"] and not g.has_meta("shot_" + g.boss.b.act): g.set_meta("shot_" + g.boss.b.act, 1); Engine.time_scale = 1; await g.wait(.25); await g.snap("ride_%s_%s" % [id, g.boss.b.act])
 		elif g.boss: Engine.time_scale = 1.0 if g.boss.b.act == "ride" else 4.0
 	Engine.time_scale = 1; g.bot_fire = false; print("chase %s took %.0f s, kills %d, something on board %d times, left %d" % [id, g.chase.t - t0, g.kills - k0, clung, g.chase.left()]); g.tell("monsters get aboard", clung > 0); await g.wait(1.0); g.tell("you get away", g.state == "end"); await g.snap("ride_%s_end" % id); g.bot = true
+static func misc(g: Node) -> void:
+	g.campaign(2); g.bot = false; g.god = true; var old: Dictionary = g.snapshot(2).duplicate(true); for k in ["leg", "seeds"]: old.erase(k)
+	g.saved = old; g.resume(); await g.wait(.3); g.tell("a save from before still loads", g.idx == 2 and g.leg == 0 and g.state == "play" and g.nests > 0)
+	g.leg = 1; g.enter(9); await g.wait(.3); g.saved = g.snapshot(9).duplicate(true); g.pad = true; g.tell("the first ride is picked out for the controller", g.get_viewport().gui_get_focus_owner() == g.ui.l.ride_truck)
+	g.ui.show_only(g.ui.hud); g.chase.start("truck"); await g.wait(.5); g.joy(JOY_AXIS_TRIGGER_RIGHT, 1); await g.wait(.4); g.tell("trigger fires the big gun", g.chase.heat > 0); g.joy(JOY_AXIS_TRIGGER_RIGHT, 0); g.pad = false
+	g.god = false; g.player.armour = 0; g.player.hurt(9999, g.player.p + Vector2(1, 0)); await g.wait(4); g.tell("dying on the road ends the run", g.state == "end"); g.retry(); await g.wait(.4); g.tell("and you get to pick again", g.state == "choose" and g.leg == 1)
+	g.to_title(); await g.wait(.4); g.tell("title after the road", g.state == "title" and not g.chase.on and g.fx.wind == 0); g.begin("store"); await g.wait(.5); g.tell("other modes have no story in them", not g.story.up and g.level.den == "" and g.env.background_mode == Environment.BG_COLOR); g.bot = true
+static func speed(g: Node) -> void:
+	g.campaign(8); g.bot = false; g.god = true; g.opt.full = false; g.opt.vsync = false; g.apply_opt(); DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 0; g.get_window().size = Vector2i(2560, 1600)
+	for q in [0, 1, 2, 3]: g.set_quality(q); await g.wait(.8); var n := Engine.get_frames_drawn(); await g.wait(2); print("SPEED yard quality %d fps %d" % [q, (Engine.get_frames_drawn() - n) / 2])
+	g.leg = 1; g.enter(9); g.ui.show_only(g.ui.hud); g.chase.start("bird")
+	await g.wait(14); for q in [0, 1, 2, 3]: g.set_quality(q); await g.wait(.8); var n := Engine.get_frames_drawn(); await g.wait(2); print("SPEED road quality %d fps %d with %d monsters" % [q, (Engine.get_frames_drawn() - n) / 2, g.horde.mons.size()])
+	print(g.get_window().size, g.get_viewport().get_visible_rect().size); g.bot = true

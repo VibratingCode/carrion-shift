@@ -12,7 +12,43 @@ const THEMES := [
 	{name = "The womb", floor = Color(0.78, 0.51, 0.46), wall = Color(0.38, 0.17, 0.15), lamp = Color(1, .28, .2), flesh = 1.5},
 	{name = "Ändlös", floor = Color(.95, .95, .95), wall = Color(.78, .78, .74), lamp = Color(1, .96, .88), flesh = 0.0, style = 1, tex = "floor_store"},
 	{name = "The yellow rooms", floor = Color(.86, .86, .84), wall = Color(.8, .69, .3), lamp = Color(1, .88, .5), flesh = 0.0, style = 2, tex = "floor_back"},
-	{name = "The last generator", floor = Color(.7, .66, .6), wall = Color(.4, .36, .32), lamp = Color(1, .74, .42), flesh = .12}]
+	{name = "The last generator", floor = Color(.7, .66, .6), wall = Color(.4, .36, .32), lamp = Color(1, .74, .42), flesh = .12},
+	{name = "The front gate", floor = Color(.78, .76, .72), wall = Color(.27, .3, .33), lamp = Color(1, .87, .66), flesh = 0.0, style = 3, tex = "floor_out"},
+	{name = "The long road", floor = Color(.8, .84, .9), wall = Color(.3, .3, .3), lamp = Color(1, .8, .5), flesh = 0.0, style = 4, tex = "floor_out"}]
+var den := "" # who lives in the last room
+var flip := false # on the way back up you start at the lift
+var gates: Array = []
+var closed: Array = []
+var shutter: Node3D
+var burrow: Array = [] # tiles that are only shut while something is loose in here
+## The openings into a room.
+func ring_of(i: int) -> Array:
+	var r := rooms[i].grow(1); var o := []
+	for y in range(r.position.y, r.end.y): for x in range(r.position.x, r.end.x): if not rooms[i].has_point(Vector2i(x, y)) and at(x, y): o.append(Vector2i(x, y))
+	return o
+func remake() -> void: nav.stop(); nav.setup(open, N); nav.dirty = true; last_cell = -1
+func shut(cells: Array) -> void:
+	closed = cells; shutter = Node3D.new(); add_child(shutter); var xs := []
+	for c: Vector2i in cells:
+		open[c.x + c.y * N] = 0; what[c.x + c.y * N] = 0
+		for q in [[1, 0], [-1, 0], [0, 1], [0, -1]]: if at(c.x + q[0], c.y + q[1]): xs.append(Transform3D(Basis(Vector3.UP, atan2(q[0], q[1])), Vector3((c.x + .5 + q[0] * .4) * T, 0, (c.y + .5 + q[1] * .4) * T)))
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 9: box(st, Vector3(0, .14 + k * .28, .02 * (k % 2)), Vector3(T, .27, .12))
+	var n0 := get_child_count(); many(st.commit(), wmat(Color(.5, .16, .05), 0, .6), xs); st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); box(st, Vector3(0, 1.55, .1), Vector3(T, .1, .04)); many(st.commit(), wmat(Color(1, .1, .05), 0, 0, Color(1, .1, .04), 4.0), xs, false)
+	for n in get_children().slice(n0): remove_child(n); shutter.add_child(n)
+	shutter.position.y = 2.6; create_tween().tween_property(shutter, "position:y", 0.0, .45).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT); remake()
+func unshut() -> void:
+	for c: Vector2i in closed: open[c.x + c.y * N] = 1
+	if shutter: var s := shutter; shutter = null; var t := create_tween(); t.tween_property(s, "position:y", -2.7, .8); t.tween_callback(s.queue_free)
+	closed = []; remake()
+func open_gate(i: int) -> void:
+	for x in 4: open[Outside.LINES[i][1] + x + Outside.LINES[i][0] * N] = 1
+	var n: Node3D = gates[i]; create_tween().tween_property(n.get_node("Leaf"), "position:y", -2.75, 1.6).set_trans(Tween.TRANS_SINE)
+	for k in ["Lamp0", "Lamp1"]: n.get_node(k).material_override = Smith.fin("l_green")
+	remake()
+## The ring lights up green and means nothing by it.
+func sham(on: bool) -> void:
+	var m := lift.get_node("Ring").material_override as StandardMaterial3D; m.emission = Color(.2, 1, .4) if on else Color(1, .1, .05); m.emission_energy_multiplier = 6.0 if on else 1.5; lift_light.light_color = m.emission; lift_light.light_energy = 5.0 if on else 1.0
 var style := 0
 var power := 1.0 # the store and the yellow rooms can lose theirs
 var what := PackedByteArray() # 0 wall, 1 storage rack, 2 showroom partition
@@ -35,7 +71,9 @@ func carve(r: Rect2i) -> void:
 func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
 	seed(sd)
 	open.resize(N * N); open.fill(0); dist.resize(M * M); what.resize(N * N); what.fill(0); style = th.get("style", 0)
-	if style > 0: sprawl()
+	if style == 3: Outside.plan(self)
+	elif style == 4: carve(Rect2i(1, 1, N - 2, N - 2)); rooms.append(Rect2i(1, 1, N - 2, N - 2))
+	elif style > 0: sprawl()
 	elif arena:
 		rooms.append(Rect2i(6, 6, 28, 28)); carve(rooms[0])
 		for p in [[12, 12], [26, 12], [12, 26], [26, 26], [19, 10], [19, 28], [10, 19], [28, 19]]:
@@ -44,6 +82,7 @@ func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
 		for j in 3: for i in 3:
 			var w := randi_range(8, 10); var h := randi_range(8, 10)
 			rooms.append(Rect2i(1 + i * 13 + randi_range(0, 11 - w), 1 + j * 13 + randi_range(0, 11 - h), w, h))
+		if den != "": rooms[8] = Rect2i(27, 27, 12, 12)
 		for r in rooms: carve(r)
 		var links := []; var inn := [0]; var edges := []
 		for j in 3: for i in 3:
@@ -64,12 +103,18 @@ func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
 				carve(Rect2i(x, a.end.y - 1, 3, b.position.y - a.end.y + 2))
 		for i in range(1, 9):
 			var r := rooms[i]
+			if i == 8 and den != "":
+				for p: Vector2i in {forkman = [Vector2i(3, 3), Vector2i(8, 3), Vector2i(3, 8), Vector2i(8, 8)], stoker = [Vector2i(2, 5), Vector2i(9, 6)], voice = [Vector2i(2, 3), Vector2i(5, 2), Vector2i(9, 3), Vector2i(2, 8), Vector2i(6, 9), Vector2i(9, 8)], drain = []}[den]: open[r.position.x + p.x + (r.position.y + p.y) * N] = 0
+				continue
 			match (randi() % 4 if i < 8 else 0): # the lift room keeps its centre clear
 				0: for p in [Vector2i(2, 2), Vector2i(r.size.x - 3, 2), Vector2i(2, r.size.y - 3), Vector2i(r.size.x - 3, r.size.y - 3)]: open[r.position.x + p.x + (r.position.y + p.y) * N] = 0
 				1: for k in 2: open[r.position.x + r.size.x / 2 - 1 + k + (r.position.y + r.size.y / 2) * N] = 0
 				2: for k in 3: open[r.position.x + 3 + (r.position.y + 3 + k) * N] = 0
 	for r in rooms: seen.append(false)
 	start = centre(0) + (Vector2(0, 23) if arena else Vector2()); goal = centre(rooms.size() - 1) - (Vector2(0, 12) if arena else Vector2())
+	if style == 3: start = Vector2(40, 71); goal = Vector2(40, 12)
+	if style == 4: goal = Vector2(-50, -50)
+	if flip: var q := start; start = goal; goal = q
 	if fixed: seed(77)
 	else: randomize()
 	nav.setup(open, N)
@@ -141,17 +186,19 @@ func many(mesh: Mesh, mat: Material, xs: Array, shadow := true) -> void:
 	add_child(n)
 func wmat(tint: Color, flesh: float, metal := .4, glow := Color.BLACK, power := 0.0) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/wall.gdshader")
-	for p in [["style", style], ["tint", tint], ["flesh", flesh], ["metal", metal], ["glow", glow], ["glow_power", power]]: m.set_shader_parameter(p[0], p[1])
+	for p in [["style", style if style < 3 else 0], ["tint", tint], ["flesh", flesh], ["metal", metal], ["glow", glow], ["glow_power", power]]: m.set_shader_parameter(p[0], p[1])
 	return m
 func draw(th: Dictionary, gore: Texture2D) -> void:
 	var pm := PlaneMesh.new(); pm.size = Vector2(SIZE, SIZE)
 	var fm := ShaderMaterial.new(); fm.shader = load("res://shaders/floor.gdshader")
 	for p in [["tiles", load("res://textures/%s.png" % th.get("tex", "floor"))], ["bump", load("res://textures/%s_n.png" % th.get("tex", "floor"))], ["gore", gore], ["tint", th.floor], ["flesh", th.flesh * .8]]: fm.set_shader_parameter(p[0], p[1])
 	var f := MeshInstance3D.new(); f.mesh = pm; f.material_override = fm; f.position = Vector3(SIZE / 2, 0, SIZE / 2); f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(f)
-	if style > 0: fm.set_shader_parameter("dry", 1.0)
+	if style in [1, 2]: fm.set_shader_parameter("dry", 1.0)
+	if style == 3: Outside.dress(self, th)
+	if style == 4: f.queue_free()
 	var racks := []; var blocks := []; var faces := []; var lit := []; var pipes := []; var tumours := []
 	for j in N: for i in N:
-		if at(i, j): continue
+		if at(i, j) or style > 2: continue
 		if what[i + j * N] == 1:
 			var turned := (i > 0 and what[i - 1 + j * N] == 1) or (i < N - 1 and what[i + 1 + j * N] == 1)
 			racks.append(Transform3D(Basis(Vector3.UP, 0.0 if turned else PI / 2), Vector3((i + .5) * T, 0, (j + .5) * T))); continue
@@ -174,7 +221,7 @@ func draw(th: Dictionary, gore: Texture2D) -> void:
 	if not racks.is_empty(): shelve(racks)
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if style > 0:
-		box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .08, .02), Vector3(T, .16, .06)); overhead()
+		box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .08, .02), Vector3(T, .16, .06)); if style < 3: overhead()
 	else: box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .14, .06), Vector3(T, .28, .14)); box(st, Vector3(0, 2.38, .07), Vector3(T, .24, .18)); box(st, Vector3(-.92, 1.25, .05), Vector3(.16, 2.5, .13)); box(st, Vector3(.92, 1.25, .05), Vector3(.16, 2.5, .13))
 	if style == 0: box(st, Vector3(0, .82, .02), Vector3(1.5, .92, .07)); box(st, Vector3(0, 1.78, .02), Vector3(1.5, .72, .07))
 	if style == 0: for x in [-.66, .66]: for y in [.45, 1.18, 1.5, 2.06]: box(st, Vector3(x, y, .06), Vector3(.05, .05, .03))
@@ -194,14 +241,14 @@ func draw(th: Dictionary, gore: Texture2D) -> void:
 	var ns := NoiseTexture2D.new(); ns.as_normal_map = true; ns.bump_strength = 14; var fn := FastNoiseLite.new(); fn.frequency = .03; ns.noise = fn; ns.seamless = true
 	tm.normal_enabled = true; tm.normal_texture = ns; many(sp, tm, tumours)
 	var n := 0
-	for p: Vector3 in lamps:
+	for p: Vector3 in (lamps if style < 3 else []):
 		var l := OmniLight3D.new(); l.position = p; l.light_color = th.lamp; l.light_energy = 3.4 if style == 0 else 2.3; l.omni_range = 10.0; l.omni_attenuation = 1.3; l.distance_fade_enabled = true; l.distance_fade_begin = 30; l.distance_fade_length = 8; l.light_volumetric_fog_energy = 1.4
 		l.set_meta("bad", n % 6 == 2); n += 1; add_child(l); l.add_to_group("lamps")
 	lift = Node3D.new(); lift.position = Vector3(goal.x, 0, goal.y); add_child(lift)
 	var ring := MeshInstance3D.new(); var tr := TorusMesh.new(); tr.inner_radius = 1.5; tr.outer_radius = 1.68; tr.rings = 64; ring.mesh = tr; ring.scale.y = .3
 	var rm := StandardMaterial3D.new(); rm.albedo_color = Color.BLACK; rm.emission_enabled = true; rm.emission = Color(1, .1, .05); rm.emission_energy_multiplier = 1.5; ring.material_override = rm; ring.name = "Ring"; lift.add_child(ring)
 	lift_light = OmniLight3D.new(); lift_light.position.y = 1.5; lift_light.light_color = Color(1, .1, .05); lift_light.light_energy = 1; lift_light.omni_range = 6; lift.add_child(lift_light)
-	if style > 0: way_out()
+	if style in [1, 2]: way_out()
 	var im := Image.create(N * 4, N * 4, false, Image.FORMAT_RGBA8)
 	for y in N * 4: for x in N * 4: if at(x / 4, y / 4): im.set_pixel(x, y, Color(.62, .5, .45, .55))
 	map = ImageTexture.create_from_image(im)
@@ -265,6 +312,9 @@ func hides(p: Vector3, eye: Vector3) -> bool:
 	var u := (eye - p).normalized() * .12; var q := p
 	while q.y < 3.05:
 		q += u
+		if style > 2:
+			if solid(q.x, q.z) and q.y < 2.6 and what[clampi(floori(q.x / T), 0, N - 1) + clampi(floori(q.z / T), 0, N - 1) * N] in [5, 6, 7]: return true
+			continue
 		if solid(q.x, q.z) and q.y < (3.05 if what[clampi(floori(q.x / T), 0, N - 1) + clampi(floori(q.z / T), 0, N - 1) * N] == 1 else 2.5): return true
 	return false
 func slide(p: Vector2, r: float) -> Vector2:
@@ -291,10 +341,10 @@ static var fixed := false # the self-test wants the same crates every time
 ## The other views look up, so the walls carry on and there is a ceiling. Built the first time it is wanted.
 var upper: Array = []
 var roof: Node3D
-func top() -> float: return 3.0 if style == 2 else 7.5 if rooms.size() == 1 or style == 1 else 5.0
+func top() -> float: return 40.0 if style > 2 else 3.0 if style == 2 else 7.5 if rooms.size() == 1 or style == 1 else 5.0
 func indoors(on: bool) -> void:
 	if roof: roof.visible = on
-	if roof or not on or upper.is_empty(): return
+	if roof or not on or upper.is_empty() or style > 2: return
 	roof = Node3D.new(); var th: Dictionary = upper[2]; var h := top(); var n0 := get_child_count(); var xs := []
 	var y := 2.5
 	while y < h - .01:
@@ -354,6 +404,8 @@ func steer(p: Vector2, field := PackedInt32Array()) -> Vector2:
 func _process(_d: float) -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	for l: OmniLight3D in get_tree().get_nodes_in_group("lamps"):
+		if style > 2: continue
+		if l.has_meta("out"): l.light_energy = 2.2 * float(l.get_meta("out") == 1 and sin(t * 31 + l.position.x) * sin(t * 5.1 + l.position.z) > .2); continue
 		if style > 0:
 			var bad: bool = l.get_meta("bad") and style == 2; var on := power if power >= 1 or power <= 0 else power * float(sin(t * 47 + l.position.x * 3) > -.2)
 			l.light_energy = 2.3 * on * (1.0 if not bad or sin(t * 23 + l.position.x) * sin(t * 7.3 + l.position.z) > -.25 else .2); continue

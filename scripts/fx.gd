@@ -77,6 +77,7 @@ var wall_at := 0
 var land := {} # time bucket -> landing splats
 var bucket := 0
 var lights: Array = []
+var wind := 0.0 # on the road everything that is let go of falls behind
 func _init() -> void:
 	smoke = pool("fx_mix", 900, -1)
 	mix = pool("fx_mix", 5000, 0)
@@ -152,7 +153,7 @@ func gut_mesh() -> ArrayMesh:
 	st.generate_normals()
 	return st.commit()
 func reset(l: Level) -> void:
-	level = l; limbs.clear(); land.clear(); painter.q.clear()
+	level = l; wind = 0; limbs.clear(); land.clear(); painter.q.clear()
 	for b: Bits in [meat, guts, brass]:
 		b.live.clear()
 		for i in b.cap: b.mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * .0001), Vector3(0, -50, 0)))
@@ -161,14 +162,17 @@ func reset(l: Level) -> void:
 	painter.queue_redraw(); vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 func spawn(p: Pool, pos: Vector3, vel: Vector3, size: float, life: float, col: Color, shape := 0.0, stretch := 0.0, grav := 0.0, drag := 0.0, grow := 0.0, power := 0.0) -> void:
 	p.at = (p.at + 1) % p.cap
+	if wind > 0 and p != glow: vel.z -= wind
 	p.mm.set_instance_transform(p.at, Transform3D(pos, vel, Vector3(size, stretch, grav), Vector3(now, life, drag)))
 	p.mm.set_instance_color(p.at, col)
 	p.mm.set_instance_custom_data(p.at, Color(shape, randf(), grow, power))
 ## ---------- blood ----------
 func splat(x: float, z: float, r: float, ichor := false, a := .55, big := true) -> void:
+	if wind > 0: return
 	if gore < 2: r *= [.5, .75][gore]; a *= [.55, .8][gore]
 	painter.q.append([Vector2(x, z) * (px / Level.SIZE), r * px / Level.SIZE * 1.9, randf() * TAU, Color(0, 1, 0, a) if ichor else Color(1, 0, 0, a), randi() % 10 if big else 10 + randi() % 6])
 func scorch(x: float, z: float, r: float) -> void:
+	if wind > 0: return
 	painter.q.append([Vector2(x, z) * (px / Level.SIZE), r * px / Level.SIZE * 1.6, randf() * TAU, Color(0, 0, 1, .75), randi() % 10])
 func wall_splat(p: Vector3, n: Vector2, r: float, ichor: bool) -> void:
 	wall_at = (wall_at + 1) % walls.instance_count
@@ -252,18 +256,22 @@ func tick(d: float, lib: Lib, cam: Vector3) -> void:
 			var s: Array = q.live[i]
 			var v: Vector3 = s[1]; var p: Vector3 = s[0]
 			v.y -= 14 * d
-			var np := p + v * d
+			var np := p + v * d; np.z -= wind * d
+			if wind > 0 and np.z < 2: q.live.erase(i); q.mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * .0001), Vector3(0, -50, 0))); continue
 			if level.solid(np.x, np.z): v.x *= -.4; v.z *= -.4; np.x = p.x; np.z = p.z
 			var flr: float = s[5] * (.45 if q != brass else .02)
 			if np.y < flr:
 				np.y = flr
 				if s[6] > 0 and v.y < -1.5: splat(np.x, np.z, s[5] * randf_range(1.5, 3), s[6] == 2, .6)
-				if v.y > -1.3: q.live.erase(i); v = Vector3()
+				if v.y > -1.3:
+					if wind <= 0: q.live.erase(i)
+					v = Vector3()
 				else: v = Vector3(v.x * .5, -v.y * .32, v.z * .5); s[4] *= .6
 			s[0] = np; s[1] = v
 			if q.live.has(i): s[2] = (Basis(s[3], s[4] * d) * (s[2] as Basis)).orthonormalized()
 			q.mm.set_instance_transform(i, Transform3D((s[2] as Basis) * Basis.from_scale(Vector3.ONE * s[5]), np))
 	for l in limbs:
+		if wind > 0: l.pos.z -= wind * d
 		if not l.rest:
 			l.vel.y -= 14 * d
 			var np := l.pos + l.vel * d
@@ -277,7 +285,7 @@ func tick(d: float, lib: Lib, cam: Vector3) -> void:
 				if l.vel.y < -1.4: splat(np.x, np.z, .2 * l.size, l.ichor, .6); l.vel = Vector3(l.vel.x * .55, -l.vel.y * .3, l.vel.z * .55); l.spin *= .55
 				else: l.rest = true; splat(np.x, np.z, .3 * l.size, l.ichor, .7)
 			l.pos = np
-		if absf(l.pos.x - cam.x) + absf(l.pos.z - cam.z) < 34:
+		if absf(l.pos.x - cam.x) + absf(l.pos.z - cam.z) < (34 if wind <= 0 else 70):
 			var B := l.basis * Basis.from_scale(Vector3.ONE * l.size)
 			lib.put(l.kind, false, Transform3D(B, l.pos - B * l.cen), 0, l.mask, 0, l.tint, .5)
 	for e: Array in lights:

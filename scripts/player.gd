@@ -177,7 +177,7 @@ var fist := 1
 var fist_t := 9.0
 var bare_t := 0.0
 var snare := 0.0
-func bare() -> bool: return not exe.is_empty() or rage > 0 or air > 0 or land > 0 or bare_t > 0
+func bare() -> bool: return g.chase.on or not exe.is_empty() or rage > 0 or air > 0 or land > 0 or bare_t > 0
 func prey() -> Horde.Mon:
 	var best: Horde.Mon = null; var bd := 3.6
 	for m: Horde.Mon in g.horde.mons:
@@ -270,6 +270,7 @@ func pose() -> Dictionary:
 	return o
 ## Where each empty hand goes, in the chest's own space. Second value: the other hand.
 func fists() -> Array:
+	if g.chase.on: return [Vector3(.1, 1.2, .43), Vector3(-.1, 1.2, .43)]
 	var L := Vector3(.17, 1.3, .4); var R_ := Vector3(-.17, 1.28, .38)
 	if not exe.is_empty():
 		var t: float = exe.t; var a0 := smoothstep(.05, .32, t); var go := smoothstep(.4, .56, t)
@@ -308,6 +309,7 @@ func squat() -> float:
 	if exe.is_empty(): return 0.0
 	return .16 * smoothstep(.05, .3, exe.t) * (1 - smoothstep(.42, .55, exe.t)) if exe.kind == 1 else 0.0
 func rise() -> float:
+	if g.chase.on: return g.chase.at.y + g.chase.deck
 	if not exe.is_empty() and exe.kind == 3: return (exe.m.lib.meta.h as float) * exe.m.size * .5 * smoothstep(.08, .32, exe.t) * (1 - smoothstep(.82, 1.0, exe.t))
 	return 1.7 * sin((1 - air) * PI) if air > 0 else 0.0
 ## Where his eyes sit in his own space when you look through them; the arms and the gun hang from the camera.

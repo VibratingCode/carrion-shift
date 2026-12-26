@@ -14,6 +14,13 @@ float fbm(vec2 x) { return n2(x) * 0.5 + n2(x * 2.1 + 7.0) * 0.27 + n2(x * 4.3 +
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(vec2(c, s), vec2(-s, c)); }
 "
 const S := {
+	# --- bosses
+	warn = ["floor", "add", "", "float edge = smoothstep(0.88, 0.93, r) * step(r, 0.99); float fill = smoothstep(age + 0.02, age, r) * (0.18 + 0.5 * smoothstep(age - 0.25, age, r)); float dash = 0.35 + 0.65 * step(0.4, fract(ang / 6.2832 * 28.0 + TIME * 0.4)); o = vec4(mix(vec3(1.7, 0.08, 0.03), vec3(2.8, 0.7, 0.1), age * age), edge * dash + fill);"],
+	warn_line = ["mesh", "add", "", "float e = max(smoothstep(0.86, 0.93, abs(q.x)), smoothstep(0.985, 0.995, abs(q.y))); float ch = step(0.62, fract(UV.y * 9.0 - abs(q.x) * 0.5 - TIME * 1.6)) * step(UV.y, age * 1.05); o = vec4(mix(vec3(1.7, 0.08, 0.03), vec3(2.8, 0.7, 0.1), age * age), e * 0.8 + ch * 0.45 * (1.0 - abs(q.x) * 0.5) + 0.07);"],
+	boss_shock = ["floor", "mix", "", "float e = sqrt(age); float n = fbm(q * 7.0 + sd * 9.0); float s = smoothstep(0.22, 0.0, abs(r - e * 0.85) + (n - 0.5) * 0.25); o = vec4(vec3(0.42, 0.36, 0.32) * (0.4 + n), s * (1.0 - age) * 0.4);"],
+	boss_bubble = ["floor", "mix", "", "float s = 0.0; for (int i = 0; i < 6; i++) { float f = float(i); vec2 c = vec2(h1(f + sd * 30.0), h1(f * 3.0 + sd * 17.0)) * 1.4 - 0.7; float k = clamp(age * 1.7 - h1(f + sd) * 0.6, 0.0, 1.0); float d = length(q - c); s += smoothstep(0.05, 0.0, abs(d - 0.24 * k)) * (1.0 - k) + smoothstep(0.24 * k, 0.0, d) * (1.0 - k) * 0.4; } float w = smoothstep(0.9, 0.2, r) * fbm(q * 4.0 + TIME) * (1.0 - age); o = vec4(vec3(0.42, 0.6, 0.06), clamp(s + w * 0.6, 0.0, 1.0));"],
+	boss_ray = ["strip", "add", "float path_x(float s) { return (n1(s * 5.0 + TIME * 9.0) - 0.5) * 0.12; }", "float x = abs(q.x); float n = fbm(vec2(q.x * 2.0, UV.y * 12.0 - TIME * 9.0)); float core = smoothstep(0.35, 0.05, x); float body = smoothstep(1.0, 0.2, x + (n - 0.5) * 0.7); o = vec4(mix(vec3(1.9, 0.32, 0.03), vec3(3.6, 2.7, 1.5), core), body);"],
+	maw_beam = ["mesh", "add", "", "float f = smoothstep(1.0, 0.0, UV.y); o = vec4(tint.rgb * 0.7, f * f * 0.10 * amt);"],
 	# --- the basics
 	nine_pop = ["board", "add", "", "float s = 1.0 - smoothstep(0.0, 0.55 + 0.25 * n1(ang * 2.0 + sd * 40.0), r); o = vec4(vec3(3.0, 1.9, 0.8) * s + vec3(1.5) * smoothstep(0.35, 0.0, r), s * (1.0 - age));"],
 	rattle_spit = ["strip", "add", "float path_x(float s) { return (n1(s * 7.0 + sd * 90.0) - 0.5) * 0.9 * s; }", "float w = (1.0 - abs(q.x)) * (1.0 - UV.y); float f = n2(vec2(q.x * 3.0, UV.y * 9.0) + sd * 50.0); o = vec4(mix(vec3(2.6, 0.7, 0.1), vec3(3.6, 2.6, 1.2), w), smoothstep(0.25, 0.7, w + f * 0.45) * (1.0 - age));"],

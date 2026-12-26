@@ -53,7 +53,7 @@ static func face(p: Vector3, u: Vector3) -> Transform3D: return Transform3D(Basi
 func hits(p: Vector2, u: Vector2, far: float, fat := .05) -> Array:
 	var o := []
 	for m: Horde.Mon in g.horde.mons:
-		if m.dead: continue
+		if m.dead or m.y < -3: continue
 		var t := m.p - p; var a := t.dot(u)
 		if a < -.2 or a > far + m.k.r: continue
 		var c := absf(t.cross(u)); var w: float = m.k.r * 1.12 + fat
@@ -68,7 +68,7 @@ func chest(m: Horde.Mon, k := .55) -> Vector3: return Vector3(m.p.x, clampf((m.l
 func close(p: Vector2, r: float, skip := [], see := true) -> Horde.Mon:
 	var best: Horde.Mon = null; var bd := r
 	for m: Horde.Mon in g.horde.mons:
-		if m.dead or m in skip: continue
+		if m.dead or m.y < -3 or m in skip: continue
 		var l: float = m.p.distance_to(p) - m.k.r
 		if l < bd and (not see or g.level.sees(p, m.p)): bd = l; best = m
 	return best
@@ -188,7 +188,7 @@ func slam(p: Vector2) -> void:
 		var d: float = o.p.distance_to(p) - o.k.r
 		if o.dead or d > 5.2 or not g.level.sees(p, o.p): continue
 		var u: Vector2 = (o.p - p).normalized(); g.horde.hurt(o, (130 if d < 1.6 else 55) * pw, Vector3(u.x, .7, u.y), chest(o), "blast" if d < 1.6 else "slam")
-		if not o.dead and o.kind not in ["nest", "matriarch"]: o.push = u * (17 - 2 * d) / sqrt(o.k.mass); o.pin = 1.0; if o.k.mass < 5: o.vy = 5.5; o.y = maxf(o.y, .01)
+		if not o.dead and o.k.mass < 90: o.push = u * (17 - 2 * d) / sqrt(o.k.mass); o.pin = 1.0; if o.k.mass < 5: o.vy = 5.5; o.y = maxf(o.y, .01)
 	g.props_blast(p, 3)
 func aura() -> void:
 	run_on(null, Player.RAGE, func(_e: Dictionary, d: float) -> void:
@@ -462,7 +462,7 @@ func toll(p: Vector2, first: bool) -> void:
 	vis("bell_dome", Transform3D(Basis.from_scale(Vector3(8.5, 4.5, 8.5)), v3(p, 0)), 1.0, Color.WHITE, 1, mesh.ball); disc("bell_ripple", p, 9, 1.1); g.shake(.55); g.fx.flash(v3(p, 2.4), Color(1, .65, .25), 7, .3, 14)
 	for o: Horde.Mon in g.horde.near(p, 10):
 		var u: Vector2 = o.p - p; if o.dead or u.length() > 8.5 + o.k.r: continue
-		hurt(o, 60 * g.player.power, u.normalized() * .4, "slam"); if o.dead or o.kind in ["nest", "matriarch"]: continue
+		hurt(o, 60 * g.player.power, u.normalized() * .4, "slam"); if o.dead or o.k.mass > 90: continue
 		o.push += u.normalized() * 6 / sqrt(o.k.mass); o.pin = maxf(o.pin, .8)
 		if first and o.kind == "brute": o.state = "stun"; o.t = 0
 		elif o.hp < o.top * .75 and o.state in ["walk", "atk"] and o.y <= 0 and o.ice < 1: o.state = "reel"; o.t = 0

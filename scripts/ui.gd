@@ -48,6 +48,7 @@ func setup(game: Node) -> void:
 	label("msg", hud, "", 74, 5, Vector2(-700, 150), big).horizontal_alignment = 1; l.msg.size.x = 1400
 	label("combo", hud, "", 38, 5, Vector2(-300, 80), big).horizontal_alignment = 1; l.combo.size.x = 600; l.combo.modulate = Color(1, .32, .2)
 	label("boss", hud, "The Matriarch", 28, 5, Vector2(-300, 18), big).horizontal_alignment = 1; l.boss.size.x = 600
+	label("card", hud, "", 104, 8, Vector2(-900, -190), big).horizontal_alignment = 1; l.card.size.x = 1800; label("cardn", hud, "", 26, 8, Vector2(-900, -66)).horizontal_alignment = 1; l.cardn.size.x = 1800; l.cardn.modulate = GOLD; l.card.modulate.a = 0; l.cardn.modulate.a = 0
 	bar("boss", Vector2(-300, 54), BLOOD, 5, 600, 14)
 	map.set_anchors_preset(1); map.position = Vector2(-150, 125); map.rotation = PI / 4; map.draw.connect(draw_map); hud.add_child(map)
 	cross.draw.connect(func() -> void:
@@ -486,6 +487,9 @@ func draw_marks() -> void:
 	var by := 0; for k: String in g.boosts: var o: Vector2 = (spot_of(Vector3(g.player.p.x, 0, g.player.p.y)) if g.seen() == 0 else Vector2(marks.size.x / 2, marks.size.y * .68)) + Vector2(0, 34 + by); by += 26; marks.draw_string(body, o + Vector2(-60, 0), g.BOOST[k][0], 1, 120, 16, GOLD); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(80, 4)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(8 * g.boosts[k], 4)), GOLD)
 	for m: Horde.Mon in g.horde.mons: if m.state == "call" and not m.dead: bubble(Vector3(m.p.x, 2.35, m.p.y), "Staff to this aisle, please" if m.t > .2 else "...")
 	if g.camp.on: draw_camp()
+	for q: Dictionary in g.bosses.masks: if q.p.distance_to(g.player.p) < 16: bubble(Vector3(q.p.x, 2.25, q.p.y), q.line)
+	if g.chase.on:
+		var c: Vector2 = marks.size / 2; var h: float = g.chase.heat; marks.draw_arc(c, 34, PI * .75, PI * .75 + PI * .5 * h, 24, Color(1, .75 - .65 * h, .15 * (1 - h), .9), 5, true); marks.draw_arc(c, 34, PI * .25, PI * .25 - PI * .5 * (1 - g.chase.big / 9.0), 24, Color(BONE, .75 if g.chase.big <= 0 else .3), 5, true)
 	if g.seen() > 0 and g.player.hurt_t > .02: # where that came from
 		var f: Vector2 = g.ahead(); var u: Vector2 = (g.player.hurt_from - g.player.p).normalized(); var a := f.angle_to(u) - PI / 2; marks.draw_arc(marks.size / 2, 150, a - .32, a + .32, 20, Color(.95, .08, .04, clampf(g.player.hurt_t * 2.2, 0, .9)), 9, true)
 	var near_: Horde.Mon = g.player.prey()
@@ -498,24 +502,38 @@ func draw_marks() -> void:
 		if on: marks.draw_string(big, o + Vector2(-20, 8), "A" if g.pad else "F", 1, 40, 21, BONE)
 var kit := Control.new()
 func show_only(c: Control) -> void:
-	for q: Control in [hud, title, shop, pause, over, opts, modes, files, crewp, loadp]: q.visible = q == c or (q == hud and c == pause)
+	for q: Control in [hud, title, shop, pause, over, opts, modes, files, crewp, loadp, ridep]: q.visible = q == c or (q == hud and c == pause)
 	cross.visible = c == hud; Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if c == hud or g.pad else Input.MOUSE_MODE_VISIBLE
 	if c == shop: tab = 0 if goods.is_empty() else tab; turn(0)
 	if c == title: arrive(l.menu)
 	if c in [pause, over]: arrive(c.get_meta("box"))
 	if c == shop: view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	if g.pad: focus_first()
+var card_t := 0.0
+## Somebody has arrived.
+func herald(name_: String, line: String) -> void: l.card.text = name_; l.cardn.text = line; card_t = 3.6; msg_t = 0
+var ridep := Control.new()
+func pick_ride() -> void:
+	if ridep.get_child_count() == 0:
+		ridep.set_anchors_preset(15); ridep.theme = theme; add_child(ridep); ridep.mouse_filter = 2; var t := Label.new(); t.text = "Pick your way out"; t.add_theme_font_override("font", big); t.add_theme_font_size_override("font_size", 64); t.set_anchors_preset(5); t.position = Vector2(-500, 46); t.size.x = 1000; t.horizontal_alignment = 1; ridep.add_child(t)
+		var i := 0
+		for id: String in Chase.RIDES:
+			var v := box(ridep, 12); v.set_anchors_preset(7); v.offset_left = -560 + i * 600; v.offset_right = v.offset_left + 520; v.offset_top = -230; v.offset_bottom = -60; v.custom_minimum_size.x = 520; var b := slab(v, Chase.RIDES[id][0], func() -> void: show_only(hud); g.chase.start(id), 34, 74, 520); b.set_meta("ride", id); l["ride_" + id] = b
+			var n := Label.new(); n.text = Chase.RIDES[id][1]; n.autowrap_mode = TextServer.AUTOWRAP_WORD; n.custom_minimum_size.x = 520; n.modulate = BONE; v.add_child(n); i += 1
+	show_only(ridep); l.ride_truck.grab_focus()
 func say(t: String, s := 2.2) -> void: l.msg.text = t; msg_t = s
 func _process(d: float) -> void:
 	if curt < 1.0: curt += minf(d / maxf(.05, Engine.time_scale), .04) / .75; curtain.material.set_shader_parameter("t", curt); curtain.visible = curt < 1.0
 func tick(d: float) -> void:
-	var p: Player = g.player; msg_t -= d; l.msg.modulate.a = clampf(msg_t * 2, 0, 1)
+	var p: Player = g.player; msg_t -= d; l.msg.modulate.a = clampf(msg_t * 2, 0, 1) * float(card_t <= 0)
 	l.hp.text = str(ceili(p.hp)); l.hpt.position.x = 38 + l.hp.get_minimum_size().x; bars.hp[0].size.x = 300 * p.hp / p.top; bars.ar[0].size.x = 300 * minf(1, p.armour / 100)
-	l.cash.text = "$%d" % p.cash; l.nades.text = "%d grenades" % p.nades if p.nades != 1 else "1 grenade"
+	l.cash.text = "$%d" % p.cash; l.nades.text = ("%s ready" % ["Drum" if g.chase.ride == "truck" else "Rockets"] if g.chase.big <= 0 else "%s in %d" % ["Drum" if g.chase.ride == "truck" else "Rockets", ceili(g.chase.big)]) if g.chase.on else "%d grenades" % p.nades if p.nades != 1 else "1 grenade"
 	l.ammo.text = "∞" if p.ammo() < 0 else str(p.ammo()); l.gun.text = p.w().name
 	for i in slots.size(): slots[i].modulate = Color(1, .25, .18) if i == p.w().group else (BONE if Arms.LIST.any(func(w: Dictionary) -> bool: return w.group == i and p.own.get(w.id, 0) != 0) else Color(.4, .35, .33, .6))
 	l.goal.text = g.goal_text(); l.combo.text = "%d kill streak" % g.combo if g.combo >= 10 else ""; l.combo.modulate.a = clampf(g.combo_t, 0, 1)
-	var b: Horde.Mon = g.boss; l.boss.visible = b != null or g.camp.on; bars.boss[2].visible = l.boss.visible; l.boss.text = "The generator" if g.camp.on else "The Matriarch"
+	var b: Horde.Mon = g.boss; l.boss.visible = b != null or g.camp.on; bars.boss[2].visible = l.boss.visible; l.boss.text = "The generator" if g.camp.on else String(Bosses.WHO[b.kind].name) if b else ""; kit.visible = not g.chase.on; for q in slots: q.visible = not g.chase.on
+	map.visible = not g.chase.on; card_t -= d; l.card.modulate.a = clampf(card_t * 1.5, 0, 1) * clampf((3.6 - card_t) * 4, 0, 1); l.cardn.modulate.a = l.card.modulate.a
+	if g.chase.on: l.ammo.text = "%d°" % int(40 + g.chase.heat * 360); l.gun.text = "Barrel, " + ("cooling" if g.chase.jam else "fifty" if g.chase.ride == "truck" else "minigun")
 	if g.camp.on: bars.boss[0].size.x = 600 * maxf(0, g.camp.hp / Camp.FULL)
 	if b: bars.boss[0].size.x = 600 * maxf(0, b.hp / b.top)
 	if crewp.visible and cbody.multimesh: vt += d; cbody.rotation.y = .35 + sin(vt * .7) * .5; var cf := Lib.frame("idle", vt * .3); cbody.multimesh.set_instance_custom_data(0, Color(cf, 0, 0, 0)); var cq: Dictionary = g.camp.crew[cwho]; for h: Node3D in ckit.get_children(): h.transform = Suit.bone(cq.pose, Suit.which(h, cq.kind.names), int(cf))

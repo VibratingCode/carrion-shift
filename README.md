@@ -17,7 +17,7 @@ godot --headless --path . --export-pack Windows build/CarrionShift.pck
 python tools/release.py build/CarrionShift.pck v8 "Title" tools/notes/v8.txt
 ```
 
-The new files land in `dist/`. `python tools/public.py v8 v5 v6 v7` then gathers everything one GitHub release needs in `dist/public`. The launcher reads `versions.json` from the latest release, so every release needs one. Only a change to the launcher itself needs `tools/launcher_build.sh`: raise `BUILD` in `launcher/main.gd` first, or nobody gets it. `tools/launcher_update_test.py` tries the update in every good and bad way.
+The new files land in `dist/`. `python tools/install.py v14` puts a version into the launcher on this computer, with its picture from `launcher/pics` (`tools/launcher_pic.py` cuts one out of a screenshot). `python tools/public.py v8 v5 v6 v7` then gathers everything one GitHub release needs in `dist/public`. The launcher reads `versions.json` from the latest release, so every release needs one. Only a change to the launcher itself needs `tools/launcher_build.sh`: raise `BUILD` in `launcher/main.gd` first, or nobody gets it. `tools/launcher_update_test.py` tries the update in every good and bad way.
 
 ## Play it
 

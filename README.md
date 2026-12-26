@@ -38,7 +38,7 @@ Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/lat
 
 ## Loadouts
 
-Before each new game you choose a sidearm, a main gun, an artifact, armour and a turret. You start with the basics. The other 29 pieces each unlock with a feat of their own, such as killing six monsters with one grenade or getting through a power cut without firing. The loadout screen shows how, and how far you have come.
+Before each new game you choose a sidearm, a main gun, an artifact, armour and a turret. You start with the basics. Every other piece unlocks with a feat of its own, such as killing six monsters with one grenade or getting through a power cut without firing. The loadout screen shows how, and how far you have come.
 
 ![The loadout screen](docs/loadout.jpg)
 

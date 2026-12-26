@@ -1,8 +1,16 @@
 class_name Lib extends Node3D
 ## Creature library: one MultiMesh per species and detail level, refilled every frame.
-const CLIP := {idle = [0, 40], walk = [40, 40], atk = [80, 24], die = [104, 24]}
-const KINDS := ["husk", "reaver", "spitter", "brute", "gnawer", "skitter", "marrow", "matriarch", "nest", "marine", "clerk", "stocker", "hound", "lurk", "grin", "medic", "engineer", "quarter", "guard", "scout"]
-const DETAIL := {husk = 30.0, reaver = 26.0, spitter = 24.0, brute = 17.0, gnawer = 46.0, skitter = 38.0, marrow = 60.0, matriarch = 10.0, nest = 14.0, marine = 60.0, clerk = 40.0, stocker = 34.0, hound = 46.0, lurk = 60.0, grin = 20.0, medic = 60.0, engineer = 60.0, quarter = 60.0, guard = 60.0, scout = 60.0}
+const CLIP := {idle = [0, 40], walk = [40, 40], atk = [80, 24], die = [104, 24], two = [128, 24]} # only bosses have a "two"
+const KINDS := ["husk", "reaver", "spitter", "brute", "gnawer", "skitter", "marrow", "matriarch", "nest", "marine", "clerk", "stocker", "hound", "lurk", "grin", "medic", "engineer", "quarter", "guard", "scout", "maw", "forkman", "drain", "stoker", "voice", "firstborn"]
+const DETAIL := {husk = 30.0, reaver = 26.0, spitter = 24.0, brute = 17.0, gnawer = 46.0, skitter = 38.0, marrow = 60.0, matriarch = 10.0, nest = 14.0, marine = 60.0, clerk = 40.0, stocker = 34.0, hound = 46.0, lurk = 60.0, grin = 20.0, medic = 60.0, engineer = 60.0, quarter = 60.0, guard = 60.0, scout = 60.0, maw = 7.0, forkman = 17.0, drain = 12.0, stoker = 18.0, voice = 46.0, firstborn = 12.0}
+## Which sheet of textures/skins.png a creature wears: 0 skin, 1 hide, 2 shell, 6 crust, 7 strands. People have none, their suits are drawn otherwise.
+const SKIN := {husk = 0, reaver = 2, spitter = 1, brute = 1, gnawer = 1, skitter = 2, marrow = 0, matriarch = 2, nest = 1, clerk = 0, stocker = 0, hound = 0, lurk = 7, grin = 7, maw = 1, forkman = 0, drain = 0, stoker = 6, voice = 0, firstborn = 1}
+## Every species has its own eye: pupil, inner iris, outer iris, white, size of the iris, how much it shines.
+const EYES := {
+	husk = [0, "ffd070", "d8480c", "d9c8a4", .56, 1.5], reaver = [1, "d8ffff", "0a9fd0", "06222c", .86, 2.4], spitter = [2, "f4ff70", "6f9a08", "2c3208", .84, 1.7], brute = [0, "ff9a30", "c01804", "3a0a06", .7, 2.0],
+	gnawer = [1, "fff080", "e07a08", "5a1a06", .8, 1.9], skitter = [3, "ff9ac0", "d0105a", "20040e", .92, 1.7], matriarch = [4, "ffe27a", "e05a08", "4a1408", .82, 2.0], hound = [5, "f2f0e0", "9aa08c", "e6e0cc", .6, .5],
+	lurk = [5, "fff0c8", "b08a4a", "1a1510", .8, 1.6], maw = [1, "ffd84a", "d06004", "c8a878", .72, 1.1], forkman = [0, "ffd060", "a84a06", "e0d0b0", .5, 1.3], stoker = [6, "fff4c0", "ff6a08", "3a0c02", .88, 2.6],
+	voice = [0, "a8c4c8", "4a6a70", "b8a890", .74, .7], firstborn = [1, "ffb040", "d01c04", "200604", .86, 2.3]}
 class Batch:
 	var mm := MultiMesh.new()
 	var node := MultiMeshInstance3D.new()
@@ -14,6 +22,8 @@ class Kind:
 	var meta := {}
 	var hi: Batch
 	var lo: Batch
+	var mid: Batch # what the crowd wears from the usual camera height
+	var sh: Batch # the light body again, only for the shadow of the full one
 	var mat: ShaderMaterial
 	var names: Array = []
 	var parents: PackedInt32Array = []
@@ -23,6 +33,9 @@ class Kind:
 	var all := 0
 var kinds := {}
 var hi_range := 13.0
+var near := 5.0 # the full sculpt is only worth drawing this close to the eye
+var eye := Vector3()
+var stars := 0 # how many full sculpts this frame; the rest of a crowd wears the middle one
 func _init() -> void:
 	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://models/meta.json"))
 	for k: String in KINDS:
@@ -42,6 +55,12 @@ func _init() -> void:
 		o.mat.set_shader_parameter("part", part)
 		o.mat.set_shader_parameter("piv", piv)
 		o.mat.set_shader_parameter("detail", DETAIL[k]); if k == "marine" or k in Folk.WHO: o.mat.set_shader_parameter("cloth", 1.0 if k == "marine" else 2.0)
+		if SKIN.has(k): o.mat.set_shader_parameter("skins", preload("res://textures/skins.png")); o.mat.set_shader_parameter("layer", float(SKIN[k])); o.mat.set_shader_parameter("tile", DETAIL[k] / 17.0)
+		if EYES.has(k) and o.meta.has("eyes"):
+			var e: Array = EYES[k]; var at := PackedVector4Array(); var way := PackedVector3Array()
+			for q: Array in o.meta.eyes: at.append(Vector4(q[0], q[1], q[2], q[3])); way.append(Vector3(q[4], q[5], q[6]))
+			o.mat.set_shader_parameter("eye_n", at.size()); at.resize(14); way.resize(14); o.mat.set_shader_parameter("eyes", at); o.mat.set_shader_parameter("gaze", way); o.mat.set_shader_parameter("pupil", e[0])
+			o.mat.set_shader_parameter("iris_in", Color(e[1])); o.mat.set_shader_parameter("iris_out", Color(e[2])); o.mat.set_shader_parameter("white_of", Color(e[3])); o.mat.set_shader_parameter("iris_r", e[4]); o.mat.set_shader_parameter("lamp", e[5])
 		for b in o.names.size(): o.all |= 1 << part[b]
 		if o.meta.has("part"):
 			for q in [[1, "Head"], [2, "ForearmL"], [3, "ForearmR"], [4, "ShinL"], [5, "ShinR"]]: o.limbs.append([1 << q[0], o.cen[o.names.find(q[1])], q[1].to_lower()])
@@ -56,10 +75,13 @@ func _init() -> void:
 						if x == b: m |= 1 << c; break
 						x = o.parents[x]
 				o.limbs.append([m, o.cen[b], nm])
-		var one := k in ["marine", "matriarch"] or k in Folk.WHO
+		var one := k in ["marine", "matriarch", "maw", "forkman", "drain", "stoker", "voice", "firstborn"] or k in Folk.WHO
 		o.hi = batch("res://models/%s_0.res" % k, o.mat, 4 if one else 120)
 		o.lo = batch("res://models/%s_1.res" % k, o.mat, 60 if one else 420)
 		if k in Folk.WHO: o.hi.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; o.lo.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY # the light body throws the shadow
+		else:
+			o.sh = batch("res://models/%s_1.res" % k, o.mat, 240 if not one else 4); o.hi.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; o.sh.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			if not one: o.mid = batch("res://models/%s_2.res" % k, o.mat, 120); o.mid.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		kinds[k] = o
 func batch(path: String, mat: Material, cap: int) -> Batch:
 	var b := Batch.new()
@@ -77,10 +99,21 @@ func batch(path: String, mat: Material, cap: int) -> Batch:
 	add_child(b.node)
 	return b
 func begin() -> void:
-	for k: Kind in kinds.values(): k.hi.n = 0; k.lo.n = 0
+	var c := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if c: eye = c.global_position
+	stars = 0
+	for k: Kind in kinds.values():
+		k.hi.n = 0; k.lo.n = 0
+		if k.mid: k.mid.n = 0
+		if k.sh: k.sh.n = 0
 func put(k: Kind, hi: bool, x: Transform3D, frame: float, mask: int, flash := 0.0, tint := 0.0, wound := 0.0, hue := 0.0) -> void:
 	var b := k.hi if hi and k.hi.n < k.hi.cap else k.lo
+	if b == k.hi and k.mid and (stars >= 6 or eye.distance_to(x.origin) > near) and k.mid.n < k.mid.cap: b = k.mid
+	elif b == k.hi: stars += 1
 	if b.n >= b.cap: return
+	if b != k.lo and k.sh: fill(k.sh, x, frame, mask, flash, tint, wound, hue)
+	fill(b, x, frame, mask, flash, tint, wound, hue)
+func fill(b: Batch, x: Transform3D, frame: float, mask: int, flash: float, tint: float, wound: float, hue: float) -> void:
 	var o := b.n * 20
 	var f := b.buf
 	var B := x.basis
@@ -92,7 +125,8 @@ func put(k: Kind, hi: bool, x: Transform3D, frame: float, mask: int, flash := 0.
 	b.n += 1
 func finish() -> void:
 	for k: Kind in kinds.values():
-		for b: Batch in [k.hi, k.lo]:
+		for b: Batch in [k.hi, k.lo, k.sh, k.mid]:
+			if b == null: continue
 			if b.n > 0: b.mm.buffer = b.buf
 			if b.mm.visible_instance_count != b.n: b.mm.visible_instance_count = b.n
 static func frame(clip: String, t: float) -> float:

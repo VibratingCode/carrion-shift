@@ -3,6 +3,7 @@ extends SceneTree
 ## godot --headless --path . -s res://scripts/build_assets.gd -- <path to viewmodel.glb>
 const RAW := "tools/bake/raw/"
 const FMT := Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+const FMT1 := FMT | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) # the second one says what the skin is made of
 func _init() -> void:
 	run.call_deferred()
 func run() -> void:
@@ -13,7 +14,8 @@ func run() -> void:
 	for n: String in meta:
 		if only != "" and n not in only.split(","): continue
 		var m: Dictionary = meta[n]
-		for l in 2: ResourceSaver.save(sculpt("%s%s_%d.bin" % [RAW, n, l]), "res://models/%s_%d.res" % [n, l], ResourceSaver.FLAG_COMPRESS)
+		for l in 3:
+			if FileAccess.file_exists("%s%s_%d.bin" % [RAW, n, l]): ResourceSaver.save(sculpt("%s%s_%d.bin" % [RAW, n, l]), "res://models/%s_%d.res" % [n, l], ResourceSaver.FLAG_COMPRESS)
 		var t := FileAccess.get_file_as_bytes(RAW + n + ".tex")
 		ResourceSaver.save(ImageTexture.create_from_image(Image.create_from_data(m.names.size() * 3, int(m.frames), false, Image.FORMAT_RGBAF, t)), "res://models/%s_bones.res" % n, ResourceSaver.FLAG_COMPRESS)
 	for n in only.split(",", false): # faces are plain meshes without bones of their own
@@ -33,6 +35,7 @@ func sculpt(path: String) -> ArrayMesh:
 	var b := f.get_buffer(n * 16).to_float32_array()
 	var c := f.get_buffer(n * 4)
 	var ix := f.get_buffer(ni * 4).to_int32_array()
+	var stuff := f.get_buffer(n * 4)
 	var v := PackedVector3Array(); v.resize(n)
 	var nn := PackedVector3Array(); nn.resize(n)
 	var u := PackedVector2Array(); u.resize(n)
@@ -42,12 +45,14 @@ func sculpt(path: String) -> ArrayMesh:
 		nn[i] = Vector3(q[i * 3], q[i * 3 + 1], q[i * 3 + 2])
 		u[i] = Vector2(b[i * 4], b[i * 4 + 1])
 		w[i] = Vector2(b[i * 4 + 2], b[i * 4 + 3])
-	return pack(v, nn, u, w, c, ix)
-func pack(v: PackedVector3Array, n: PackedVector3Array, u: PackedVector2Array, w: PackedVector2Array, c: PackedByteArray, ix: PackedInt32Array) -> ArrayMesh:
+	return pack(v, nn, u, w, c, ix, stuff)
+func pack(v: PackedVector3Array, n: PackedVector3Array, u: PackedVector2Array, w: PackedVector2Array, c: PackedByteArray, ix: PackedInt32Array, stuff := PackedByteArray()) -> ArrayMesh:
 	var a := []; a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = n; a[Mesh.ARRAY_TEX_UV] = u; a[Mesh.ARRAY_TEX_UV2] = w; a[Mesh.ARRAY_CUSTOM0] = c; a[Mesh.ARRAY_INDEX] = ix
+	var rich := stuff.size() == v.size() * 4 and stuff.count(0) < stuff.size()
+	if rich: a[Mesh.ARRAY_CUSTOM1] = stuff
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, FMT)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, FMT1 if rich else FMT)
 	print("  mesh ", v.size(), " verts ", ix.size() / 3, " tris ", m.get_aabb())
 	return m
 ## Quadric decimation through the importer's own LOD builder; returns the level nearest the target.

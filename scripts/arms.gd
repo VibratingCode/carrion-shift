@@ -18,19 +18,26 @@ const LIST := [
 	{id = "sinkhole", tier = 3, name = "Sinkhole", group = 2, rate = 2.0, dmg = 420.0, ammo = 7, pack = 3, price = 7500, refill = 300, blurb = "Opens a small hole in everything. Everything goes in."},
 	{id = "crematory", tier = 1, name = "Crematory", group = 3, rate = .05, dmg = 18.0, ammo = 600, pack = 250, price = 3000, refill = 120, slow = .8, blurb = "Liquid fire. It sticks to them, it spreads, and the floor keeps burning."},
 	{id = "winter", tier = 2, name = "Winter", group = 3, rate = .05, dmg = 5.5, ammo = 600, pack = 250, price = 3800, refill = 120, slow = .8, blurb = "Freezes them solid, and grows spikes where they stood."},
-	{id = "sunline", tier = 3, name = "Sunline", group = 3, rate = .05, dmg = 17.0, ammo = 700, pack = 260, price = 8800, refill = 220, slow = .7, blurb = "An unbroken beam. It reflects off walls and cuts limbs clean off."}]
+	{id = "sunline", tier = 3, name = "Sunline", group = 3, rate = .05, dmg = 17.0, ammo = 700, pack = 260, price = 8800, refill = 220, slow = .7, blurb = "An unbroken beam. It reflects off walls and cuts limbs clean off."},
+	{id = "choir", tier = 2, name = "Choir", group = 3, rate = .42, dmg = 30.0, ammo = 90, pack = 40, price = 4600, refill = 140, slow = .85, blurb = "Five throats and no hymn book. Walls do not stop it, and whatever hears four verses bursts."}]
 const RELICS := [
 	{id = "clock", name = "The Stopped Clock", group = 4, price = 2500, cool = 24.0, blurb = "Time stops for them. Not for you. Six seconds."},
 	{id = "heart", name = "The Second Heart", group = 4, price = 3500, cool = 20.0, blurb = "Every corpse nearby gives its blood back as something that hunts."},
-	{id = "eye", name = "The Drowned Eye", group = 4, price = 6000, cool = 30.0, blurb = "It opens the floor. Something underneath has arms."}]
+	{id = "eye", name = "The Drowned Eye", group = 4, price = 6000, cool = 30.0, blurb = "It opens the floor. Something underneath has arms."},
+	{id = "thread", name = "The Red Thread", group = 4, price = 3000, cool = 22.0, blurb = "Sews twelve of them together for eight seconds. What one feels, they all feel."},
+	{id = "bell", name = "The Last Bell", group = 4, price = 4200, cool = 26.0, blurb = "Three tolls. The wounded stop and wait for you to finish it."}]
 const TURRETS := [
 	{id = "nailer", name = "Nailer", group = 5, price = 450, blurb = "Twin nail cannons on three legs. Pins them where they stand."},
 	{id = "coil", name = "Coil", group = 5, price = 800, blurb = "A tower that rises, hums, and jumps from one body to the next."},
-	{id = "butcher", name = "Butcher", group = 5, price = 650, blurb = "Two scythes on a post. Anything that comes close comes apart."}]
+	{id = "butcher", name = "Butcher", group = 5, price = 650, blurb = "Two scythes on a post. Anything that comes close comes apart."},
+	{id = "lantern", name = "Lamplighter", group = 5, price = 900, blurb = "Stand in its light and you mend. They stand in it and they smoulder."},
+	{id = "undertaker", name = "Undertaker", group = 5, price = 1100, blurb = "Throws coffins over the walls, into wherever the crowd is thickest."}]
 const WEAR := [
 	{id = "bulwark", name = "Bulwark", group = 6, price = 2400, blurb = "Takes a third off every hit. A hard hit makes the plates burst outward."},
 	{id = "carapace", name = "Carapace", group = 6, price = 3600, blurb = "Grown, not made. Attackers are impaled, and kills knit you together."},
-	{id = "echo", name = "Echo", group = 6, price = 5000, blurb = "Every dash leaves a ghost of you. They chase it. Then it bursts."}]
+	{id = "echo", name = "Echo", group = 6, price = 5000, blurb = "Every dash leaves a ghost of you. They chase it. Then it bursts."},
+	{id = "boiler", name = "Boiler", group = 6, price = 3000, blurb = "Runs on your footsteps. Keep moving, and every few seconds it blows off steam."},
+	{id = "magpie", name = "Magpie", group = 6, price = 4200, blurb = "Every bit of cash you pick up becomes a blade. Get hit, and they all fly."}]
 static var cache := {}
 static func all() -> Array: return LIST + RELICS + TURRETS + WEAR
 static func find(id: String) -> Dictionary:
@@ -69,6 +76,7 @@ static func build(w: Dictionary, twin := false) -> Node3D:
 			"crematory": crematory(n)
 			"winter": winter(n)
 			"sunline": sunline(n)
+			"choir": choir(n)
 			_: Relics.build(n, w.id)
 	var c: Node3D = cache[key].duplicate(); return c
 static func drop_cache() -> void:
@@ -239,6 +247,18 @@ static func sunline(n: Node3D) -> void:
 	Forge.put(n, Forge.ball(.04, Vector3(1, 1, .55)), Forge.glass(Color(1, .6, .2), .5), Vector3(0, .03, .55)); Forge.put(n, Forge.ball(.034), "g_white", Vector3(0, .115, -.18)); Forge.put(n, Forge.ring(.042, .008), "chrome", Vector3(0, .108, -.18), Vector3(PI / 2, 0, 0))
 	for x in [-.03, .03]: Forge.put(n, Forge.sweep([Vector3(x, .1, -.24), Vector3(x * 1.8, .13, -.05), Vector3(x * 1.2, .06, .1)], .006, 10), "copper")
 	Forge.put(n, Forge.plate([[0, 0], [-.05, -.13], [.01, -.145], [.05, 0]], .044, .016), "leather", Vector3(0, -.03, -.13)); n.set_meta("tip", .6)
+static func choir(n: Node3D) -> void:
+	Forge.put(n, Forge.plate([[-.27, .05], [-.29, -.03], [-.12, -.07], [.2, -.07], [.27, -.02], [.24, .05], [.0, .075], [-.2, .08]], .13, .022), "walnut"); Forge.put(n, Forge.plate([[-.2, -.02], [.2, -.03], [.18, .015], [-.2, .025]], .138, .004), "gold")
+	var b := Forge.hub(n, "Bellows", Vector3(0, -.08, .12)); for i in 7: Forge.put(b, Forge.box(.1 - .012 * (i % 2), .012, .2 - .02 * (i % 2), .004), "red" if i % 2 == 0 else "leather", Vector3(0, -.008 - i * .012, 0))
+	Forge.put(b, Forge.box(.11, .01, .21, .003), "brass", Vector3(0, -.092, 0))
+	for i in 5: # the pipes, each with its own open mouth
+		var x := (i - 2) * .036; var L: float = [.26, .36, .44, .33, .23][i]; var h := Forge.hub(n, "Pipe%d" % i, Vector3(x, .078 + .014 * (2 - absi(i - 2)), .0), Vector3(-.05, (i - 2) * .07, 0))
+		Forge.put(h, Forge.lathe([[0, .006], [.04, .015], [.05, .017], [L, .017], [L + .012, .02], [L + .012, .013], [.05, .012]], 26), "brass" if i % 2 else "gold"); Forge.put(h, Forge.box(.018, .004, .022, .002), "black", Vector3(0, .0165, .075)); Forge.put(h, Forge.ring(.018, .003, 24), "copper", Vector3(0, 0, .11))
+	var m := Forge.hub(n, "Horn", Vector3(0, .0, .26)); Forge.put(m, Forge.lathe([[0, .03], [.08, .034], [.17, .05], [.25, .085], [.3, .135], [.31, .142], [.312, .134], [.25, .076], [.12, .03]], 60), "gold")
+	Forge.put(m, Forge.ring(.108, .014, 50), "gut", Vector3(0, 0, .282)); for i in 14: var a := i * TAU / 14; Forge.put(m, Forge.horn(Vector3(cos(a) * .1, sin(a) * .1, .28), Vector3(cos(a) * .085, sin(a) * .085, .296), Vector3(cos(a) * .066, sin(a) * .066, .3), .01), "ivory")
+	Forge.put(m, Forge.sweep([Vector3(0, -.03, .16), Vector3(.0, -.035, .25), Vector3(.01, -.05, .31), Vector3(.015, -.085, .335)], func(t: float) -> float: return .024 * (1.05 - t * .7), 12, 24), "flesh", Vector3(), Vector3(), "Tongue"); Forge.put(m, Forge.ball(.026), "g_red", Vector3(0, 0, .13))
+	for x in [-1, 1]: Forge.put(n, Forge.sweep([Vector3(x * .06, .03, -.22), Vector3(x * .085, .09, -.12), Vector3(x * .07, .1, .05), Vector3(x * .05, .02, .27)], .007, 10, 30), "copper")
+	Forge.put(n, Forge.plate([[0, 0], [-.045, -.13], [.01, -.145], [.05, 0]], .044, .016), "leather", Vector3(0, -.04, -.17)); n.set_meta("tip", .58)
 # ---------------------------------------------------------------- motion
 ## s: since (time since last shot), n (shots), spin, heat, on (0..1 held trigger), clock
 ## How far the shotgun's forend is racked, 0 to 1: back hard, a beat, then slammed home.
@@ -246,7 +266,7 @@ static func rack(t: float) -> float: return smoothstep(.17, .28, t) * (1 - smoot
 ## How far the Thumper is broken open, and where its loading hand is: 0 on the forend, 1 at the belt, 2 at the breech.
 static func broke(t: float) -> float: return smoothstep(.16, .3, t) * (1 - smoothstep(.9, 1.0, t))
 ## Where the hands hold each gun, in the gun's own space.
-const GRIP := {nine = Vector3(.015, -.1, -.03), shotgun = Vector3(0, -.03, .42), judge = Vector3(.02, -.13, -.09), leech = Vector3(.03, -.06, .08), rattler = Vector3(0, -.13, .14), carbine = Vector3(0, -.03, .33), ripsaw = Vector3(0, -.13, .33), hornet = Vector3(0, -.05, .22), grinder = Vector3(.12, .02, .16), thumper = Vector3(0, -.05, .26), rainmaker = Vector3(0, -.1, .34), limpet = Vector3(0, -.08, .26), sinkhole = Vector3(.1, -.02, .2), crematory = Vector3(0, -.06, .36), winter = Vector3(0, -.14, .22), sunline = Vector3(.04, -.05, .28)}
+const GRIP := {nine = Vector3(.015, -.1, -.03), shotgun = Vector3(0, -.03, .42), judge = Vector3(.02, -.13, -.09), leech = Vector3(.03, -.06, .08), rattler = Vector3(0, -.13, .14), carbine = Vector3(0, -.03, .33), ripsaw = Vector3(0, -.13, .33), hornet = Vector3(0, -.05, .22), grinder = Vector3(.12, .02, .16), thumper = Vector3(0, -.05, .26), rainmaker = Vector3(0, -.1, .34), limpet = Vector3(0, -.08, .26), sinkhole = Vector3(.1, -.02, .2), crematory = Vector3(0, -.06, .36), winter = Vector3(0, -.14, .22), sunline = Vector3(.04, -.05, .28), choir = Vector3(0, -.13, .2)}
 static func left_hand(id: String, s: Dictionary) -> Vector3:
 	var h: Vector3 = GRIP.get(id, Vector3(0, -.05, .28)); var t: float = s.since
 	if id == "shotgun": h.z -= .1 * rack(t)
@@ -285,6 +305,9 @@ static func move(n: Node3D, id: String, s: Dictionary, d: float) -> void:
 			var o := n.get_node("Core"); var g := clampf(t / 1.8, 0, 1); o.get_node("Ball").scale = Vector3.ONE * (.05 + g * (1 + .08 * sin(c * 9))); for i in 3: var r: Node3D = o.get_node("Orbit%d" % i); r.rotate_object_local(Vector3(1, 0, 0) if i == 1 else Vector3(0, 1, 0), d * (3 + i + 26 * ex(t, 2))); r.scale = Vector3.ONE * (1 + .6 * ex(t, 5))
 		"crematory": n.get_node("Pilot").scale = Vector3(1, 1, 1.1 + .35 * sin(c * 47) + .9 * s.on); n.get_node("Valve").rotation.z = s.on * 4.2; n.get_node("Needle").rotation.y = -2.2 + 3.6 * s.on + .16 * sin(c * 61) * s.on
 		"winter": n.get_node("Screw").rotation.z += d * (1.5 + 16 * s.on); for i in 6: n.get_node("Fin%d" % i).rotation.x = -.05 - .55 * s.on - .04 * sin(c * 31 + i) * s.on
+		"choir":
+			var v := ex(s.since, 5); n.get_node("Bellows").scale.y = 1.0 - .55 * v + .05 * sin(c * 2.0); var h: Node3D = n.get_node("Horn"); h.scale = Vector3(1 + .22 * v, 1 + .22 * v, 1 - .1 * v); h.get_node("Tongue").rotation.x = .25 * sin(c * 44) * v
+			for i in 5: n.get_node("Pipe%d" % i).position.z = .055 * maxf(0, sin(c * 9 + i * 1.9)) * maxf(v, .1)
 		"sunline": for i in 3: n.get_node("Lens%d" % i).rotation.z += d * (.6 + 15 * s.on) * (1 if i % 2 else -1); n.get_node("Lens%d" % i).position.z = .12 + i * .15 + .035 * s.on * sin(c * 8 + i * 2)
 		_: Relics.move(n, id, s, d)
 ## How the whole gun moves in the hands. No two kick alike.
@@ -310,5 +333,6 @@ static func recoil(id: String, s: Dictionary) -> Transform3D:
 		"sinkhole": var a := ex(t, 2.2); r = Vector3(-.5 * a, .1 * sin(c * 50) * a, 0); p = Vector3(sin(c * 60) * .02, .03, -.22) * a
 		"crematory": p = Vector3(sin(c * 23) * .01, sin(c * 17) * .012, -.05) * s.on; r.y = sin(c * 3.1) * .06 * s.on
 		"winter": p = Vector3(0, 0, -.03) * s.on; r.z = sin(c * 55) * .02 * s.on
+		"choir": p = Vector3(0, .02, -.05) * ex(t, 6); r = Vector3(-.16 * ex(t, 5), 0, .05 * sin(c * 38) * ex(t, 6))
 		"sunline": p = Vector3(0, .03, -.02) * s.on; r.x = -.06 * s.on
 	return Transform3D(Basis.from_euler(r), p)

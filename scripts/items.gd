@@ -33,7 +33,7 @@ func reset() -> void:
 	for t: Dictionary in turrets:
 		t.n.queue_free()
 		if t.extra: t.extra.queue_free()
-	live.clear(); turrets.clear(); lures.clear(); pools.clear(); pace = 1; stop_t = 0
+	live.clear(); turrets.clear(); hum.clear(); sewn = []; lures.clear(); pools.clear(); pace = 1; stop_t = 0
 	for q: Array in [jet, breath, beams, kiss, [haze]]: for n: Node3D in q: n.visible = false
 ## ---------- small tools ----------
 func run_on(n: Node3D, life: float, tick := Callable(), done := Callable()) -> Dictionary:
@@ -94,6 +94,7 @@ func fire(q: Dictionary, m: Vector3, side: int, s: Dictionary) -> void:
 		"crematory": crematory(p, u, dmg)
 		"winter": winter(p, u, dmg)
 		"sunline": sunline(p, u, dmg)
+		"choir": choir(p, u, m, dmg)
 func sisters(p: Vector2, u: Vector2, m: Vector3, dmg: float, side: int) -> void:
 	var c := Color(.55, .75, 1) if side else Color(1, .62, .18); var r := reach(p, u, 26); var h := hits(p, u, r[0])
 	snd("pistols", p, -9, 1.18 if side else .92); g.shake(.04); g.fx.casing(m - v3(u, 0) * .35, Vector3(-u.y, 0, u.x) * (1 if side else -1)); g.fx.flash(m, c, 2.6, .05)
@@ -319,6 +320,20 @@ func sunline(p: Vector2, u: Vector2, dmg: float) -> void:
 		far -= l; if w.is_empty() or far < 1: break
 		u = u.bounce(w[1]); a = b + w[1] * .06; g.fx.flash(v3(b + w[1] * .3), Color(1, .7, .25), 3, .09, 7); if randf() < .5: g.fx.sparks(v3(b), v3(w[1], .3), 3, Color(1, .8, .3), 8)
 	set_meta("seg", seg)
+## Sound goes through walls. Every verse a thing hears is counted, and the fourth one shakes it apart.
+var hum := {}
+func choir(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
+	snd("choir", p, -2, randf_range(.97, 1.03)); g.shake(.12); g.fx.flash(m, Color(1, .7, .25), 3.5, .12, 8)
+	for y: float in [.25, .75, 1.25]: vis("choir_wave", Transform3D(Basis(Vector3.UP, -u.angle()) * Basis.from_scale(Vector3(11, 1, 11)), v3(p, y)), .5)
+	for o: Horde.Mon in g.horde.near(p, 13):
+		var t: Vector2 = o.p - p; if o.dead or t.length() - o.k.r > 10.5 or absf(t.angle_to(u)) > .4 + o.k.r / maxf(t.length(), .5): continue
+		hurt(o, dmg, t.normalized() * .5, "sound"); verse(o, 1)
+func verse(o: Horde.Mon, n: int) -> void:
+	if o.dead: hum.erase(o); return
+	hum[o] = hum.get(o, 0) + n; o.push += Vector2(randfn(0, 1.4), randfn(0, 1.4))
+	if hum[o] < 4: return
+	hum.erase(o); var c := chest(o); board("choir_burst", c, 1.5 + o.k.r, .42); snd("choir_burst", o.p, -1, randf_range(.9, 1.15), .05); hurt(o, 240 * g.player.power, Vector2(randfn(0, 1), randfn(0, 1)).normalized(), "blast", .8)
+	for q: Horde.Mon in g.horde.near(o.p, 3.4): if q != o and not q.dead and q.p.distance_to(o.p) < 2.4 + q.k.r: hum[q] = mini(3, hum.get(q, 0) + 1); hurt(q, 45 * g.player.power, (q.p - o.p).normalized())
 ## Streams stay attached to the muzzle between ticks, so they are placed every frame.
 func streams(d: float) -> void:
 	var pl: Player = g.player; var s: Dictionary = pl.st(); var id: String = pl.w().id; var on: float = s.on if pl.hp > 0 else 0.0; var a := v3(pl.aim, 0); var m := pl.tip()
@@ -338,9 +353,42 @@ func streams(d: float) -> void:
 	var gr: bool = id == "grinder" and pl.hp > 0 and s.heat > .15; haze.visible = gr
 	if gr: haze.global_transform = face(m - a * .3, a) * Transform3D(Basis(), Vector3()); haze.set_instance_shader_parameter("amt", s.heat)
 ## ---------- artifacts ----------
+var sewn: Array = [] # monsters the Red Thread runs through
+var sewing := false
+## What one of them feels, all of them feel.
+func share(m: Horde.Mon, dmg: float, how: String) -> void:
+	if sewing or not m in sewn: return
+	sewing = true
+	for o: Horde.Mon in sewn.duplicate(): if o != m and not o.dead: hurt(o, dmg * .5, Vector2.from_angle(randf() * TAU) * .4, "fire" if how in ["fire", "ice"] else "thread")
+	sewing = false
+func sew(p: Vector2) -> void:
+	var pick: Array = g.horde.near(p, 13).filter(func(o: Horde.Mon) -> bool: return not o.dead and o.kind != "nest" and o.p.distance_to(p) < 12); pick.sort_custom(func(a: Horde.Mon, b: Horde.Mon) -> bool: return a.p.distance_squared_to(p) < b.p.distance_squared_to(p)); sewn = pick.slice(0, 12); snd("thread", p, 0)
+	var lines := []; for i in sewn.size(): var n := keep("thread_line"); lines.append(n); board("thread_stitch", chest(sewn[i]), .5, .6)
+	var tidy := func() -> void: sewn = []; for n: Node3D in lines: if is_instance_valid(n): n.queue_free()
+	var e := run_on(null, 8.0, func(_e: Dictionary, _d: float) -> void:
+		var was := sewn.size(); sewn = sewn.filter(func(o: Horde.Mon) -> bool: return not o.dead); if sewn.size() < was: snd("thread_snap", p, -5, randf_range(.9, 1.2), .08)
+		for i in lines.size():
+			lines[i].visible = i < sewn.size() - 1
+			if lines[i].visible: var a := chest(sewn[i], .6); var b := chest(sewn[i + 1], .6); lines[i].global_transform = Vfx.span(a, b, .035); lines[i].set_instance_shader_parameter("amt", a.distance_to(b) * .4), func(_e: Dictionary) -> void: tidy.call())
+	e.tidy = tidy
+func toll(p: Vector2, first: bool) -> void:
+	vis("bell_dome", Transform3D(Basis.from_scale(Vector3(8.5, 4.5, 8.5)), v3(p, 0)), 1.0, Color.WHITE, 1, mesh.ball); disc("bell_ripple", p, 9, 1.1); g.shake(.55); g.fx.flash(v3(p, 2.4), Color(1, .65, .25), 7, .3, 14)
+	for o: Horde.Mon in g.horde.near(p, 10):
+		var u: Vector2 = o.p - p; if o.dead or u.length() > 8.5 + o.k.r: continue
+		hurt(o, 60 * g.player.power, u.normalized() * .4, "slam"); if o.dead or o.kind in ["nest", "matriarch"]: continue
+		o.push += u.normalized() * 6 / sqrt(o.k.mass); o.pin = maxf(o.pin, .8)
+		if first and o.kind == "brute": o.state = "stun"; o.t = 0
+		elif o.hp < o.top * .75 and o.state in ["walk", "atk"] and o.y <= 0 and o.ice < 1: o.state = "reel"; o.t = 0
 func invoke(id: String) -> void:
 	var pl: Player = g.player; var p := pl.p; var mod: float = pl.power
 	match id:
+		"thread": sew(p); g.fx.flash(v3(p), Color(1, .05, .05), 5, .4, 12)
+		"bell":
+			snd("bell", p, 2); var big := Arms.build(Arms.find("bell")); add_child(big); big.global_transform = Transform3D(Basis(Vector3.UP, PI / 4), v3(p, 3.0)); var s := {since = 0.0, on = 1.0, clock = 0.0, n = 0}
+			run_on(big, 3.3, func(e: Dictionary, d: float) -> void:
+				s.clock += d; s.since += d; big.scale = Vector3.ONE * 5.5 * smoothstep(0, .2, e.t) * smoothstep(3.3, 3.0, e.t); big.position = v3(p, 2.9 + .25 * sin(e.t * 2)); Relics.move(big, "bell", s, d)
+				if s.n < 3 and e.t > .12 + s.n * 1.05: s.since = 0.0; s.n += 1; if s.n > 1: snd("bell", p, 1, 1 - .06 * s.n)
+				if s.since == 0.0: toll(p, s.n == 1))
 		"clock":
 			stop_t = 6; snd("clock", p, 0); var back := p - Vector2(2.4, 2.4); disc("clock_dial", p, 9, 6.2).n.rotation.y = -PI * .75; g.fx.flash(v3(p, 2), Color(1, .8, .35), 8, .5, 16); g.shake(.3); var big := Arms.build(Arms.RELICS[0]); add_child(big); big.global_transform = Transform3D(Basis(Vector3.UP, PI / 4), v3(back, 2.6))
 			var parts := big.find_children("*", "MeshInstance3D", true, false); for q: MeshInstance3D in parts: q.material_override = Vfx.mat("clock_ghost"); q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -387,33 +435,72 @@ func place(id: String) -> bool:
 	return true
 func set_down(id: String, p: Vector2, life: float, yaw := 0.0) -> void:
 	var n := Arms.build(Arms.find(id)); add_child(n); n.position = v3(p, 0); n.scale = Vector3.ONE * 1.15; turrets.append({id = id, n = n, p = p, t = 0.0, cd = .8, life = life, s = {since = 9.0, n = 0, on = 0.0, up = 0.0, aim = yaw, clock = 0.0}, extra = null}); snd(id + "_up", p, -3); g.shake(.15); g.fx.boom_dust(v3(p, 0))
-	if id != "nailer": var x := Vfx.node("coil_corona" if id == "coil" else "butcher_sweep"); add_child(x); x.set_instance_shader_parameter("amt", 0.0); turrets.back().extra = x
+	if id in ["coil", "butcher", "lantern"]: var x := Vfx.node({coil = "coil_corona", butcher = "butcher_sweep", lantern = "lamp_pool"}[id]); add_child(x); x.set_instance_shader_parameter("amt", 0.0); turrets.back().extra = x
 func run_turrets(d: float) -> void:
 	for t: Dictionary in turrets.duplicate():
 		var s: Dictionary = t.s; var pw: float = g.player.power; t.t += d; t.cd -= d * (1.35 if g.camp.has("over") else 1.0); s.clock += d; s.since += d; var end: float = t.life - t.t; s.up = clampf(minf(t.t / .7, end / .5), 0, 1); Relics.move(t.n, t.id, s, d); t.n.position.y = -.9 * (1 - clampf(end / .5, 0, 1))
 		if end <= 0: turrets.erase(t); t.n.queue_free(); if t.extra: t.extra.queue_free()
 		if end <= 0: continue
+		var was: int = g.kills; work(t, s, pw, d); if g.kills > was: g.deeds.add("undertaker", g.kills - was)
+func work(t: Dictionary, s: Dictionary, pw: float, d: float) -> void:
 		match t.id:
+			"lantern":
+				var x: Node3D = t.extra; x.global_transform = Transform3D(Basis.from_scale(Vector3(4, 1, 4)), v3(t.p, .06)); x.set_instance_shader_parameter("amt", s.up * (.9 + .1 * sin(s.clock * 13))); if t.cd > 0: return
+				t.cd = .5; g.fx.flash(v3(t.p, 1.5), Color(1, .7, .3), 2.4, .5, 7); var pl: Player = g.player
+				if pl.hp > 0 and pl.hp < pl.top and pl.p.distance_to(t.p) < 4: pl.hp = minf(pl.top, pl.hp + 2.0); board("lamp_mend", v3(pl.p, 1.1), 1.0, .7); snd("lantern", pl.p, -12, randf_range(.95, 1.1), .4)
+				for o: Horde.Mon in g.horde.near(t.p, 5): if not o.dead and o.p.distance_to(t.p) < 4 + o.k.r: o.burn = maxf(o.burn, .9); o.scald = maxf(o.scald, 38 * pw)
+			"undertaker":
+				if t.cd > .6: return
+				var best: Horde.Mon = null; var top := 0
+				for o: Horde.Mon in g.horde.mons:
+					var l: float = o.p.distance_to(t.p); if o.dead or l > 17 or l < 3.5 or randf() < .5 and g.horde.mons.size() > 40: continue
+					var c: int = g.horde.near(o.p, 2).size() + int(o.k.mass); if c > top: top = c; best = o
+				if best == null: return
+				var u: Vector2 = best.p - t.p; s.aim = rotate_toward(s.aim, atan2(u.x, u.y), d * 5); if t.cd > 0 or absf(angle_difference(s.aim, atan2(u.x, u.y))) > .1: return
+				t.cd = 2.4; s.since = 0.0; snd("undertaker", t.p, 0, randf_range(.95, 1.06)); var a := v3(t.p + u.normalized() * .35, .85); var to: Vector2 = best.p + best.push * .1; board("grave_puff", a, .8, .7); g.fx.flash(a, Color(.6, 1, .25), 4, .12, 8); var n := Node3D.new(); Relics.coffin(n, 2.0); add_child(n); n.global_position = a; var sp := randf_range(5, 9); var fl := clampf(u.length() / 14, .55, 1.1)
+				run_on(n, fl, func(e: Dictionary, _d: float) -> void: var k: float = e.t / fl; n.position = a.lerp(v3(to, .2), k) + Vector3.UP * 3.6 * 4 * k * (1 - k); n.rotation = Vector3(e.t * sp, atan2(u.x, u.y), e.t * 2), func(_e: Dictionary) -> void:
+					var was: int = g.kills; g.horde.blast(to, 2.9, 170 * pw, false, false); snd("coffin", to, 1, randf_range(.92, 1.08)); board("bone_burst", v3(to, .6), 2.6, .6); g.fx.boom_dust(v3(to, 0)); if g.kills > was: g.deeds.add("undertaker", g.kills - was)
+					for i in 6: g.fx.throw_bit(g.fx.meat, v3(to, .4), Vector3(randfn(0, 4), randf_range(3, 7), randfn(0, 4)), randf_range(.06, .14), Color(.17, .065, .03), 0))
 			"nailer":
-				var o := close(t.p, 13); if o == null: s.aim += sin(s.clock * .8) * d * .6; continue
-				var u: Vector2 = (o.p - t.p).normalized(); s.aim = rotate_toward(s.aim, atan2(u.x, u.y), d * 7); if t.cd > 0 or absf(angle_difference(s.aim, atan2(u.x, u.y))) > .15: continue
+				var o := close(t.p, 13); if o == null: s.aim += sin(s.clock * .8) * d * .6; return
+				var u: Vector2 = (o.p - t.p).normalized(); s.aim = rotate_toward(s.aim, atan2(u.x, u.y), d * 7); if t.cd > 0 or absf(angle_difference(s.aim, atan2(u.x, u.y))) > .15: return
 				t.cd = .15; s.n += 1; s.since = 0.0; var side := Vector2(u.y, -u.x) * (-.17 if s.n % 2 == 0 else .17); var m := v3(t.p + side + u * .65, .88); line("nail_diamond", m, m + v3(u, 0) * .75, .11, .07); line("nail_line", m, chest(o), .03, .13, Color.WHITE, t.p.distance_to(o.p) * .12); g.fx.flash(m, Color(.6, .75, 1), 2.4, .05, 6); snd("nailer", t.p, -7, randf_range(.95, 1.08)); hurt(o, 24 * pw, u * .5); o.pin = .55 if o.k.mass < 5 else .1
 				var at := chest(o) - v3(o.p, o.y); var k := solid(mesh.nail, "steel", face(chest(o), v3(u, 0))); run_on(k, 2.0, func(e: Dictionary, _d: float) -> void: e.dead = o.dead; k.position = v3(o.p, o.y) + at)
 			"coil":
-				var x: Node3D = t.extra; var top := v3(t.p, 1.72 * s.up); x.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * .62), top); x.set_instance_shader_parameter("amt", .3 + 1.2 * exp(-s.since * 5)); if t.cd > 0: continue
-				var o := close(t.p, 8); if o == null: continue
+				var x: Node3D = t.extra; var top := v3(t.p, 1.72 * s.up); x.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * .62), top); x.set_instance_shader_parameter("amt", .3 + 1.2 * exp(-s.since * 5)); if t.cd > 0: return
+				var o := close(t.p, 8); if o == null: return
 				t.cd = .75; s.since = 0.0; var a := top; var done := []; var dmg := 62.0 * pw; snd("coil", t.p, -3, randf_range(.9, 1.1)); g.fx.flash(top, Color(.4, .6, 1), 7, .16, 12)
 				while o and done.size() < 7: done.append(o); var b := chest(o); line("coil_bolt", a, b, .09, .2); line("coil_bolt", a, b, .05, .16); hurt(o, dmg, (o.p - v2(a)).normalized() * .4); g.fx.sparks(b, Vector3.UP * .3, 5, Color(.5, .7, 1)); dmg *= .85; o.pin = maxf(o.pin, .25); a = b; o = close(done.back().p, 4.5, done)
 			"butcher":
 				var near: Array = g.horde.near(t.p, 5).filter(func(o: Horde.Mon) -> bool: return not o.dead and o.p.distance_to(t.p) < 4.5 + o.k.r); s.on = 1.0 if near.size() > 0 else 0.0; var x: Node3D = t.extra; var w: float = s.get("w", 0.0) / 17.0
 				x.global_transform = Transform3D(Basis(Vector3.UP, (t.n.get_node("Rotor") as Node3D).rotation.y + PI / 2) * Basis.from_scale(Vector3(1.75, 1, 1.75)), v3(t.p, .78)); x.set_instance_shader_parameter("sd", 0.0); x.set_instance_shader_parameter("amt", maxf(0, w * 1.3 - .3)); lures.append([t.p, 6.5, now + .1])
 				if near.size() > 0: snd("butcher", t.p, -10, .8 + w * .4, .16)
-				if t.cd > 0 or w < .5: continue
+				if t.cd > 0 or w < .5: return
 				t.cd = .11; for o: Horde.Mon in near: if o.p.distance_to(t.p) < 1.8 + o.k.r: var r: Vector2 = (o.p - t.p).normalized(); hurt(o, 36 * pw, (r + Vector2(r.y, -r.x)).normalized()); g.fx.spray(chest(o), v3(Vector2(r.y, -r.x), .3), 7, 8, o.k.ichor, .15, .05); snd("butcher_cut", o.p, -7, randf_range(.8, 1.2))
 ## ---------- armour ----------
+## The Boiler: every metre you move is steam.
+func stoke(d: float) -> void:
+	var pl: Player = g.player; if pl.wear != "boiler" or pl.hp <= 0: return
+	var s: Dictionary = pl.wear_s; s.n = s.get("n", 0) + (pl.v.length() + pl.push.length()) * d * 5.0; if s.n > 50 and randf() < d * 14 * s.n / 100.0: g.fx.puff(v3(pl.p - pl.aim * .35, 2.0), .22, Color(.9, .88, .85, .3), .7, Vector3(0, 1.6, 0))
+	if s.n < 100: return
+	s.n = 0.0; s.since = 0.0; snd("boiler", pl.p, -2); g.shake(.2); for y: float in [.1, .6, 1.1]: disc("steam_ring", pl.p, 4.2 - y, .8, 1, y)
+	for i in 12: g.fx.puff(v3(pl.p + Vector2.from_angle(i * TAU / 12) * .7, .7), .5, Color(.42, .39, .36, .22), .8, v3(Vector2.from_angle(i * TAU / 12) * 5, .5))
+	for o: Horde.Mon in g.horde.near(pl.p, 5): var u: Vector2 = o.p - pl.p; if not o.dead and u.length() < 3.8 + o.k.r: hurt(o, 85 * pl.power, u.normalized()); o.push += u.normalized() * 9 / sqrt(o.k.mass)
+## The Magpie: twelve blades at most, one for every bit of cash.
+func pocket() -> void:
+	var s: Dictionary = g.player.wear_s; if g.player.wear == "magpie" and s.get("n", 0) < 12: s.n = int(s.get("n", 0)) + 1; snd("magpie_coin", g.player.p, -14, .9 + .04 * s.n)
+func scatter() -> void:
+	var pl: Player = g.player; var s: Dictionary = pl.wear_s; var n: int = s.get("n", 0); if n <= 0: return
+	var near: Array = g.horde.near(pl.p, 11).filter(func(o: Horde.Mon) -> bool: return not o.dead and o.p.distance_to(pl.p) < 10); if near.is_empty(): return
+	near.sort_custom(func(a: Horde.Mon, b: Horde.Mon) -> bool: return a.p.distance_squared_to(pl.p) < b.p.distance_squared_to(pl.p)); s.n = 0; s.since = 0.0; snd("magpie", pl.p, 1); g.shake(.2)
+	for i in n: var o: Horde.Mon = near[i % near.size()]; line("quill_cut", v3(pl.p, 1.5), chest(o), .07, .28); if not o.dead: hurt(o, 80 * pl.power, (o.p - pl.p).normalized())
 func guard(dmg: float, from: Vector2, soft: bool) -> float:
 	var pl: Player = g.player; var s: Dictionary = pl.wear_s
 	match pl.wear:
+		"boiler": return dmg * .8
+		"magpie":
+			if not soft: scatter()
+			return dmg * .88
 		"bulwark":
 			if dmg > 6 and s.since > 3 and not soft:
 				s.since = 0.0; snd("bulwark", pl.p, 0); g.shake(.4); g.fx.flash(v3(pl.p), Color(.4, .7, 1), 6, .25, 10); vis("bulwark_hex", Transform3D(Basis.from_scale(Vector3.ONE * 3.4), v3(pl.p, .3)), .5, Color.WHITE, 1, mesh.ball)
@@ -451,4 +538,5 @@ func run(d: float) -> void:
 		if e.dead or e.t >= e.life:
 			live.erase(e); if e.n: e.n.queue_free(); e.n = null
 			if e.done.is_valid(): e.done.call(e)
-	run_turrets(d)
+	run_turrets(d); stoke(d)
+	if hum.size() > 0 and randf() < d: for o: Horde.Mon in hum.keys(): if o.dead: hum.erase(o)

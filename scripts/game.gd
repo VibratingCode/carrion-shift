@@ -1,14 +1,19 @@
 extends Node3D
 ## Carrion Shift: state, camera, level flow, props, pickups, armoury.
 const KIT := [
-	{id = "med", name = "Field surgery", text = "Back to full health", cost = 120},
-	{id = "plate", name = "Armour plates", text = "Fill armour to 100", cost = 200},
-	{id = "nade", name = "Frag grenades", text = "Three more. Carrying %d", cost = 150},
+	{id = "med", kind = 0, name = "Field surgery", text = "Back to full health", cost = 120},
+	{id = "plate", kind = 0, name = "Armour plates", text = "Fill armour to 100", cost = 200},
+	{id = "nade", kind = 0, name = "Frag grenades", text = "Three more. Carrying %d", cost = 150},
+	{id = "crate", kind = 0, name = "Ammo crate", text = "Tops up every gun you own", cost = 260},
+	{id = "grudge", kind = 0, name = "Old grudge", text = "Your rage meter, full", cost = 220},
 	{id = "top", name = "Thicker skin", text = "+25 health. Now %d", cost = 500, grow = 1.6},
 	{id = "speed", name = "Leg implants", text = "+6%% speed. Level %d", cost = 450, grow = 1.7},
 	{id = "power", name = "Hot loads", text = "+12%% damage. Level %d", cost = 700, grow = 1.6},
 	{id = "magnet", name = "Scavenger rig", text = "Wider pickup reach. Level %d", cost = 300, grow = 1.7},
-	{id = "vamp", name = "Blood tap", text = "Kills heal a little. Level %d", cost = 900, grow = 1.8}]
+	{id = "vamp", name = "Blood tap", text = "Kills heal a little. Level %d", cost = 900, grow = 1.8},
+	{id = "lungs", name = "Third lung", text = "Dash comes back 10%% sooner. Level %d", cost = 400, grow = 1.6},
+	{id = "boots", name = "Lead boots", text = "Slam comes back 12%% sooner. Level %d", cost = 450, grow = 1.6},
+	{id = "temper", name = "Short fuse", text = "Rage lasts a second longer. Level %d", cost = 600, grow = 1.7}]
 const BROOD := [["gnawer", "gnawer", "gnawer", "husk"], ["gnawer", "gnawer", "husk", "skitter"], ["gnawer", "husk", "skitter", "marrow"], ["gnawer", "skitter", "husk", "reaver"], ["gnawer", "skitter", "husk"], ["clerk", "clerk", "clerk", "clerk", "clerk", "stocker"], ["hound", "hound", "hound", "grin", "lurk"], ["gnawer", "husk"]]
 const WAVES := [
 	{gnawer = 9, husk = 8}, {gnawer = 10, husk = 8, skitter = 5, spitter = 1}, {gnawer = 11, husk = 9, skitter = 6, marrow = 5, spitter = 2, reaver = 1}, {gnawer = 12, husk = 9, skitter = 8, marrow = 5, spitter = 2, reaver = 4}, {gnawer = 10}, {clerk = 6, stocker = 1}, {hound = 4, grin = 1, lurk = 1}, {}]
@@ -20,7 +25,7 @@ const MODES := [
 	{id = "back", name = "The yellow rooms", sector = 6, text = "You fell through a wall. One thing hunts by ear, one hates being stared at, and one only moves when you look away."},
 	{id = "surv", name = "Survival", sector = -1, text = "One arena, endless waves, an armoury in between."}]
 const SLOTS := 5
-const TALES := {husk = "Husk. Used to work here.", reaver = "Reaver. Hears you breathe.", spitter = "Spitter. Do not stand close when it goes.", brute = "Brute. Knocks first.", gnawer = "Gnawer. Never just one.", skitter = "Skitter. Eight reasons to run.", marrow = "Marrow. The gun is part of him.", matriarch = "The Matriarch. Mother of all this.", clerk = "Clerk. The store is closing.", stocker = "Stocker. Heavy items, aisle nine.", hound = "Hound. Do not run.", lurk = "Lurk. It heard that.", grin = "Grin. Do not look away."}
+const TALES := {husk = "Husk. Used to work here.", reaver = "Reaver. Hears you breathe.", spitter = "Spitter. Do not stand close when it goes.", brute = "Brute. Knocks first.", gnawer = "Gnawer. Never just one.", skitter = "Skitter. Eight reasons to run.", marrow = "Marrow. The gun is part of him.", matriarch = "The Matriarch. Mother of all this.", clerk = "Clerk. Burn it, or a colleague will put it back together.", stocker = "Stocker. Heavy items, aisle nine.", hound = "Hound. Do not run.", lurk = "Lurk. It heard that.", grin = "Grin. Do not look away."}
 var lib := Lib.new()
 var fx := Fx.new()
 var sfx := Sfx.new()
@@ -75,7 +80,7 @@ var props: Array = [] # [kind, pos, hp, node, r]
 var prop_hash := {}
 var drops: Array = [] # [kind, pos, node, value, t]
 var bombs: Array = [] # [pos3, vel, r, dmg, fuse, node, impact]
-var ups := {top = 0, speed = 0, power = 0, magnet = 0, vamp = 0}
+var ups := {top = 0, speed = 0, power = 0, magnet = 0, vamp = 0, lungs = 0, boots = 0, temper = 0}
 var saved := {}
 var exhibit := 0
 var stage := Node3D.new()
@@ -127,6 +132,12 @@ func make_meshes() -> void:
 	for k: String in Yard.STORE.keys() + Yard.ROOMS + ["meatballs", "almond"]: meshes[k] = Yard.make(k)
 	var am := Node3D.new(); Arms.part(am, Arms.block(.4, .24, .22), Arms.steel(Color(.22, .26, .13), .4, .5), Vector3(0, .12, 0)); Arms.part(am, Arms.block(.42, .04, .24), Arms.steel(Color(.8, .6, .1), .2, .4, Color(1, .65, .1)), Vector3(0, .2, 0)); meshes.ammo = am
 	var ca := Node3D.new(); Arms.part(ca, Arms.block(.2, .05, .12), Arms.steel(Color(.8, .6, .15), .9, .25, Color(1, .65, .1) * .5), Vector3(0, .05, 0)); meshes.cash = ca
+	var du := Node3D.new(); Forge.put(du, Forge.ball(.15, Vector3(.85, .7, 1.1)), "gold", Vector3(0, .13, 0)); Forge.put(du, Forge.ball(.095), "gold", Vector3(0, .29, .1)); Forge.put(du, Forge.horn(Vector3(0, .15, -.1), Vector3(0, .19, -.18), Vector3(0, .28, -.22), .06), "gold"); Forge.put(du, Forge.ball(.04, Vector3(1.1, .4, 1.2)), "copper", Vector3(0, .27, .2)); for x in [-1, 1]: Forge.put(du, Forge.ball(.016), "black", Vector3(x * .055, .32, .17)); Forge.put(du, Forge.ball(.09, Vector3(.35, .55, 1)), "gold", Vector3(x * .12, .15, -.02))
+	meshes.duck = du
+	var tn := Node3D.new(); var up := Vector3(-PI / 2, 0, 0); Forge.put(tn, Forge.lathe([[0, 0], [0, .08], [.02, .092], [.27, .092], [.3, .075], [.305, .07], [.295, 0]], 40), "red", Vector3(), up); Forge.put(tn, Forge.lathe([[.09, .0935], [.19, .0935]], 40), "g_lime", Vector3(), up); Forge.put(tn, Forge.ring(.074, .006), "chrome", Vector3(0, .302, 0), up); Forge.put(tn, Forge.box(.03, .008, .06, .003), "chrome", Vector3(0, .308, .015)); tn.rotation.z = .2
+	var th := Node3D.new(); th.add_child(tn); meshes.tin = th
+	var hb := Node3D.new(); Forge.put(hb, Forge.box(.42, .2, .24, .015), "olive", Vector3(0, .11, 0)); Forge.put(hb, Forge.box(.44, .025, .26, .006), "black", Vector3(0, .2, 0)); for k in 7: Forge.put(hb, Forge.lathe([[0, .018], [.1, .018], [.13, .012], [.16, 0]], 14), "g_amber" if k % 2 else "g_red", Vector3(-.165 + k * .055, .2, 0), up)
+	meshes.hot = hb
 	var pl := Node3D.new(); Arms.part(pl, Arms.block(.34, .4, .08), Arms.steel(Color(.25, .4, .5), .7, .3, Color(.1, .4, .7) * .6), Vector3(0, .22, 0)); meshes.plate = pl
 	var na := Node3D.new(); Arms.part(na, Arms.tube(.075, .17), Arms.steel(Color(.14, .18, .1), .5, .5), Vector3(0, .1, 0)); Arms.part(na, Arms.tube(.03, .06), Arms.steel(Color(.5, .5, .5)), Vector3(0, .21, 0)); Arms.part(na, Arms.tube(.078, .02), Arms.steel(Color.RED, 0, .4, Color(1, .1, .05)), Vector3(0, .1, 0)); meshes.nade = na
 ## Armoury pictures, photographed from the real models. Also shows every effect once so nothing stutters later.
@@ -149,6 +160,7 @@ func icons() -> void:
 	if ui.loadp.visible: ui.list_kit()
 ## ---------- flow ----------
 func clear_level() -> void:
+	for k: String in boosts.keys(): wear_off(k)
 	for a: Array in props: a[3].queue_free()
 	for a: Array in drops: a[2].queue_free()
 	for a: Array in bombs: a[5].queue_free()
@@ -167,9 +179,10 @@ func to_title() -> void:
 	ui.l.cont.visible = not saved.is_empty(); ui.l.cont.val.text = describe(saved); ui.l.load.visible = runs.any(func(r: Dictionary) -> bool: return not r.is_empty()); ui.show_only(ui.title); ui.l.beast.text = TALES.values()[exhibit]
 func next_exhibit() -> void: exhibit = (exhibit + 1) % TALES.size(); ui.l.beast.text = TALES.values()[exhibit]; Sfx.play(Horde.KIND[TALES.keys()[exhibit]].cry, -4, Horde.KIND[TALES.keys()[exhibit]].pitch)
 func fresh() -> void:
+	for k: String in boosts.keys(): wear_off(k)
 	player.own = {nine = -1}; player.cur = 0; player.fury = 0; player.rage = 0; player.exe = {}; player.air = 0; player.land = 0; player.slam_cd = 0; player.cash = 0; player.nades = 3; player.armour = 0; kills = 0
 	for k in ups: ups[k] = 0
-	player.gear = []; player.relic = ""; player.relic_cd = 0; player.dress(""); player.kits = {nailer = 1, coil = 0, butcher = 0}; player.tur = "nailer"
+	player.gear = []; player.relic = ""; player.relic_cd = 0; player.dress(""); player.kits = {nailer = 1, coil = 0, butcher = 0, lantern = 0, undertaker = 0}; player.tur = "nailer"
 	apply(); player.hp = player.top
 func apply() -> void: player.top = 100 + 25 * ups.top; player.speed = 5.4 * (1 + .06 * ups.speed); player.power = 1 + .12 * ups.power; player.magnet = 2.6 + 1.1 * ups.magnet
 func campaign(i: int) -> void: begin("story", i)
@@ -192,7 +205,7 @@ func describe(r: Dictionary) -> String:
 	return t + ("  +%d" % r.loop if r.get("loop", 0) > 0 else "")
 func resume() -> void:
 	mode = saved.get("mode", "story"); surv = mode in ["surv", "hold"]; loop = saved.get("loop", 0); deep = saved.get("deep", 1); wave = saved.get("wave", 0)
-	fresh(); player.own = saved.own.duplicate(); player.own.nine = -1; player.cash = saved.cash; player.nades = saved.nades; kills = saved.kills; player.gear = saved.get("gear", []).duplicate(); player.relic = saved.get("relic", ""); player.dress(saved.get("wear", "")); player.kits = saved.get("kits", player.kits).duplicate()
+	fresh(); player.own = saved.own.duplicate(); player.own.nine = -1; player.cash = saved.cash; player.nades = saved.nades; kills = saved.kills; player.gear = saved.get("gear", []).duplicate(); player.relic = saved.get("relic", ""); player.dress(saved.get("wear", "")); player.kits.merge(saved.get("kits", player.kits), true)
 	for id: String in player.own.keys(): if Arms.find(id).is_empty(): player.own.erase(id); player.cash += 1500 # guns from the first version are bought back
 	for k in ups: ups[k] = saved.ups.get(k, 0)
 	for q: String in player.kits: if player.kits[q] > 0 and player.kits[player.tur] <= 0: player.tur = q
@@ -275,6 +288,7 @@ func hours(d: float) -> void:
 	for a: Array in finds.duplicate():
 		a[1].rotation.y += d; a[1].position.y = .12 * sin(clock * 2.4 + a[0].x)
 		if a[0].distance_to(player.p) < 1.5:
+			for k in 6: drop("cash", a[0], (50 if store else 65) + 8 * deep) # there are no nests here, so this is where the money is
 			finds.erase(a); a[1].queue_free(); found += 1; items.snd("got", player.p, -3); level.built(found / float(need)); ui.say(("Door part %d of %d" if store else "Fuse %d of %d") % [found, need], 1.8)
 			for k in 3 + deep: later(.6 + k * .3, brood())
 			for m in horde.mons: if m.p.distance_to(player.p) < 9: m.mad = true
@@ -297,7 +311,7 @@ func killed(m: Horde.Mon, how: String) -> void:
 	items.killed(m); if player.rage <= 0 and player.hp > 0: player.fury = minf(1, player.fury + .011 * sqrt(m.k.mass) * (1.0 if m.k.mass < 90 else .2))
 	kills += 1; level_kills += 1; combo += 1; combo_t = 2.6; deeds.killed(m, how)
 	if ups.vamp > 0 and player.hp > 0: player.hp = minf(player.top, player.hp + .5 * ups.vamp * m.k.mass)
-	if randf() < .42 or m.k.mass > 1.5: for i in clampi(int(m.k.cash / 25) + 1, 1, 12): drop("cash", m.p, int(m.k.cash * 2.1 / clampi(int(m.k.cash / 25) + 1, 1, 12)))
+	if randf() < .42 or m.k.mass > 1.5 or idx in [5, 6]: for i in clampi(int(m.k.cash / 25) + 1, 1, 12): drop("cash", m.p, int(m.k.cash * 2.1 / clampi(int(m.k.cash / 25) + 1, 1, 12)))
 	if randf() < .022 or m.kind in ["brute", "stocker"]: drop("med", m.p, 30)
 	if randf() < .05 or m.kind in ["brute", "nest"]: drop("ammo", m.p, 1)
 	if randf() < .012: drop("plate", m.p, 35)
@@ -314,9 +328,13 @@ func finish(won: bool) -> void:
 	if won: loop += 1; saved = snapshot(0); write_save()
 func to_shop() -> void:
 	if surv and not camp.on: deeds.wave_done()
-	state = "shop"
-	if not camp.on: items.reset()
+	state = "shop"; for k: String in boosts.keys(): wear_off(k)
+	if not camp.on: items.reset(); restock()
 	ui.l.shopt.text = "Armoury" if not camp.on else "Osk's crates"; ui.l.next.cap.text = "Back to camp" if camp.on else "Descend" if mode == "story" else "Next floor" if not surv else "Wave %d" % (wave + 1); ui.refresh(); ui.show_only(ui.shop); Sfx.play("roundend", -8)
+## Between stages: patched up, and one box of ammo for every gun that is not already full.
+func restock() -> void:
+	player.hp = player.top
+	for q: Dictionary in Arms.LIST: var n: int = player.own.get(q.id, -1); if n >= 0 and n < q.ammo: player.own[q.id] = mini(q.ammo, n + q.pack)
 func leave_shop() -> void:
 	if camp.on: state = "play"; ui.show_only(ui.hud); keep_run(); return
 	if surv: state = "play"; ui.show_only(ui.hud); keep_run(); next_wave(); return
@@ -334,6 +352,8 @@ func kit_full(i: int) -> int:
 		"med": return 0 if player.hp >= player.top else k.cost
 		"plate": return 0 if player.armour >= 100 else k.cost
 		"nade": return k.cost
+		"crate": return k.cost if player.own.values().any(func(n: int) -> bool: return n >= 0) else 0
+		"grudge": return 0 if player.fury >= 1 else k.cost
 	return 0 if ups[k.id] >= 6 + 3 * loop else int(k.cost * pow(k.grow, ups[k.id]) / 10) * 10
 func kit_now(i: int) -> int:
 	match KIT[i].id:
@@ -354,6 +374,8 @@ func buy(id: String) -> void:
 			"med": p.hp = p.top
 			"plate": p.armour = 100
 			"nade": p.nades += 3
+			"crate": for q: Dictionary in Arms.LIST: if p.own.get(q.id, -1) >= 0: p.give(q.id, q.pack)
+			"grudge": p.fury = 1
 			_: ups[id] += 1; apply(); p.hp += 25 if id == "top" else 0
 	elif id in p.gear:
 		if w.group == 4: p.relic = "" if p.relic == id else id
@@ -384,7 +406,7 @@ func goal_text() -> String:
 	return "Get to the lift" if exit_open else "Destroy %d nest%s" % [nests, "" if nests == 1 else "s"]
 ## ---------- save and settings ----------
 ## Everything the options menu can change, with its defaults.
-var opt := {quality = 2, gore = 2, blood = "red", ink = Color(1, .25, .62), full = true, vsync = true, shake = 1.0, rumble = true, assist = 1.0, master = 1.0, music = .8, effects = 1.0}
+var opt := {quality = 2, gore = 2, blood = "red", ink = Color(1, .25, .62), full = true, vsync = true, shake = 1.0, rumble = true, assist = 1.0, hard = .9, master = 1.0, music = .8, effects = 1.0}
 func load_save() -> void:
 	var c := ConfigFile.new()
 	if c.load("user://carrion.cfg") == OK:
@@ -394,6 +416,7 @@ func load_save() -> void:
 	var r := ConfigFile.new()
 	if r.load(RUNS) == OK: var L: Array = r.get_value("runs", "slots", []); slot = clampi(r.get_value("runs", "last", 0), 0, SLOTS - 1); for i in SLOTS: runs[i] = L[i] if i < L.size() and L[i] is Dictionary else {}
 	saved = runs[slot]
+	if part != "": opt.hard = .9
 	if part == "" and not bot: apply_opt()
 	else: opt.erase("full"); apply_opt()
 const RUNS := "user://carrion_runs.cfg" # separate, so older versions of the game keep their own save
@@ -401,7 +424,9 @@ var legacy := {}
 func write_save() -> void:
 	runs[slot] = saved
 	if bot or part != "": return
-	write_runs(RUNS)
+	write_runs(RUNS); write_opt()
+func write_opt() -> void:
+	if bot or part != "": return
 	var c := ConfigFile.new(); c.set_value("run", "data", legacy)
 	for k: String in opt: c.set_value("opt", k, opt[k])
 	c.save("user://carrion.cfg")
@@ -459,10 +484,38 @@ func prop_hurt(a: Array, dmg: float) -> void:
 		deeds.bang(); get_tree().create_timer(.07).timeout.connect(barrel.bind(p))
 	else:
 		Sfx.hit("crush", p, 0); for i in 7: fx.throw_bit(fx.meat, Vector3(p.x, .5, p.y), Vector3(randfn(0, 3), randf_range(2, 5), randfn(0, 3)), randf_range(.06, .16), Color(.1, .12, .1), 0)
-		if a[0] != "crate" and randf() < .7: return
-		for k in 1 + randi() % 2: drop(["ammo", "ammo", "med", "cash", "cash", "plate", "nade", ["t_nailer", "t_coil", "t_butcher"].pick_random()].pick_random(), p, 40)
+		loot(a[0], p)
 func barrel(p: Vector2) -> void:
-	if level: horde.blast(p, 4.3, 190)
+	if not level: return
+	horde.blast(p, 4.3, 190); loot("barrel", p)
+## What was inside. Everything has its own idea of what people hide in it, and now and then there is something good.
+const LOOT := {crate = [1.0, ["ammo", "ammo", "med", "cash", "cash", "plate", "nade", "turret"]], barrel = [.3, ["cash", "nade", "ammo"]], sofa = [.75, ["change"]], armchair = [.6, ["change"]], bed = [.6, ["med", "med", "change"]], drawers = [.7, ["ammo", "plate", "nade", "cash"]], cabinet = [.7, ["ammo", "plate", "cash", "nade"]], telly = [.5, ["ammo", "turret"]], table = [.4, ["med", "cash"]], lamp = [.3, ["ammo"]], plant = [.35, ["cash", "med"]], chair = [.4, ["change", "cash"]]}
+var lucky := .09 # chance of a real find
+func loot(kind: String, p: Vector2) -> void:
+	var q: Array = LOOT.get(kind, [.5, ["cash", "ammo", "med"]])
+	if randf() < q[0]: for k in 1 + (randi() % 2 if kind == "crate" else 0):
+		var w: String = q[1].pick_random()
+		if w == "change": for i in 4 + randi() % 4: drop("cash", p, 12) # down the back of the cushions
+		else: drop("t_" + String(player.kits.keys().pick_random()) if w == "turret" else w, p, 40)
+	if randf() < lucky: find(["duck", "duck", "duck", "tin", "tin", "hot", "hot", "turret", "turret", "gun"].pick_random(), p)
+func find(w: String, p: Vector2) -> void:
+	items.board("lucky", Vector3(p.x, .9, p.y), 1.5, .9); items.snd("got", p, -4, 1.3)
+	if w == "gun":
+		var free: Array = Arms.LIST.filter(func(a: Dictionary) -> bool: return a.has("ammo") and not player.own.has(a.id) and not locked(a))
+		if free.is_empty(): w = "duck"
+		else: var a: Dictionary = free.pick_random(); drop("w_" + a.id, p, int(a.ammo * .5)); return
+	drop("t_" + String(player.kits.keys().pick_random()) if w == "turret" else w, p, 1)
+## Things that wear off: twice the damage, or half as fast again.
+const BOOST := {hot = ["Hot rounds", "power", 2.0], tin = ["Red tin", "speed", 1.45]}
+var boosts := {}
+func boost(k: String) -> void:
+	if not boosts.has(k): player.set(BOOST[k][1], player.get(BOOST[k][1]) * BOOST[k][2])
+	boosts[k] = 10.0; items.snd("hotbox" if k == "hot" else "tin", player.p, -2); ui.say(BOOST[k][0], 1.6)
+func wear_off(k: String) -> void: if boosts.erase(k): player.set(BOOST[k][1], player.get(BOOST[k][1]) / BOOST[k][2])
+func run_boosts(d: float) -> void:
+	for k: String in boosts.keys():
+		boosts[k] -= d; if randf() < d * 18: fx.sparks(Vector3(player.p.x, .3 + randf(), player.p.y), Vector3.UP * .5, 1, Color(1, .5, .1) if k == "hot" else Color(.6, 1, .1), 1.5)
+		if boosts[k] <= 0: wear_off(k); items.snd("rage_off", player.p, -8, 1.3)
 func props_blast(p: Vector2, r: float) -> void:
 	for a: Array in props.duplicate(): if p.distance_to(a[1]) < r + .4: prop_hurt(a, 200)
 func drop(kind: String, p: Vector2, val: int) -> void:
@@ -486,16 +539,18 @@ func run_drops(d: float) -> void:
 func take(a: Array) -> void:
 	var k: String = a[0]
 	match k:
-		"cash": player.cash += a[3]; Sfx.play("pickup", -15, 1.4, .04)
+		"cash": items.pocket(); player.cash += a[3]; Sfx.play("pickup", -15, 1.4, .04)
 		"med": player.hp = minf(player.top, player.hp + 35); Sfx.play("powerup", -8)
 		"plate": player.armour = minf(100, player.armour + 35); Sfx.play("powerup", -8, .8)
+		"duck": player.cash += 300; items.snd("duck", player.p, 0); ui.say("Golden duck, $300", 1.6)
+		"tin", "hot": boost(k)
 		"nade": player.nades += 2; Sfx.play("pickup", -6)
 		"ammo":
 			var o := player.own.keys().filter(func(x: String) -> bool: return player.own[x] >= 0); Sfx.play("pickup", -5, .8)
 			if o.is_empty(): player.cash += 25; return
 			var id: String = o.pick_random() if player.ammo() < 0 or randf() < .4 else player.w().id
 			for w: Dictionary in Arms.LIST: if w.id == id: player.give(id, int(w.pack * .5))
-		"t_nailer", "t_coil", "t_butcher": player.kits[k.substr(2)] += 1; Sfx.play("powerup", -5, 1.2); ui.say(Arms.find(k.substr(2)).name, 1.4)
+		"t_nailer", "t_coil", "t_butcher", "t_lantern", "t_undertaker": player.kits[k.substr(2)] += 1; Sfx.play("powerup", -5, 1.2); ui.say(Arms.find(k.substr(2)).name, 1.4)
 		_: player.give(k.substr(2), a[3]); Sfx.play("powerup", -4); for i in Arms.LIST.size(): if "w_" + Arms.LIST[i].id == k:
 			if player.w().id == "nine" or not player.w().id in [deeds.kit.side, deeds.kit.main]: player.select(i) # never out of the hands you packed it for
 			ui.say(Arms.LIST[i].name, 1.4)
@@ -709,7 +764,7 @@ func step(d: float) -> void:
 		if fire and not camp.held: camp.build()
 		camp.held = fire; fire = false; nade = false
 	noise = maxf(0, noise - d); player.run(d, mv, fire, nade, evade); camp.run(d)
-	level.flow(player.p); horde.run(d * items.pace); items.run(d); run_bombs(d); run_drops(d); deeds.run()
+	level.flow(player.p); horde.run(d * items.pace); items.run(d); run_bombs(d); run_drops(d); run_boosts(d); deeds.run(d)
 	if player.hp <= 0 or state != "play": return
 	if idx in [5, 6]: hours(d)
 	for q: Array in queue.duplicate():
@@ -784,6 +839,11 @@ func script_run() -> void:
 			to_title(); await wait(.3); ok.call("title", state == "title")
 		"w0", "w1", "w2", "w3": for i in Arms.LIST.size(): if Arms.LIST[i].group == int(part[1]): await try_gun(i)
 		"gear": for e in ["clock", "heart", "eye", "nailer", "coil", "butcher", "bulwark", "carapace", "echo"]: await try_gear(e)
+		"new": for e in ["thread", "bell", "lantern", "undertaker", "boiler", "magpie"]: await try_gear(e)
+		"new2": await try_new()
+		"staff": await try_staff()
+		"pay": await try_pay()
+		"loot": await try_loot()
 		"pad": await try_pad()
 		"marrow":
 			await arena(); horde.add("marrow", level.slide(player.p + Vector2(-4.2, -1.5), .5), false); god = false; var hp := player.hp; var t0 := -1.0; var n := 0; var c := 0.0; var gaps := []; var last := 0
@@ -882,7 +942,8 @@ func try_gear(id: String) -> void:
 		4:
 			if id == "heart": for m in horde.mons.duplicate(): horde.hurt(m, m.hp + 1, Vector3(1, 0, 0), Vector3(m.p.x, 1, m.p.y), "bullet")
 			if id == "heart": await wait(.8); var old := horde.dead.duplicate(); ring(["husk", "reaver", "husk", "husk", "gnawer", "husk", "husk"], 7); horde.dead.assign(old); k = kills
-			player.relic = id; player.target = player.p + Vector2(3, 3); player.use_relic(); await wait(.35); var p0 := horde.mons[0].p; await wait(.4); await crop("gear_%s_a" % id); ok = horde.mons.size() > 0 and horde.mons[0].p.distance_to(p0) < .8; await wait(1.1); await crop("gear_%s_b" % id); if id != "clock": ok = kills > k
+			await wait(.1); player.relic = id; player.target = player.p + Vector2(3, 3); player.use_relic(); await wait(.35); var p0 := horde.mons[0].p; if id == "thread": for q in 6: horde.hurt(horde.mons[0], 30, Vector3(1, 0, 0), Vector3(horde.mons[0].p.x, 1, horde.mons[0].p.y), "bullet"); await wait(.05)
+			await wait(.4); await crop("gear_%s_a" % id); ok = horde.mons.size() > 0 and horde.mons[0].p.distance_to(p0) < .8; await wait(1.1); await crop("gear_%s_b" % id); if id != "clock": ok = kills > k
 			if id == "clock": print("moved ", horde.mons[0].p.distance_to(p0), " pace ", items.pace)
 			await wait(5.8); if id == "clock": print("pace after ", items.pace)
 			ok = ok and is_equal_approx(items.pace, 1)
@@ -893,7 +954,10 @@ func try_gear(id: String) -> void:
 		6:
 			player.gear = [id]; player.dress(id); await wait(.3); await crop("gear_%s_a" % id); god = id == "echo"; var hp := player.hp
 			if id == "echo": player.push = Vector2(14, 0); items.dashed(); await wait(.7); await crop("gear_echo_b"); await wait(1.7); await crop("gear_echo_c"); await wait(.5); ok = kills > k
-			else: player.hp = 90; player.wear_s.since = 9.0; player.hurt(20, player.p + Vector2(1, 0)); await wait(.12); await crop("gear_%s_b" % id); ok = health() < 1e9 and player.hp > 45 and player.wear_s.since < .5
+			elif id == "boiler": player.wear_s.n = 98.0; player.push = Vector2(5, 0); await wait(.25); await crop("gear_boiler_b"); await wait(.4); await crop("gear_boiler_c"); ok = player.wear_s.n < 60 and kills > k
+			elif id == "magpie": for i in 14: items.pocket()
+			if id == "magpie": ok = player.wear_s.n == 12; await wait(.4); await crop("gear_magpie_a"); k = kills; var h0 := health(); player.hurt(10, player.p + Vector2(1, 0)); await wait(.08); await crop("gear_magpie_b"); ok = ok and health() < h0 - 300 and player.wear_s.n == 0
+			if not id in ["echo", "boiler", "magpie"]: player.hp = 90; player.wear_s.since = 9.0; player.hurt(20, player.p + Vector2(1, 0)); await wait(.12); await crop("gear_%s_b" % id); ok = health() < 1e9 and player.hp > 45 and player.wear_s.since < .5
 			god = true; hp = 0
 	print("PASS " if ok else "ERROR FAIL ", id, " kills ", kills - k)
 func joy(axis: int, v: float) -> void: var e := InputEventJoypadMotion.new(); e.axis = axis; e.axis_value = v; e.device = 0; Input.parse_input_event(e)
@@ -1027,9 +1091,9 @@ func try_hold() -> void:
 	await wait(.4); tell("rest after the wave", camp.resting() and camp.crew.all(func(q: Dictionary) -> bool: return q.hp > 0)); var w0 := camp.works.size(); saved = saved.duplicate(true); resume(); await wait(.3); tell("load restores the camp", camp.on and wave == 1 and camp.works.size() == w0 and camp.resting())
 	camp.rest = 0; next_wave(); queue.clear(); later(0, "husk", c + Vector2(4, 0)); await wait(.2); camp.hp = 5; camp.strike(c + Vector2(1.6, 0), 50); await wait(.3); tell("losing the generator ends it", state == "end"); await wait(1.2); await snap("hold_lost")
 func try_files() -> void:
-	bot = false; await icons(); runs.fill({}); saved = {}; to_title(); await wait(.4); pad = true; ui.device(); tell("no save, no continue", not ui.l.cont.visible and not ui.l.load.visible)
+	bot = false; await icons(); runs.fill({}); saved = {}; slot = 0; to_title(); await wait(.4); pad = true; ui.device(); tell("no save, no continue", not ui.l.cont.visible and not ui.l.load.visible)
 	ui.l.new.grab_focus(); await tap(JOY_BUTTON_A); await wait(.6); tell("A opens new game", ui.modes.visible); await tap(JOY_BUTTON_DPAD_DOWN); await wait(.3); await snap("files_modes"); await tap(JOY_BUTTON_B); await wait(.2); tell("B goes back", ui.title.visible); await tap(JOY_BUTTON_A); await wait(.3); await tap(JOY_BUTTON_A); await wait(.3); tell("then pick a slot", ui.files.visible); await tap(JOY_BUTTON_DPAD_DOWN); await tap(JOY_BUTTON_A); await wait(.4); await tap(JOY_BUTTON_START); await wait(.6)
-	tell("campaign starts in slot 2", state == "play" and mode == "story" and slot == 1 and not runs[1].is_empty() and runs[0].is_empty())
+	tell("campaign starts in slot 2", state == "play" and mode == "story" and slot == 1 and not runs[1].is_empty() and runs[0].is_empty(), "%s %s slot %d to %d kit %s full %s" % [state, mode, slot, ui.to_slot, ui.loadp.visible, runs.map(func(r: Dictionary) -> int: return r.size())])
 	horde.clear(); queue.clear(); god = true; player.cash = 4321; set_pause(true); await wait(.2); ui.l.psave.grab_focus(); await tap(JOY_BUTTON_A); await wait(.3); for i in 2: await tap(JOY_BUTTON_DPAD_DOWN)
 	await tap(JOY_BUTTON_A); await wait(.3); tell("saved into slot 4", runs[3].get("cash", 0) == 4321); await snap("files_save"); await tap(JOY_BUTTON_DPAD_UP); await tap(JOY_BUTTON_DPAD_UP); await tap(JOY_BUTTON_A); await wait(.2); tell("asks before overwriting", ui.sure == 1 and runs[1].cash != 4321); await tap(JOY_BUTTON_B); await wait(.2); tell("back in pause", ui.pause.visible); set_pause(false)
 	write_runs("user://selftest_runs.cfg"); var f := ConfigFile.new(); f.load("user://selftest_runs.cfg"); DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_runs.cfg")); runs.assign(f.get_value("runs", "slots", [])); tell("slots survive the disk", runs.size() == 5 and runs[3].cash == 4321)
@@ -1127,6 +1191,12 @@ func try_feats() -> void:
 	begin("store"); deep = 2; to_shop(); leave_shop(); tell("third floor", deeds.open("sinkhole"))
 	begin("hold"); wave = 5; camp.crew[1].hp = 0; deeds.wave_done(); tell("one down, so no", not deeds.open("heart")); camp.crew[1].hp = 9; deeds.wave_done(); tell("all standing", deeds.open("heart"))
 	begin("story", 4); await wait(.3); horde.hurt(boss, 999999, Vector3(1, 0, 0), Vector3(boss.p.x, 1, boss.p.y), "bullet"); for i in 8: if not deeds.open("hornet"): deeds.add("hornet")
+	await arena(); for k in 3: var gr := horde.add("grin", player.p + Vector2(4 + k, 0), false); horde.hurt(gr, 9999, Vector3(1, 0, 0), Vector3(gr.p.x, 1, gr.p.y), "bullet")
+	tell("three Grins", deeds.open("choir")); horde.glory(horde.add("brute", player.p + Vector2(4, 0), false), 0, Vector3(1, 0, 0)); tell("Brute torn apart", deeds.open("bell"))
+	player.hp = 1; await wait(.1); deeds.n.lantern = 330.0; player.hp = 90; await wait(.1); tell("health back", deeds.open("lantern"), str(deeds.n.lantern))
+	player.cash = 5000; await wait(.1); tell("rich", deeds.open("magpie")); deeds.n.boiler = 2999.5; player.v = Vector2(6, 0); joy(JOY_AXIS_LEFT_X, 1); await wait(.6); joy(JOY_AXIS_LEFT_X, 0); tell("long walk", deeds.open("boiler"), str(deeds.n.boiler))
+	deeds.n.undertaker = 39.0; player.kits.nailer = 1; player.tur = "nailer"; player.use_turret(); var gn := horde.add("gnawer", player.p + Vector2(3, 0), false); gn.hp = 1; for k in 30: if not deeds.open("undertaker"): await wait(.2)
+	tell("turret kills", deeds.open("undertaker"))
 	tell("everything can be unlocked", deeds.count() == Deeds.LIST.size(), "%d missing %s" % [deeds.count(), Deeds.LIST.keys().filter(func(k: String) -> bool: return not deeds.open(k))])
 	tell("every piece has a condition", Deeds.SLOTS.all(func(q: Array) -> bool: return deeds.pieces(q[0]).all(func(k: String) -> bool: return k in Deeds.FREE or Deeds.LIST.has(k))))
 ## Walks the loadout screen with a pad.
@@ -1139,3 +1209,66 @@ func try_kit() -> void:
 	await tap(JOY_BUTTON_B); await wait(.3); tell("B goes back to the slots", ui.files.visible and runs[0].is_empty()); await tap(JOY_BUTTON_A); await wait(.3); await tap(JOY_BUTTON_START); await wait(.7)
 	tell("you start with it", state == "play" and player.own.get("judge", 0) == 48 and player.own.get("carbine", 0) == 240 and player.relic == "clock" and player.wear == "echo" and player.kits.nailer == 0 and player.kits.coil == 1 and player.w().id == "carbine", str(snapshot(0))); await snap("kit_play")
 	begin("hold"); tell("works in Holdout too", player.own.has("shotgun") and player.own.has("judge") and player.relic == "clock"); deeds.write("user://selftest_kit.cfg"); var k := deeds.kit.duplicate(); deeds.got = {}; deeds.kit = Deeds.START.duplicate(); deeds.read("user://selftest_kit.cfg"); DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_kit.cfg")); tell("survives the disk", deeds.kit == k and deeds.got.has("judge")); deeds.got.erase("judge"); deeds.tidy(); tell("locked gear is dropped", deeds.kit.side == "nine")
+## The second delivery to the armoury, and the difficulty slider.
+func try_new() -> void:
+	await arena(); await icons(); part = "new2"; var i := Arms.LIST.size() - 1; await try_gun(i)
+	await arena(); items.hum.clear(); var a := horde.add("brute", player.p + Vector2(4, 0), false); var hp0 := a.hp; await wait(.1); for k in 4: items.choir(player.p, Vector2(1, 0), Vector3(player.p.x, 1, player.p.y), 30.0); if k == 2: tell("three verses only hurt", hp0 - a.hp < 120, "%.0f" % (hp0 - a.hp))
+	tell("the fourth one bursts it", hp0 - a.hp > 300, "%.0f" % (hp0 - a.hp))
+	await arena(); var ms := []; for k in 5: ms.append(horde.add("husk", player.p + Vector2(3 + k * .8, 1), false))
+	await wait(.1); items.sew(player.p); var h := (ms[4] as Horde.Mon).hp; horde.hurt(ms[0], 40, Vector3(1, 0, 0), Vector3(ms[0].p.x, 1, ms[0].p.y), "bullet"); tell("what one feels, all feel", absf(h - ms[4].hp - 20) < 1, "%.1f" % (h - ms[4].hp)); await wait(8.3); h = ms[4].hp; if not ms[0].dead: horde.hurt(ms[0], 5, Vector3(1, 0, 0), Vector3(ms[0].p.x, 1, ms[0].p.y), "bullet"); tell("until the thread runs out", ms[4].hp == h and items.sewn.is_empty())
+	await arena(); player.hp = 40; player.calm = -99; player.kits.lantern = 1; player.tur = "lantern"; player.use_turret(); await wait(3); tell("lamplight mends", player.hp > 48, "%.0f" % player.hp)
+	await arena(); player.hp = 40; player.calm = 0; await wait(4); tell("no mending in the first seconds", player.hp == 40); await wait(3.0); tell("then slowly", player.hp > 41.5 and player.hp < 44.5, "%.1f" % player.hp); player.hp = 44.8; await wait(.8); tell("and only part of the way", is_equal_approx(player.hp, 45), "%.1f" % player.hp)
+	await arena(); god = false; for q: float in [.25, .9, 2.0]: opt.hard = q; player.hp = 100; player.armour = 0; player.hurt(20, player.p, true); var m := horde.add("husk", player.p + Vector2(9, 0), false); tell("difficulty %d%%" % roundi(q * 100), absf(100 - player.hp - 20 * q) < .01 and is_equal_approx(m.top, Horde.KIND.husk.hp * q * (1 + (horde.hard - 1) * .55)), "took %.1f, husk %.0f" % [100 - player.hp, m.top]); horde.clear()
+	opt.hard = .9; god = true; ui.back_to = null; set_pause(true); ui.open_opts(); ui.page(4); await wait(.6); await snap("new_hard"); pad = true; await tap(JOY_BUTTON_DPAD_RIGHT); tell("pad moves the slider", is_equal_approx(opt.hard, .95), str(opt.hard)); await tap(JOY_BUTTON_DPAD_LEFT); tell("and back", is_equal_approx(opt.hard, .9), str(opt.hard)); opt.hard = .9; ui.close_opts(); set_pause(false)
+	fresh(); player.cash = 9999; player.give("shotgun", 5); var f0: int = player.own.shotgun; surv = false; idx = 3; to_shop(); buy("crate"); buy("grudge"); buy("lungs"); buy("boots"); buy("temper"); tell("supplies and body", player.own.shotgun > f0 and player.fury == 1 and ups.lungs == 1 and ups.boots == 1 and ups.temper == 1)
+	for t in 9: await wait(.6); await snap("new_shop%d" % t); var last: Control = ui.goods.back()[0]; tell("page %d fits" % t, last.global_position.y + last.size.y < 812, "%d things" % ui.goods.size()); ui.turn(1)
+## The store's staff behave like staff.
+func try_staff() -> void:
+	bot = false; god = true; begin("store"); night = true; shift = 99; deep = -20; await wait(1); horde.clear(); queue.clear(); horde.stats.clear()
+	var c := level.slide(level.centre(4), .6); var w := Vector2(); var best := 0.0
+	for r in 9: for a in 16: # the longest clear stretch in the place
+		var o := level.slide(level.centre(r), .6); var u := Vector2.from_angle(a * TAU / 16); var l := 0.0; if u.x + u.y > -.2: continue
+		while l < 13 and not level.solid(o.x + u.x * l, o.y + u.y * l) and not level.solid(o.x + u.x * l - u.y * 2, o.y + u.y * l + u.x * 2) and not level.solid(o.x + u.x * l + u.y * 2, o.y + u.y * l - u.x * 2): l += .5
+		if l > best: best = l; c = o; w = u
+	player.p = c; await wait(.3); print("clear stretch ", best); var at := minf(best - 1, 7.0)
+	horde.page_cd = 99; for i in 6: horde.add("clerk", level.slide(c + w * (at - (i % 2) * 1.6) + Vector2(-w.y, w.x) * (i - 2.5) * .7, .5), false).pace = 1.0
+	await wait(.8); var s: Array = []; for k in 25: s = horde.mons.map(func(m: Horde.Mon) -> float: return (m.p - c).dot(w)); if s.max() - s.min() >= 1.6: await wait(.08)
+	await snap("staff_line"); tell("they close the aisle in a line", horde.stats.get("line", 0) > 20 and s.max() - s.min() < 1.6, "depth %.1f" % (s.max() - s.min()))
+	for k in 40: if not horde.stats.has("closing"): await wait(.15)
+	tell("and rush at the end", horde.stats.has("closing")); await snap("staff_rush")
+	horde.clear(); horde.stats.clear(); horde.page_cd = 0; for i in 3: horde.add("clerk", level.slide(c + w * at * [.7, 1, 1][i] + Vector2(-w.y, w.x) * [0, 1, -1][i], .5), false); horde.mons[i].sees = i == 0
+	horde.mons[1].state = "reel"; horde.mons[1].t = -5; horde.mons[2].state = "reel"; horde.mons[2].t = -5
+	await wait(1); await snap("staff_call"); tell("one calls it in", horde.stats.get("call", 0) == 1); for k in 20: if horde.page <= 0: await wait(.15)
+	await wait(.2); await snap("staff_page"); tell("and the shop knows", horde.page > 6, "%.1f %s %s" % [horde.page, horde.stats, horde.mons.map(func(m: Horde.Mon) -> String: return "%s %.1f" % [m.state, m.t])])
+	horde.clear(); horde.stats.clear(); horde.page_cd = 0; for i in 3: horde.add("clerk", level.slide(c + w * at * [.8, 1, 1][i] + Vector2(-w.y, w.x) * [0, 1, -1][i], .5), false); if i: horde.mons[i].state = "reel"; horde.mons[i].t = -5
+	horde.page = 0; await wait(.7); var m := horde.mons[0]; horde.hurt(m, 5, Vector3(w.x, 0, w.y), Vector3(m.p.x, 1, m.p.y), "bullet"); await wait(1.5); tell("a hit stops the call", horde.stats.has("interrupted") and horde.page == 0)
+	horde.clear(); horde.stats.clear(); horde.page_cd = 99; var v := horde.add("clerk", level.slide(c + w * at * .85, .5), false); await wait(.1); horde.kill(v, 1, Vector3(), "bullet"); await wait(.9); horde.add("clerk", level.slide(c + w * at, .5), false); var paid := v.k.cash as int
+	await wait(2.2); await snap("staff_mend"); for k in 20: if not horde.stats.has("rebuilt"): await wait(.2)
+	tell("a dead one is put back together", horde.stats.get("rebuilt", 0) == 1 and horde.mons.size() == 2); await snap("staff_built"); var n: Horde.Mon = horde.mons[1]; tell("but not quite right, and once only", n.used and n.hp < n.top * .61 and n.k.cash == 1 and Horde.KIND.clerk.cash == paid)
+	horde.kill(n, 1, Vector3(), "bullet"); await wait(3); tell("it stays down the second time", horde.stats.rebuilt == 1)
+	horde.clear(); horde.stats.clear(); v = horde.add("clerk", level.slide(c + w * at * .85, .5), false); await wait(.1); horde.kill(v, 1, Vector3(), "fire"); await wait(.9); horde.add("clerk", level.slide(c + w * at, .5), false); await wait(4); tell("fire keeps them down", not horde.stats.has("rebuilt"))
+## What a floor pays: everything that starts there and everything finding the parts brings, killed once, against a campaign sector.
+func try_pay() -> void:
+	bot = false; god = true
+	for i: int in [0, 2, 5, 6]:
+		fresh(); mode = "story" if i < 5 else ["store", "back"][i - 5]; deep = 1; surv = false; enter(i); await wait(.5); shift = 99; var got := 0
+		if i < 5: for r in range(1, 9): ambush(r)
+		for a: Array in finds.duplicate(): player.p = level.slide(a[0], .5); await wait(.2)
+		for k in 25: await wait(.2); for m: Horde.Mon in horde.mons.duplicate(): horde.hurt(m, 99999, Vector3(1, 0, 0), Vector3(m.p.x, 1, m.p.y), "bullet")
+		got = player.cash; for a: Array in drops: if a[0] == "cash": got += a[3]
+		print("pay ", Level.THEMES[i].name, " $", got, " kills ", level_kills); if i > 4: tell("a floor pays its way", got > 1200, str(got))
+	fresh(); surv = false; mode = "store"; player.give("shotgun", 5); player.give("rattler", 9000); player.hp = 12; to_shop(); tell("patched up between stages", player.hp == player.top); tell("and a box for each gun", player.own.shotgun == 29 and player.own.rattler == 9000, str(player.own))
+	camp.on = false
+## Break a lot of things and see what was in them.
+func try_loot() -> void:
+	await arena(); var n := {}; await icons(); part = "loot"
+	for kind: String in LOOT:
+		var some := 0
+		for k in 200: var was := drops.size(); loot(kind, player.p + Vector2(6, 0)); some += int(drops.size() > was); for a: Array in drops.slice(was): n[a[0]] = n.get(a[0], 0) + 1; a[2].queue_free()
+		drops.clear(); tell("%s is worth breaking" % kind, some > 40 and (kind == "crate" or some < 190), "%d of 200" % some)
+	print("loot ", n); tell("ducks, tins, hot rounds, turrets and guns turn up", n.has("duck") and n.has("tin") and n.has("hot") and n.keys().any(func(k: String) -> bool: return k.begins_with("w_")))
+	await arena(); var x := 0; for w: String in ["duck", "tin", "hot", "turret", "gun"]: find(w, player.p + Vector2(-2.4 + x * 1.2, 2.4 - x * 1.2) + Vector2(1.5, 1.5)); x += 1
+	player.magnet = 0.0; await wait(.25); await crop("loot_finds"); await wait(1); await crop("loot_finds2")
+	var p0 := player.power; var s0 := player.speed; var c0 := player.cash; take(["duck", player.p, null, 1, 0.0]); take(["hot", player.p, null, 1, 0.0]); take(["hot", player.p, null, 1, 0.0]); take(["tin", player.p, null, 1, 0.0]); tell("they do something", player.cash == c0 + 300 and is_equal_approx(player.power, p0 * 2) and is_equal_approx(player.speed, s0 * 1.45)); await wait(.5); await crop("loot_boost")
+	for k: String in boosts: boosts[k] = .1
+	await wait(.4); tell("and wear off", boosts.is_empty() and is_equal_approx(player.power, p0) and is_equal_approx(player.speed, s0)); boost("hot"); to_shop(); tell("not kept through the shop", is_equal_approx(player.power, p0))

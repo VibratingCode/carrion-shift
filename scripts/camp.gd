@@ -159,6 +159,7 @@ func bait(m: Horde.Mon, hero: Vector2) -> Variant:
 	return best
 func edge(p: Vector2, r: float, from: Vector2) -> Vector2: return p + (from - p).limit_length(r)
 func strike(p: Vector2, dmg: float) -> void:
+	dmg *= g.opt.hard
 	var best := {}; var bd := 1.0
 	for w: Dictionary in works: if w.k != "spike": var l: float = maxf(0, w.p.distance_to(p) - w.w.r); if l < bd: bd = l; best = w
 	for q: Dictionary in crew: if q.hp > 0: var l: float = q.p.distance_to(p); if l < bd: bd = l; best = q

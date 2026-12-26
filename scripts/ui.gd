@@ -39,7 +39,7 @@ func setup(game: Node) -> void:
 	hud.mouse_filter = 2
 	# HUD
 	label("hp", hud, "100", 60, 2, Vector2(28, -112), big); label("hpt", hud, "health", 19, 2, Vector2(150, -72)).modulate = DIM; label("nades", hud, "", 20, 2, Vector2(28, -148))
-	bar("hp", Vector2(28, -44), BLOOD); bar("ar", Vector2(28, -28), Color(.5, .68, .78))
+	bar("hp", Vector2(28, -44), BLOOD); var tick := ColorRect.new(); tick.color = Color(BONE, .75); tick.position = Vector2(300 * Player.MEND - 1, 0); tick.size = Vector2(2, 11); tick.mouse_filter = 2; bars.hp[2].add_child(tick); bar("ar", Vector2(28, -28), Color(.5, .68, .78))
 	label("goal", hud, "", 21, 0, Vector2(28, 58)); label("sector", hud, "", 30, 0, Vector2(28, 20), big); label("cash", hud, "", 30, 0, Vector2(28, 88), big).modulate = GOLD
 	label("ammo", hud, "", 60, 3, Vector2(-428, -112), big).horizontal_alignment = 2; l.ammo.size.x = 400; label("gun", hud, "", 21, 3, Vector2(-428, -140)).horizontal_alignment = 2; l.gun.size.x = 400
 	for i in 4:
@@ -124,14 +124,16 @@ func make_kit() -> void:
 	label("kitp", r, "", 40, 0, Vector2(934, 498), big); label("kitt", r, "", 21, 0, Vector2(935, 556)); l.kitt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.kitt.size = Vector2(462, 90); l.kitt.modulate = Color(BONE, .88)
 	kbar.position = Vector2(935, 668); kbar.mouse_filter = 2; r.add_child(kbar); kbar.draw.connect(draw_kbar)
 	l.kitb = slab(r, "Back", func() -> void: close_kit(), 26, 56, 220); l.kitb.position = Vector2(62, 744); l.kitb.size = Vector2(220, 56); l.kitb.tone = "ui_back"; label("kitk", r, "", 19, 0, Vector2(306, 760)).modulate = DIM
+	l.kithard = slab(r, "Difficulty", func() -> void: g.set_opt("hard", tough(1) if g.opt.hard < 1.99 else .25), 23, 62, 290); l.kithard.position = Vector2(796, 738); l.kithard.size = Vector2(290, 62); l.kithard.inset = 20; l.kithard.step = func(x: int) -> void: g.set_opt("hard", tough(x))
+	sets.append(func() -> void: l.kithard.val.text = "‹ %d%% ›" % roundi(g.opt.hard * 100))
 	l.kitgo = slab(r, "Start", func() -> void: start_run(), 34, 62, 300); l.kitgo.position = Vector2(1098, 738); l.kitgo.size = Vector2(300, 62)
 func kit_keys() -> String: return "LB / RB  slot     A  take it     Start  go     B  back" if g.pad else "Q / E  slot     click to take it     Esc  back"
 func piece(id: String) -> String: return Arms.find(id).name if id != "" else "Nothing"
 func open_kit() -> void:
-	files.visible = false; loadp.visible = true; ktab = 0; shown = "?"; view.render_target_update_mode = SubViewport.UPDATE_ALWAYS; Sfx.play("it_ui_open", -9); arrive(loadp.get_meta("box")); fill_kit(); device()
+	files.visible = false; loadp.visible = true; ktab = 0; shown = "?"; view.render_target_update_mode = SubViewport.UPDATE_ALWAYS; Sfx.play("it_ui_open", -9); arrive(loadp.get_meta("box")); fill_kit(); device(); sync()
 func close_kit() -> void: leave_kit(); files.visible = true; list_slots(); slot_rows[to_slot].grab_focus(); Sfx.play("it_ui_back", -8)
 func leave_kit() -> void: loadp.visible = false; shown = "?"; view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-func start_run() -> void: leave_kit(); g.slot = to_slot; wipe(); g.begin(chosen)
+func start_run() -> void: leave_kit(); g.write_opt(); g.slot = to_slot; wipe(); g.begin(chosen)
 func turn_kit(s: int) -> void: ktab = posmod(ktab + s, ktabs.size()); Sfx.play("it_ui_tab", -8); fill_kit()
 func fill_kit() -> void:
 	for c in kgrid.get_children(): kgrid.remove_child(c); c.queue_free()
@@ -243,8 +245,8 @@ func make_shop() -> void:
 	shop.add_child(Slab.pane(Slab.ROOM, true))
 	label("shopt", shop, "Armoury", 78, 0, Vector2(62, 14), big).material = Slab.skin(Slab.LOGO); label("shopc", shop, "", 54, 1, Vector2(-462, 30), big).horizontal_alignment = 2; l.shopc.size.x = 400; l.shopc.modulate = GOLD
 	var tr := HBoxContainer.new(); tr.set_anchors_preset(10); tr.offset_left = 60; tr.offset_right = -60; tr.offset_top = 118; tr.offset_bottom = 170; tr.add_theme_constant_override("separation", 5); shop.add_child(tr)
-	for i in Arms.GROUPS.size() + 1:
-		var b := slab(tr, (Arms.GROUPS + ["Body"])[i], func() -> void: turn(i - tab), 23, 52); b.focus_mode = Control.FOCUS_NONE; b.size_flags_horizontal = 3; b.inset = 0; b.cap.horizontal_alignment = 1; b.tone = "ui_tab"; tabs.append(b)
+	for i in Arms.GROUPS.size() + 2:
+		var b := slab(tr, (Arms.GROUPS + ["Supplies", "Body"])[i], func() -> void: turn(i - tab), 23, 52); b.focus_mode = Control.FOCUS_NONE; b.size_flags_horizontal = 3; b.inset = 0; b.cap.horizontal_alignment = 1; b.tone = "ui_tab"; tabs.append(b)
 	var sc := SubViewportContainer.new(); sc.stretch = true; sc.anchor_right = .54; sc.anchor_bottom = 1; sc.offset_left = 60; sc.offset_top = 182; sc.offset_right = -20; sc.offset_bottom = -272; sc.mouse_filter = 2; shop.add_child(sc); sc.add_child(view); studio()
 	label("pname", shop, "", 54, 2, Vector2(62, -270), big); label("ptext", shop, "", 22, 2, Vector2(64, -200)); l.ptext.modulate = Color(BONE, .85); l.ptext.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.ptext.size = Vector2(720, 60)
 	facts.set_anchors_preset(2); facts.position = Vector2(64, -134); facts.mouse_filter = 2; facts.draw.connect(draw_facts); shop.add_child(facts)
@@ -263,7 +265,7 @@ func draw_facts() -> void:
 		var y := i * 36.0; facts.draw_string(body, Vector2(0, y + 17), ["Hit", "Fire rate", "Ammo"][i], 0, -1, 20, DIM)
 		for k in 24: var on: bool = k < bars_now[i] * 24; facts.draw_colored_polygon(PackedVector2Array([Vector2(110 + k * 21, y + 18), Vector2(116 + k * 21, y + 1), Vector2(131 + k * 21, y + 1), Vector2(125 + k * 21, y + 18)]), BONE.lerp(GOLD, .3) if on else Color(0, 0, 0, .55))
 ## ---------- options ----------
-const LEAVES := ["Blood", "Picture", "Sound", "Controls"]
+const LEAVES := ["Blood", "Picture", "Sound", "Controls", "Difficulty"]
 var leaf := 0
 var leaves: Array[Control] = []
 var leaf_tabs: Array[Slab] = []
@@ -274,8 +276,8 @@ var ink_in := LineEdit.new()
 func make_opts() -> void:
 	var r := plate(opts, 1300, 790, .97); head(r, "Options").position = Vector2(62, 34)
 	var tr := HBoxContainer.new(); tr.position = Vector2(420, 58); tr.size = Vector2(820, 52); tr.add_theme_constant_override("separation", 6); r.add_child(tr)
-	for i in 4: var b := slab(tr, LEAVES[i], func() -> void: page(i - leaf), 24, 52); b.focus_mode = Control.FOCUS_NONE; b.size_flags_horizontal = 3; b.inset = 0; b.cap.horizontal_alignment = 1; b.tone = "ui_tab"; leaf_tabs.append(b)
-	for i in 4: var v := box(r, 9); v.position = Vector2(62, 150); v.custom_minimum_size.x = 660 if i == 0 else 760; leaves.append(v)
+	for i in 5: var b := slab(tr, LEAVES[i], func() -> void: page(i - leaf), 24, 52); b.focus_mode = Control.FOCUS_NONE; b.size_flags_horizontal = 3; b.inset = 0; b.cap.horizontal_alignment = 1; b.tone = "ui_tab"; leaf_tabs.append(b)
+	for i in 5: var v := box(r, 9); v.position = Vector2(62, 150); v.custom_minimum_size.x = 660 if i == 0 else 760; leaves.append(v)
 	var a := leaves[0]; pick(a, "Gore", "gore", ["Low", "Medium", "High"]); var t := Label.new(); t.text = "Blood colour"; t.modulate = DIM; a.add_child(t)
 	var gr := GridContainer.new(); gr.columns = 5; gr.add_theme_constant_override("h_separation", 6); gr.add_theme_constant_override("v_separation", 6); a.add_child(gr)
 	for q: Array in Fx.INKS:
@@ -292,6 +294,9 @@ func make_opts() -> void:
 	var p := leaves[1]; pick(p, "Graphics", "quality", ["Low", "Medium", "High", "Ultra"]); flip(p, "Fullscreen", "full"); flip(p, "Vertical sync", "vsync"); level(p, "Screen shake", "shake")
 	var s := leaves[2]; level(s, "Everything", "master"); level(s, "Music", "music"); level(s, "Effects", "effects")
 	var c := leaves[3]; level(c, "Aim assist", "assist"); flip(c, "Vibration", "rumble"); c.custom_minimum_size.x = 1176; help.custom_minimum_size = Vector2(1176, 400); help.draw.connect(draw_help); c.add_child(help)
+	var hd := leaves[4]; hd.custom_minimum_size.x = 1176; var hb := slab(hd, "Monsters", Callable(), 26, 64); hb.slide = true; hb.step = func(x: Variant) -> void: g.set_opt("hard", tough(x))
+	sets.append(func() -> void: hb.level = (g.opt.hard - .25) / 1.75; hb.val.text = "%d%%" % roundi(g.opt.hard * 100))
+	var ht := Label.new(); ht.add_theme_font_size_override("font_size", 22); ht.modulate = Color(BONE, .85); hd.add_child(ht); sets.append(func() -> void: ht.text = "%s\nHow hard they hit you, your crew and your walls changes at once. How much they can take\nchanges for the ones that have not arrived yet. 90%% is where the game starts." % mood_of(g.opt.hard))
 	l.back = slab(r, "Back", func() -> void: close_opts(), 28, 56, 240); l.back.position = Vector2(62, 712); l.back.size = Vector2(240, 56); l.back.tone = "ui_back"; label("optk", r, "", 19, 0, Vector2(330, 727)).modulate = DIM
 var help := Control.new()
 const KEYS := [["WASD", "Move"], ["Mouse", "Aim"], ["Left click", "Fire"], ["Right click", "Grenade"], ["Space", "Dash"], ["Shift", "Ground slam"], ["F", "Glory kill, beside a staggered monster"], ["C", "Rage, when the meter is full"], ["Q", "Use artifact"], ["E", "Place turret"], ["R", "Change turret"], ["1 to 4, wheel", "Choose a weapon"], ["B and T", "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
@@ -310,6 +315,9 @@ func flip(p: Node, t: String, k: String) -> void:
 func level(p: Node, t: String, k: String) -> void:
 	var b := slab(p, t, Callable(), 26, 58); b.slide = true; b.step = func(x: Variant) -> void: g.set_opt(k, x if x is float else clampf(g.opt[k] + x * .05, 0, 1))
 	sets.append(func() -> void: b.level = g.opt[k]; b.val.text = "%d%%" % roundi(g.opt[k] * 100))
+## Difficulty goes from 25 to 200 percent in steps of five.
+func tough(x: Variant) -> float: return snappedf(clampf(.25 + x * 1.75 if x is float else g.opt.hard + x * .05, .25, 2.0), .05)
+func mood_of(h: float) -> String: return "A quiet night" if h < .55 else "Easier than usual" if h < .88 else "As intended" if h < 1.02 else "They are hungry" if h < 1.45 else "Nobody gets out"
 func ink_text(t: String) -> void:
 	var n: Array = Array(t.replace(",", " ").split(" ", false)); ink_in.release_focus()
 	if n.size() == 3 and n.all(func(x: String) -> bool: return x.is_valid_int() and int(x) >= 0 and int(x) <= 255): g.opt.ink = Color8(int(n[0]), int(n[1]), int(n[2])); g.set_opt("blood", "custom"); Sfx.play("it_ui_ok", -7)
@@ -320,8 +328,8 @@ func open_opts() -> void:
 func close_opts() -> void:
 	opts.visible = false; g.write_save(); back_to.visible = true; Sfx.play("it_ui_back", -8); (l.opt if back_to == title else l.res).grab_focus()
 func page(s: int) -> void:
-	leaf = posmod(leaf + s, 4); preview.visible = leaf == 0; if s: Sfx.play("it_ui_tab", -9)
-	for i in 4: leaves[i].visible = i == leaf; leaf_tabs[i].bg.material.set_shader_parameter("on", 1.0 if i == leaf else 0.0); leaf_tabs[i].cap.modulate = Color.WHITE if i == leaf else DIM
+	leaf = posmod(leaf + s, 5); preview.visible = leaf == 0; if s: Sfx.play("it_ui_tab", -9)
+	for i in 5: leaves[i].visible = i == leaf; leaf_tabs[i].bg.material.set_shader_parameter("on", 1.0 if i == leaf else 0.0); leaf_tabs[i].cap.modulate = Color.WHITE if i == leaf else DIM
 	arrive(leaves[leaf], 40); for q in leaves[leaf].get_children(): if q is Slab: q.grab_focus(); break
 var tab := 0
 var tabs: Array[Slab] = []
@@ -365,7 +373,7 @@ func turn(s: int) -> void:
 	for c in rows.get_children(): rows.remove_child(c); c.queue_free()
 	goods.clear()
 	if tab < 7: for w: Dictionary in Arms.all(): if w.group == tab: card(rows, w.id, 0)
-	if tab == 7: for k: Dictionary in g.KIT: card(rows, k.id, 62)
+	if tab >= 7: for k: Dictionary in g.KIT: if int(k.get("kind", 1)) == tab - 7 and (k.id != "med" or g.camp.on): card(rows, k.id, 62)
 	if tab < 7: for e: Array in goods: size_card(e, minf(152, (548 - 8 * (goods.size() - 1)) / goods.size()))
 	refresh(); arrive(rows, 50)
 	if goods.size() > 0: present(goods[0][2]); if shop.visible: goods[0][0].grab_focus()
@@ -468,6 +476,8 @@ func draw_camp() -> void:
 	else: marks.draw_string(body, Vector2(0, S.y - 134), ("Click right stick" if g.pad else "T") + "  order: " + c.ORDERS[c.crew[0].order].to_lower(), 1, S.x, 19, DIM)
 func draw_marks() -> void:
 	if g.level == null or g.state != "play": return
+	var by := 0; for k: String in g.boosts: var o: Vector2 = g.cam.unproject_position(Vector3(g.player.p.x, 0, g.player.p.y)) + Vector2(0, 34 + by); by += 26; marks.draw_string(body, o + Vector2(-60, 0), g.BOOST[k][0], 1, 120, 16, GOLD); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(80, 4)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(8 * g.boosts[k], 4)), GOLD)
+	for m: Horde.Mon in g.horde.mons: if m.state == "call" and not m.dead: bubble(Vector3(m.p.x, 2.35, m.p.y), "Staff to this aisle, please" if m.t > .2 else "...")
 	if g.camp.on: draw_camp()
 	var near_: Horde.Mon = g.player.prey()
 	if g.idx == 5 and not g.night:

@@ -6,3 +6,4 @@ shots/*
 tools/bake/raw/
 __pycache__/
 *.log
+dist/

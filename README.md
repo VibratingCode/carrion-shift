@@ -6,15 +6,28 @@ An isometric horde shooter in the spirit of the old Alien Shooter games: high-po
 
 **Very gory.** Gore can be turned down, and the blood can be any colour you like, in the options.
 
+## Launcher and updates
+
+`Carrion Shift.exe` is a launcher. Pick a version, or leave it on "Always the newest", and press play. Each version is a data file, and an update only holds what changed since the one before, usually under 1 MB. All versions share one engine file and your saves. Before a different version starts, your saves are copied to `backups`.
+
+To make a version, export the data, write its notes and run the release tool:
+
+```
+godot --headless --path . --export-pack Windows build/CarrionShift.pck
+python tools/release.py build/CarrionShift.pck v8 "Title" tools/notes/v8.txt
+```
+
+The new files land in `dist/`. `python tools/public.py v8 v5 v6 v7` then gathers everything one GitHub release needs in `dist/public`. The launcher reads `versions.json` from the latest release, so every release needs one. Only a change to the launcher itself needs `tools/launcher_build.sh`.
+
 ## Play it
 
-Download `CarrionShift.exe` from the [Releases page](../../releases/latest) and run it. Windows only. Windows may warn you about it, because the file isn't signed.
+Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/latest) and run it. Windows only. Windows may warn you about it, because the file isn't signed.
 
 ## Ways to play
 
 - **Campaign**: five sectors down to the thing that lays the eggs. Win it for new game plus, where you keep everything you own.
 - **Holdout**: five people and one generator. Build walls and turrets, train the crew, give them orders, and rest between waves.
-- **Ändlös**: a furniture store that never ends. Staff are helpful until closing time.
+- **Ändlös**: a furniture store that never ends. Staff are helpful until closing time. After that they call each other over the speakers, sweep the aisles in a line and put their dead back together, unless you burn or blow up the pieces.
 - **The yellow rooms**: one thing hunts by ear, one hates being stared at, and one only moves when you look away.
 - **Survival**: one arena, endless waves.
 
@@ -25,7 +38,7 @@ Download `CarrionShift.exe` from the [Releases page](../../releases/latest) and 
 
 ## Loadouts
 
-Before each new game you choose a sidearm, a main gun, an artifact, armour and a turret. You start with the basics. The other 22 pieces each unlock with a feat of their own, such as killing six monsters with one grenade or getting through a power cut without firing. The loadout screen shows how, and how far you have come.
+Before each new game you choose a sidearm, a main gun, an artifact, armour and a turret. You start with the basics. The other 29 pieces each unlock with a feat of their own, such as killing six monsters with one grenade or getting through a power cut without firing. The loadout screen shows how, and how far you have come.
 
 ![The loadout screen](docs/loadout.jpg)
 

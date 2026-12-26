@@ -54,6 +54,10 @@ class Mon:
 	var gait := 1.0
 	var stare := false # keeps facing the player while moving
 	var scald := 22.0 # burn damage per second
+	var slot := Vector2() # its place in the line
+	var line := -9 # the last frame it had one
+	var job: Corpse # the colleague it is putting back together
+	var used := false # has been put back together once already
 class Corpse:
 	var lib: Lib.Kind
 	var p := Vector2()
@@ -71,6 +75,9 @@ class Corpse:
 	var len := .7
 	var r := .4
 	var trail := Vector2()
+	var used := false
+	var claim := 0 # somebody is on their way, until this frame
+	var busy := 0.0 # being worked on right now
 var g: Node # Game
 var mons: Array[Mon] = []
 var dead: Array[Corpse] = []
@@ -81,11 +88,14 @@ var hard := 1.0
 var tick := 0
 var pack := 0 # gnawers circling, waiting for enough friends
 var pack_was := 0
+var page := 0.0 # the whole shop has been told where you are, for this long
+var page_cd := 3.0
+var beat := 0.0 # they march in step
 var stats := {} # counts what the horde decided to do, for the self-test
 func add(kind: String, p: Vector2, rise := true) -> Mon:
 	var m := Mon.new()
 	m.kind = kind; m.k = KIND[kind]; m.lib = g.lib.kinds[kind]; m.p = p; m.yaw = randf() * TAU
-	m.top = m.k.hp * (1.0 if kind == "nest" else 1 + (hard - 1) * .55) * (1.0 if kind != "nest" else 1 + (hard - 1) * .3); m.hp = m.top
+	m.top = m.k.hp * (1.0 if kind == "nest" else 1 + (hard - 1) * .55) * (1.0 if kind != "nest" else 1 + (hard - 1) * .3) * g.opt.hard; m.hp = m.top
 	m.size = m.k.size * (randf_range(.9, 1.14) if kind not in ["nest", "matriarch"] else 1.0); m.hue = maxf(0, randfn(-.1, .35)); m.t = randf(); m.cd = randf_range(.2, 1); m.pace = randf_range(.86, 1.16); m.side = 1.0 if randf() < .5 else -1.0
 	if rise and kind not in ["nest", "matriarch"]: m.state = "rise"; m.t = 0
 	else: m.state = "walk"
@@ -108,6 +118,7 @@ func run(d: float) -> void:
 		var c := floori(m.p.x / 3) + floori(m.p.y / 3) * 64
 		if hash.has(c): hash[c].append(m)
 		else: hash[c] = [m]
+	page = maxf(0, page - d); page_cd -= d; line_up(hero, alive, d)
 	var i := 0
 	for m: Mon in mons.duplicate():
 		if m.dead: continue
@@ -156,7 +167,10 @@ func run(d: float) -> void:
 					var idle: Variant = drift(m, far, hero, d) if m.kind in ["clerk", "stocker", "lurk"] and bait == null else null; calm = idle != null
 					if calm: dir = idle
 					elif bait != null and g.camp.on and far > 6: dir = lv.steer(m.p, lv.core)
-					elif not m.sees or bait != null: dir = lv.steer(m.p) if bait == null else to / maxf(far, .01)
+					elif m.kind == "clerk" and bait == null and fetch(m, far): dir = m.go
+					elif not m.sees or bait != null:
+						dir = lv.steer(m.p) if bait == null else to / maxf(far, .01)
+						if m.kind in ["clerk", "stocker"] and bait == null: m.gait = 1.6 if page > 0 else .6 # nobody has told them yet
 					else: think(m, to, far, pl, d); dir = m.go
 					if m.dead: continue
 				for o: Mon in near(m.p, 1.2 + k.r):
@@ -206,6 +220,17 @@ func run(d: float) -> void:
 						if k.mass > 5: g.shake(.5); pl.push += to.normalized() * 9
 					if k.mass > 5: g.fx.boom_dust(Vector3(m.p.x + to.normalized().x * k.reach * .7, 0, m.p.y + to.normalized().y * k.reach * .7)); g.shake(.3); Sfx.hit("crush", m.p, 2, .6)
 				if m.t >= 1: m.state = "walk"; m.t = randf(); m.cd = k.cd * randf_range(.7, 1.3); m.rest = {reaver = 1.5, marrow = 1.3, skitter = .7, stocker = 3.0}.get(m.kind, 0.0); m.side = -m.side if randf() < .4 else m.side
+			"call": # may I have your attention please
+				m.t += d; m.yaw = lerp_angle(m.yaw, atan2(to.x, to.y), d * 6)
+				if m.t > 1.7: page = 9.0; page_cd = 17.0; note("paged"); g.items.snd("tannoy", m.p, 2); g.items.board("tannoy", Vector3(m.p.x, 2.5, m.p.y), 2.2, 1.3); m.state = "walk"; m.t = randf()
+			"mend": # one allen key, four screws, no instructions
+				var c := m.job; m.t += d
+				if c == null or not c in dead: m.job = null; m.state = "walk"; continue
+				c.busy = .2; c.claim = tick + 30; c.t = 1 - .75 * clampf(m.t / 2.6, 0, 1); var u := c.p - m.p; if u.length() > .05: m.yaw = lerp_angle(m.yaw, atan2(u.x, u.y), d * 8)
+				if int(m.t / .55) != int((m.t - d) / .55): g.items.snd("allen", c.p, -3, randf_range(.9, 1.15), .1); g.fx.sparks(Vector3(c.p.x, .6, c.p.y), Vector3.UP * .4, 4, Color(1, .8, .3), 2)
+				if m.t > 2.6:
+					dead.erase(c); m.job = null; m.state = "walk"; m.t = randf(); note("rebuilt"); g.items.snd("built", c.p, 0); g.items.disc("plan", c.p, 1.5, .8)
+					var n := add(String(c.lib.name), c.p, false); n.hp = n.top * .6; n.tried = true; n.mask = c.mask; n.yaw = c.yaw; n.size = c.size; n.hue = c.hue; n.mad = true; n.used = true; n.k = n.k.duplicate(); n.k.cash = 1
 			"leap":
 				m.t += d; m.p += m.dash * d
 				if far < 1.5 and not m.struck: m.struck = true; pl.hurt(k.dmg, m.p); Sfx.hit("claw", m.p)
@@ -249,6 +274,33 @@ func run(d: float) -> void:
 	mons.assign(mons.filter(func(m: Mon) -> bool: return not m.dead))
 	run_shots(d, pl, lv)
 	run_dead(d, lv)
+## Closing time. Clerks who can see you link up shoulder to shoulder and sweep the aisle towards the tills, with you in front of them.
+func line_up(hero: Vector2, alive: bool, d: float) -> void:
+	beat = fposmod(beat + d * .95, 1.0); if not alive: return
+	var side := [[], [], [], []]
+	for m: Mon in mons:
+		if m.kind != "clerk" or m.dead or m.state != "walk" or not m.sees or m.rush > 0 or m.job != null or m.y > 0 or m.ice > .5 or g.idx == 5 and not g.night and not m.mad: continue
+		var v := m.p - hero; var l := v.length(); if l > 2 and l < 15: side[posmod(roundi(v.angle() / (PI / 2)), 4)].append(m)
+	for s: Array in side:
+		if s.size() < 3: continue
+		var mid := Vector2(); var deep := 0.0; for m: Mon in s: mid += (m.p - hero).normalized(); deep += m.p.distance_to(hero) / s.size()
+		var out := mid.normalized(); var along := Vector2(-out.y, out.x); s.sort_custom(func(a: Mon, b: Mon) -> bool: return a.p.dot(along) < b.p.dot(along))
+		if deep < 3.6:
+			note("closing"); Sfx.hit("groan", s[0].p, -1, .5); for m: Mon in s: m.rush = 1.8
+			continue
+		var wide := mini(6, s.size()); if s.size() >= 4: note("line")
+		for i in s.size(): var m: Mon = s[i]; var row := i / wide; var here := mini(wide, s.size() - row * wide); m.slot = hero + out * (deep - .65 + row * 1.15) + along * ((i % wide) - (here - 1) * .5) * .95; m.line = tick; m.t = beat
+## A dead colleague is only a colleague in pieces. Burn them or blow them apart if you want them to stay down.
+func fetch(m: Mon, far: float) -> bool:
+	if m.rush > 0 or m.rest > 0 or far < 3.2: m.job = null; return false
+	if m.job == null:
+		if (tick + m.get_instance_id()) % 12 != 0: return false
+		for c in dead: if c.lib.name in ["clerk", "stocker"] and not c.used and c.tint >= 0 and c.t >= 1 and c.claim < tick and c.p.distance_to(m.p) < 7 and g.level.sees(m.p, c.p): m.job = c; break
+		if m.job == null: return false
+	if not m.job in dead: m.job = null; return false
+	m.job.claim = tick + 30; var u := m.job.p - m.p; m.go = u.normalized(); m.gait = 1.2
+	if u.length() < .95: m.state = "mend"; m.t = 0
+	return true
 func note(k: String) -> void: stats[k] = stats.get(k, 0) + 1
 ## Tactics. Every kind has its own idea of how to kill you. Sets m.go, m.gait and m.stare.
 func think(m: Mon, to: Vector2, far: float, pl: Player, d: float) -> void:
@@ -290,9 +342,11 @@ func think(m: Mon, to: Vector2, far: float, pl: Player, d: float) -> void:
 				if far < 1.7: note("suicide"); pl.hurt(14, m.p); hurt(m, m.hp + 1, Vector3(u.x, .3, u.y), Vector3(m.p.x, 1, m.p.y), "blast")
 			elif far < 5: m.go = -u; m.stare = true
 			elif far < k_hold(m): m.go = round_ * .6; m.stare = true
-		"clerk": # comes on slowly with its arms out, and runs once you look the other way
-			m.gait = 1.9 if watched < .2 and far > 2.2 else 1.05
-			if far > 3: m.go = u.rotated(sin(m.hue * 31) * .35)
+		"clerk": # shop staff to the end: they call it in, close the aisle in a line, and put each other back together
+			if m.rush > 0: m.gait = 1.45
+			elif m.line == tick: var v := m.slot - m.p; m.stare = true; m.gait = clampf(v.length() * 1.15, 0, 1.3); m.go = v.normalized()
+			elif page_cd <= 0 and far > 4.5 and mons.size() > 2: page_cd = 4.0; m.state = "call"; m.t = 0; note("call"); g.items.snd("allen", m.p, -4, .6)
+			elif far > 3: m.go = u.rotated(sin(m.hue * 31) * .35)
 		"stocker": m.stare = far < 11 and far > 5 and m.rest <= 0; m.gait = .7 if m.stare else 1.0
 		"hound": # stare it down and it hesitates; turn your back and it does not
 			if m.rush > 0 or far < 2.6: m.gait = 1.25
@@ -320,6 +374,7 @@ func drift(m: Mon, far: float, hero: Vector2, d: float) -> Variant:
 func k_hold(m: Mon) -> float: return m.k.reach * .8
 ## The marine tears one apart with his hands.
 func glory(m: Mon, how: int, dir: Vector3) -> void:
+	if m.kind == "brute": g.deeds.add("bell")
 	var top: Array = m.lib.limbs.filter(func(l: Array) -> bool: return String(l[2]).begins_with("head") and (int(l[0]) & m.mask) == 0)
 	if how == 1 and top.size() > 0: # uppercut: the head goes through the ceiling
 		sever(m, top[0], Vector3(dir.x * 1.5, 11, dir.z * 1.5)); kill(m, 1, dir * .3, "beam"); g.fx.spray(Vector3(m.p.x, 1.5, m.p.y), Vector3(0, 1.4, 0), 60, 6, m.k.ichor, .35, .08)
@@ -366,6 +421,7 @@ func clear() -> void:
 	mons.clear(); dead.clear(); shots.clear(); puddles.clear()
 func run_dead(d: float, lv: Level) -> void:
 	for c in dead:
+		if c.busy > 0: c.busy -= d; continue
 		if c.t < 1: c.t = minf(1, c.t + d / c.len)
 		if c.v.length_squared() > .05:
 			c.p = lv.slide(c.p + c.v * d, minf(c.r, .9)); c.v *= exp(-3.6 * d)
@@ -381,6 +437,9 @@ func hurt(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how := "bullet") -> vo
 	if m.ice >= 1: dmg *= 2.2
 	if m.state == "stun": dmg *= 1.6
 	if m.state == "held" and how != "glory": return
+	if not g.items.sewn.is_empty():
+		g.items.share(m, dmg, how)
+		if m.dead: return
 	m.hp -= dmg
 	if m.kind in ["clerk", "stocker"] and not m.mad: for o: Mon in near(m.p, 5): if o.kind in ["clerk", "stocker"]: o.mad = true # an unhappy customer
 	if m.kind == "lurk": m.heard = g.player.p; m.rush = 3.0
@@ -388,6 +447,7 @@ func hurt(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how := "bullet") -> vo
 		m.ice = minf(1, m.ice + dmg / m.top * 1.5 + .05 / k.mass)
 		if m.ice >= 1 and k.mass < 5: m.power = 0
 		elif k.mass >= 5: m.ice = minf(m.ice, .8)
+	if m.state in ["call", "mend"]: note("interrupted"); m.state = "walk"; m.t = randf(); m.job = null; m.rest = 2.5
 	if how != "fire" and how != "ice":
 		m.flash = 1
 		if k.mass < 90: m.push += Vector2(dir.x, dir.z) * minf(9, dmg * .085 / k.mass)
@@ -439,7 +499,7 @@ func kill(m: Mon, dmg: float, dir: Vector3, how: String) -> void:
 			if randf() < [.0, .35, .75][fx.gore] and (int(l[0]) & m.mask) == 0 and l[2] != "jaw": sever(m, l, dir * 4.5 + Vector3(0, 2.5, 0))
 		fx.spray(mid, dir * .7, 22, 5, k.ichor, .5, .06)
 	else: c.tint = -1
-	c.lib = m.lib; c.p = m.p; c.yaw = m.yaw if randf() < .7 or m.kind == "matriarch" else m.yaw + randfn(0, .9); c.size = m.size; c.mask = m.mask; c.hue = m.hue; c.meat = k.meat; c.ichor = k.ichor; c.pool = 3.0; c.r = k.r; c.trail = m.p
+	c.lib = m.lib; c.p = m.p; c.yaw = m.yaw if randf() < .7 or m.kind == "matriarch" else m.yaw + randfn(0, .9); c.size = m.size; c.mask = m.mask; c.hue = m.hue; c.meat = k.meat; c.ichor = k.ichor; c.pool = 3.0; c.r = k.r; c.trail = m.p; c.used = m.used
 	c.v = Vector2(dir.x, dir.z) * minf(8, 2.5 + dmg * .05) / sqrt(k.mass); c.len = .55 if k.mass < 5 else 1.5
 	dead.append(c)
 func blast(p: Vector2, r: float, dmg: float, own := true, look := true) -> void:
@@ -464,6 +524,8 @@ func render(lib: Lib, cam: Vector3) -> void:
 			"walk", "rise": f = Lib.frame("walk", m.t) if m.kind != "nest" else Lib.frame("idle", m.t)
 			"atk", "brood": f = Lib.frame("atk", m.t)
 			"leap": f = Lib.frame("atk", .3)
+			"call": f = Lib.frame("atk", .3 + .04 * sin(m.t * 9))
+			"mend": f = Lib.frame("atk", .42 + .16 * sin(m.t * 11.4))
 			"charge": f = Lib.frame("walk", m.t * 2.2) if m.t >= 0 else Lib.frame("atk", .18 + .1 * sin(m.t * 24))
 			"reel", "stun": f = Lib.frame("idle", m.t * 1.6)
 			"held": f = Lib.frame("idle", .1)

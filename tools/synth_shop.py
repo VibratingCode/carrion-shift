@@ -1,0 +1,26 @@
+"""The voices of the second armoury delivery. python tools/synth_shop.py -> sounds/it_*.wav"""
+src=open('tools/synth.py',encoding='utf8').read(); exec(src[:src.index('for i in (1,2,3):')]); rng=np.random.default_rng(77)
+def one(name,x,**k): save(name,x,1,**k)
+def vox(t,f,vib=5): p=np.cumsum(f*(1+.012*np.sin(2*np.pi*vib*t)))/R; return sum(np.sin(2*np.pi*p*h)/h*a for h,a in ((1,1),(2,.8),(3,1.2),(4,.9),(5,.5),(7,.35)))
+for i,f in ((1,174.6),(2,207.7),(3,233.1)):
+    t=T(.6); a=np.minimum(1,t/.03)*np.exp(-t*3.4); save('choir',room(drive(sum(vox(t,f*k,5+j) for j,k in enumerate((1,1.26,1.5,2.01)))*a*.35+band(noise(len(t)),900,3500)*E(t,24)*.5,1.4),5,.42,.047),i,.75)
+for i in (1,2):
+    t=T(.7); j=1+.08*i; save('choir_burst',room(drive(sweep(t,1900*j,1250*j,9)*E(t,7)*.6*np.sin(2*np.pi*38*t)**2+sweep(t,200*j,38,14)*E(t,8)*1.6+band(noise(len(t)),300,5000)*E(t,13),2.4),4),i)
+    t=T(.35); save('thread_snap',np.sin(2*np.pi*(820*j+260*np.exp(-t*30))*t)*E(t,13)+.5*np.sin(2*np.pi*1655*j*t)*E(t,19)+band(noise(len(t)),2500,9000)*E(t,60),i)
+    t=T(.75); save('undertaker',room(drive(sweep(t,96*j,40,16)*E(t,10)*1.7+band(noise(len(t)),70,700)*E(t,12)+(t>.09)*np.sin(2*np.pi*240*t)*E(np.maximum(0,t-.09),26)*.7,2.2),4,.4,.052),i)
+    t=T(.8); n=noise(len(t)); cl=sum((t>d)*band(noise(len(t)),700*k,2600*k)*E(np.maximum(0,t-d),48) for d,k in ((0,1),(.04,1.4),(.09,.9),(.15,1.7),(.24,1.2),(.33,1.6))); save('coffin',room(drive(sweep(t,150*j,34,13)*E(t,8)*1.3+band(n,120,1500)*E(t,15)+cl*.9,2.2),4),i)
+    t=T(1.0); n=noise(len(t)); save('boiler',drive(band(n,1800*j,11000)*np.minimum(1,t/.02)*np.exp(-t*3.6)+sweep(t,130,48,12)*E(t,9)*1.2+np.sin(2*np.pi*(2300*j+90*np.sin(2*np.pi*21*t))*t)*E(t,5,.05)*.4,1.5),i,.8)
+    t=T(.5); fl=sum((t>d)*band(noise(len(t)),2200,9500)*np.sin(np.pi*np.clip((t-d)/.07,0,1)) for d in (0,.05,.09,.14,.18,.24)); save('magpie',fl+.35*sum((t>d)*np.sin(2*np.pi*f*j*t)*E(np.maximum(0,t-d),22) for d,f in ((0,3150),(.06,3900),(.13,3480))),i)
+t=T(1.6); one('thread',sum((t>d)*np.sin(2*np.pi*f*(t-d))*E(np.maximum(0,t-d),5) for d,f in ((0,311),(.12,370),(.24,466),(.36,622),(.48,740)))*.5+band(noise(len(t)),1500,6000)*np.sin(2*np.pi*9*t)**8*E(t,2)*.8)
+t=T(3.6); one('bell',room(drive(sum(np.sin(2*np.pi*f*t+.6*np.sin(2*np.pi*.8*t))*np.exp(-t*k)*a for f,k,a in ((73,.9,1.2),(146.8,1.1,.9),(174.6,1.4,1),(220,1.6,.7),(293.7,2,.8),(441,2.8,.4),(587,3.5,.35),(1180,7,.3)))*np.minimum(1,t/.003)+band(noise(len(t)),200,3500)*E(t,30),1.2),5,.35,.071))
+t=T(.8); one('lantern_up',sum((t>d)*band(noise(len(t)),1500,7000)*E(np.maximum(0,t-d),70) for d in (0,.11,.2))+band(noise(len(t)),150,1400)*np.exp(-((t-.42)/.12)**2)*1.6+np.sin(2*np.pi*523*t)*E(np.maximum(0,t-.4),6)*(t>.4)*.5)
+t=T(.5); one('lantern',band(noise(len(t)),2600,8000)*np.sin(np.pi*t/.5)**2*np.sin(2*np.pi*31*t)**2+.35*np.sin(2*np.pi*659*t)*np.sin(np.pi*t/.5)**2,vol=.6)
+t=T(.9); one('undertaker_up',drive(saw(t,34+14*t)*np.sin(np.pi*t/.9)*.6+band(noise(len(t)),90,600)*np.sin(np.pi*t/.9)+sum((t>d)*np.sin(2*np.pi*170*(t-d))*E(np.maximum(0,t-d),30) for d in (.1,.4,.7))*1.4,1.9))
+t=T(.18); one('magpie_coin',(np.sin(2*np.pi*4100*t)+.7*np.sin(2*np.pi*5530*t))*E(t,26)+band(noise(len(t)),3000,9000)*E(t,60)*.4,vol=.6)
+for i in (1,2): # closing time: the shop's own two-note chime through a bad speaker, and an allen key at work
+    t=T(1.5); j=1-.03*(i-1); save('tannoy',room(band(drive(sum((t>d)*np.sin(2*np.pi*f*j*(t-d))*E(np.maximum(0,t-d),4)*(1+.3*np.sin(2*np.pi*5*t)) for d,f in ((0,784),(.33,622),(.66,466)))*.8+noise(len(t))*.05*np.exp(-t),2.2),500,3200),4,.4,.063),i)
+    t=T(.45); save('allen',sum((t>d)*(band(noise(len(t)),1800*j,7000)*E(np.maximum(0,t-d),120)+.4*np.sin(2*np.pi*2700*j*t)*E(np.maximum(0,t-d),70)) for d in (0,.05,.1,.15,.26,.31,.36)),i,.8)
+t=T(.7); one('built',drive(sweep(t,210,90,20)*E(t,14)*1.4+sum((t>d)*band(noise(len(t)),500,3000)*E(np.maximum(0,t-d),50) for d in (0,.12))+band(noise(len(t)),200,900)*np.sin(np.pi*t/.7)*.5,1.8))
+t=T(.32); one('duck',drive(sum(np.sin(2*np.pi*np.cumsum(620*h+380*h*np.sin(np.pi*np.clip(t/.13,0,1)))/R)/h for h in (1,2,3,5))*(np.sin(np.pi*np.clip(t/.13,0,1))+.7*np.sin(np.pi*np.clip((t-.17)/.13,0,1)))*.5,1.6),vol=.7)
+t=T(.9); one('tin',band(noise(len(t)),2500,11000)*E(t,60)+(t>.05)*band(noise(len(t)),4000,12000)*np.exp(-np.maximum(0,t-.05)*5)*.6+np.sin(2*np.pi*(300+900*t)*t)*np.sin(np.pi*t/.9)**2*.35)
+t=T(.9); one('hotbox',band(noise(len(t)),1500,9000)*E(t,5)*.5+sum((t>d)*np.sin(2*np.pi*f*t)*E(np.maximum(0,t-d),14) for d,f in ((0,196),(.09,247),(.18,392)))*.8+sweep(t,160,60,12)*E(t,9))

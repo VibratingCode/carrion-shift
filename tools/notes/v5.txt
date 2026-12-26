@@ -1,0 +1,2 @@
+Holdout crew take orders and level up.
+Walls only turn see-through when they hide you.

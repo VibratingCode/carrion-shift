@@ -27,6 +27,13 @@ const LIST := {
 	carapace = ["Clear a Survival wave, from wave 3 on, without being hurt.", 1, ""],
 	echo = ["Dash through 12 attacks that would have hit you.", 12, "dodged"],
 	coil = ["Have three turrets standing at once.", 3, "most at once"],
+	choir = ["Kill three Grins.", 3, "Grins killed"],
+	thread = ["Kill 12 monsters within one second.", 12, "best second"],
+	bell = ["Finish a Brute with a glory kill.", 1, ""],
+	lantern = ["Get 400 health back in total, by any means.", 400, "health back"],
+	undertaker = ["Let turrets make 40 kills for you.", 40, "turret kills"],
+	boiler = ["Cover three kilometres on foot.", 3000, "metres"],
+	magpie = ["Hold $5000 at once.", 5000, "most held"],
 	butcher = ["Punch ten monsters to death. Rage puts your fists up.", 10, "punched out"]}
 var g: Node
 var got := {}
@@ -39,6 +46,8 @@ var clean := true
 var quiet := false
 var rage_n := 0
 var bangs: Array[float] = []
+var rush: Array[float] = []
+var hp0 := 0.0
 func open(id: String) -> bool: return id in FREE or got.has(id)
 func count() -> int: return LIST.keys().filter(open).size()
 func add(id: String, by := 1.0) -> void: best(id, n.get(id, 0.0) + by)
@@ -68,10 +77,13 @@ func equip(p: Player) -> void:
 	for t: String in p.kits: p.kits[t] = 1 if t == kit.tur else 0
 	p.tur = kit.tur
 ## ---------- feats that need more than one line where they happen ----------
-func entered() -> void: low = false; clean = true; quiet = false; bangs.clear()
+func entered() -> void: low = false; clean = true; quiet = false; bangs.clear(); rush.clear(); hp0 = 9999.0
 func killed(m: Horde.Mon, how: String) -> void:
 	if m.kind == "brute" and m.state == "stun": add("judge")
 	if m.kind == "matriarch": add("sunline")
+	if m.kind == "grin": add("choir")
+	rush.append(g.clock); while rush[0] < g.clock - 1: rush.pop_front()
+	best("thread", rush.size())
 	if m.y > .3: add("hornet")
 	if how == "fist": add("butcher")
 	if g.player.rage > 0: rage_n += 1; best("grinder", rage_n)
@@ -79,8 +91,9 @@ func killed(m: Horde.Mon, how: String) -> void:
 func bang() -> void:
 	bangs.append(g.clock); while bangs[0] < g.clock - 2: bangs.pop_front()
 	best("rainmaker", bangs.size())
-func run() -> void:
-	var p: Player = g.player
+func run(d: float) -> void:
+	var p: Player = g.player; if p.hp > hp0: add("lantern", p.hp - hp0)
+	hp0 = p.hp; best("magpie", p.cash); if p.v.length() > .5: add("boiler", p.v.length() * d)
 	if p.hp > 0 and p.hp < 15: low = true
 	if low and p.hp >= p.top: low = false; add("leech")
 	best("coil", g.items.turrets.size())

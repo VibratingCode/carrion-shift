@@ -1,0 +1,6 @@
+Difficulty slider, starting 10% easier.
+Seven new pieces of gear, and more supplies and training.
+Health slowly mends to 45%. Stages start with full health and more ammo.
+Store staff work as a team now.
+More cash in the store and the yellow rooms.
+Smashing things is worth it.

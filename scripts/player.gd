@@ -68,11 +68,15 @@ func cycle(s: int) -> void:
 func give(id: String, n: int) -> void:
 	if not own.has(id): own[id] = 0
 	if own[id] >= 0: own[id] = mini(own[id] + n, 9999)
+## Attrition: left alone for a while you patch yourself up, slowly, and never past MEND of your health.
+const MEND := .45
+var calm := 0.0
 func hurt(d: float, from: Vector2, soft := false) -> void:
 	if hp > 0 and dash > 0 and not soft and d > 0: g.deeds.add("echo")
 	if hp <= 0 or dash > 0 or not exe.is_empty() or air > 0 or g.god: return
+	calm = 0
 	if rage > 0: d *= .35
-	d = g.items.guard(d * g.pain, from, soft)
+	d = g.items.guard(d * g.pain * g.opt.hard, from, soft)
 	var a := minf(armour, d * .65); armour -= a; hp -= d - a; g.deeds.clean = false; if a > 0: g.deeds.add("bulwark", a)
 	flash = 1; hurt_t = minf(1, hurt_t + d * .035 + .03)
 	if not soft:
@@ -82,17 +86,18 @@ func hurt(d: float, from: Vector2, soft := false) -> void:
 func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
 	flash = maxf(0, flash - d * 6); hurt_t = maxf(0, hurt_t - d * 1.4); cd -= d; dash_cd -= d; nade_cd -= d; kick = lerpf(kick, 0, minf(1, d * 13))
 	if hp <= 0: fall = minf(1, fall + d * 1.2); return
+	calm += d; if calm > 5 and hp < top * MEND: hp = minf(top * MEND, hp + 1.5 * d)
 	var lv: Level = g.level
 	slam_cd = maxf(0, slam_cd - d); snare = maxf(0, snare - d); fist_t += d; bare_t = maxf(0, bare_t - d)
 	if rage > 0:
-		rage -= d; fury = maxf(0, rage / RAGE)
+		rage -= d; fury = maxf(0, rage / (RAGE + g.ups.temper))
 		if rage <= 0: rage = 0; fury = 0; g.items.snd("rage_off", p, -2); st().draw = 0.0
 	if not exe.is_empty(): run_glory(d); return
 	if air > 0:
 		air -= d / .5
 		if air <= 0: air = 0; land = .3; bare_t = .3; g.items.slam(p); st().draw = -.25
 	land = maxf(0, land - d)
-	if evade and dash_cd <= 0 and air <= 0 and move != Vector2(): snare = 0; dash = .2; dash_cd = .65 if wear == "echo" else 1.1; push = move.normalized() * 17; Sfx.play("dash", -8); g.items.dashed()
+	if evade and dash_cd <= 0 and air <= 0 and move != Vector2(): snare = 0; dash = .2; dash_cd = (.65 if wear == "echo" else 1.1) * pow(.9, g.ups.lungs); push = move.normalized() * 17; Sfx.play("dash", -8); g.items.dashed()
 	dash = maxf(0, dash - d)
 	var sp := speed * (float(w().get("slow", 1.0)) if fire and rage <= 0 else 1.0) * (1.35 if rage > 0 else 1.0) * (.5 if snare > 0 and dash <= 0 else 1.0) * (.25 if land > 0 else 1.0)
 	v = v.lerp(move * sp, minf(1, d * 14))
@@ -143,7 +148,7 @@ var relics := {}
 var wear := ""
 var wear_s := {since = 9.0, on = 0.0, clock = 0.0}
 var wears := {}
-var kits := {nailer = 0, coil = 0, butcher = 0}
+var kits := {nailer = 0, coil = 0, butcher = 0, lantern = 0, undertaker = 0}
 var tur := "nailer"
 func st() -> Dictionary: return sts[w().id]
 func shoot(q: Dictionary) -> void:
@@ -195,11 +200,11 @@ func run_glory(d: float) -> void:
 func use_slam() -> void:
 	if hp <= 0 or not exe.is_empty() or air > 0: return
 	if slam_cd > 0: Sfx.play("nope", -12, 1.2, .3); return
-	air = 1.0; slam_cd = 9.0; Sfx.play("dash", -4, .7)
+	air = 1.0; slam_cd = 9.0 * pow(.88, g.ups.boots); Sfx.play("dash", -4, .7)
 func use_rage() -> void:
 	if hp <= 0 or rage > 0: return
 	if fury < 1: Sfx.play("nope", -12, .8, .3); return
-	g.deeds.rage_n = 0; rage = RAGE; fist_t = 9; g.items.snd("rage", p, 3); g.shake(.6); g.slowmo = .2; hp = minf(top, hp + 20); g.items.aura()
+	g.deeds.rage_n = 0; rage = RAGE + g.ups.temper; fist_t = 9; g.items.snd("rage", p, 3); g.shake(.6); g.slowmo = .2; hp = minf(top, hp + 20); g.items.aura()
 	for m: Horde.Mon in g.horde.near(p, 5): if not m.dead and m.k.mass < 90: m.push += (m.p - p).normalized() * 9 / sqrt(m.k.mass)
 func use_relic() -> void:
 	if relic == "" or hp <= 0: return
@@ -212,15 +217,15 @@ func use_turret() -> void:
 	else: Sfx.play("nope", -12, 1, .3)
 func next_turret() -> void:
 	var k := kits.keys()
-	for i in 3:
-		tur = k[(k.find(tur) + 1) % 3]
+	for i in k.size():
+		tur = k[(k.find(tur) + 1) % k.size()]
 		if kits[tur] > 0: return
 func pick(group: int) -> void:
 	for i in range(1, Arms.LIST.size() + 1):
 		var j := (cur + i) % Arms.LIST.size()
 		if Arms.LIST[j].group == group and has(j) and own[Arms.LIST[j].id] != 0: select(j); return
 func dress(id: String) -> void:
-	wear = id
+	wear = id; wear_s.n = 0
 	for k: String in wears: wears[k].visible = k == id
 func show_gear(x: Transform3D, dead: bool) -> void:
 	for k: String in relics:

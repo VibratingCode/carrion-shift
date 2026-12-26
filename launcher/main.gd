@@ -5,9 +5,11 @@ const DIM := Color(.66, .58, .53)
 const GOLD := Color(.97, .77, .26)
 const LIST := "https://github.com/VibratingCode/carrion-shift/releases/latest/download/versions.json"
 const FILES := "https://github.com/VibratingCode/carrion-shift/releases/download/"
-const BUILD := 2 # raise this with every change to the launcher, or nobody gets it
+const BUILD := 3 # raise this with every change to the launcher, or nobody gets it
 const PARTS := {data = ".pck", engine = ".exe"}
-const PICS := {v4 = "store", v5 = "crew", v6 = "loadout", v7 = "campaign"}
+const PICS := {v4 = "store", v5 = "crew", v6 = "loadout", v7 = "campaign", v8 = "v8", v9 = "v9", v10 = "v10", v11 = "v11", v12 = "v12", v13 = "v13", v14 = "v14"}
+const LOOK := 2.0 # seconds between looks in the folder
+const ASK := 600.0 # and between looks on the internet
 var store: Store
 var big := SystemFont.new()
 var body := SystemFont.new()
@@ -80,7 +82,7 @@ func show_() -> void:
 	for id: String in by: by[id].bg.material.set_shader_parameter("on", 1.0 if id == pick else 0.0); by[id].cap.modulate = Color.WHITE if id == pick else Color(1, 1, 1, .72)
 	var v := store.find(pick); drop.visible = not v.is_empty() and store.has(v.id) and online.has(v.id); drop.cap.text = "Sure?" if sure else "Remove"; go.size.x = 440 if drop.visible else 698
 	if v.is_empty(): name_.text = "Nothing here yet"; when.text = ""; notes.text = "The launcher needs the internet once, to fetch the game."; go.cap.text = "Try again"; go.val.text = ""; pic.texture = load("res://pics/title.jpg"); return
-	name_.text = v.id + "  " + v.title; when.text = v.date; notes.text = "\n".join(v.notes.map(func(s: Variant) -> String: return "•  " + str(s))); pic.texture = load("res://pics/%s.jpg" % PICS.get(v.id, "title"))
+	name_.text = v.id + "  " + v.title; when.text = v.date; notes.text = "\n".join(v.notes.map(func(s: Variant) -> String: return "•  " + str(s))); var shot := store.picture(v.id); pic.texture = shot if shot else load("res://pics/%s.jpg" % PICS.get(v.id, "title"))
 	go.cap.text = "Play" if store.has(v.id) else "Update and play" if store.plan(v.id).get("from", "") != "" else "Download and play"; go.val.text = "" if store.has(v.id) else size_of(store.plan(v.id).get("size", 0.0))
 func fetch(url: String, to := "", limit := 0.0) -> Array:
 	web.download_file = to; web.timeout = 12.0 if to == "" else limit
@@ -129,7 +131,18 @@ func remove() -> void:
 	for f in ["CarrionShift.pck", "CarrionShift.exe", "info.json"]: if FileAccess.file_exists(d + "/" + f): ok = DirAccess.remove_absolute(d + "/" + f) == OK and ok
 	if ok: DirAccess.remove_absolute(d)
 	line.text = "%s removed. Your saves stay." % id if ok else "%s is still running." % id; fill(); go.grab_focus()
-func _process(_d: float) -> void:
+var look := 0.0
+var asked := 0.0
+## New versions show up by themselves, whether they come from the folder or from the internet.
+func watch(d: float) -> void:
+	if busy or leaving or store == null: return
+	look += d; asked += d
+	if look > LOOK:
+		look = 0; var new := store.arrived()
+		if new.size() > 0: line.text = "%s is here" % new[-1]; fill(); return
+	if asked > ASK and not arg.has("test") and not arg.has("once"): asked = 0; look_up()
+func _process(d: float) -> void:
+	watch(d)
 	var k := clampf((had + (web.get_downloaded_bytes() if busy and goal > 0 else 0)) / goal, 0, 1) if goal > 0 else 0.0; bar.size.x = 698 * k
 func _unhandled_input(e: InputEvent) -> void: if e.is_action_pressed("ui_cancel") and not busy: get_tree().quit()
 # ---------------------------------------------------------------- the launcher's own updates
@@ -213,4 +226,9 @@ func test() -> void:
 	choose("v6"); remove(); tell("asks first", store.has("v6") and drop.cap.text == "Sure?"); remove(); tell("then removes", not store.has("v6") and not store.find("v6").is_empty())
 	var n := store.all.size(); store.merge([{id = "../x", title = "", date = "", notes = [], sha256 = "", size = 1.0}, {id = "v99", title = "", date = "", notes = [], sha256 = "", size = 1.0, full = {file = "../../a", size = 1.0}}, 5]); tell("bad entries are ignored", store.all.size() == n)
 	tell("no leftovers", Array(DirAccess.get_files_at(store.root + "/versions")).is_empty()); var again := Store.new(store.root); tell("remembers", again.prefs.pick == "v6" and again.has("v7") and again.has("v1") and again.find("v7").title == store.find("v7").title)
+	# a version is dropped into the folder while the launcher is open
+	choose("latest"); var d := store.root + "/versions/v98"; DirAccess.make_dir_recursive_absolute(d); var o := FileAccess.open(d + "/CarrionShift.pck", FileAccess.WRITE); o.store_string("half"); o.flush()
+	DirAccess.copy_absolute(ProjectSettings.globalize_path(arg.get("pic", "")), d + "/pic.jpg"); await get_tree().create_timer(LOOK + .5).timeout; tell("a copy that is still going is left alone", store.find("v98").is_empty())
+	Store.write(d + "/info.json", {id = "v98", title = "Dropped in", date = "2026-12-26", notes = ["Put there while the launcher was open"], sha256 = "0", size = 8.0}); await get_tree().create_timer(LOOK + .5).timeout; tell("not even with its note", store.find("v98").is_empty())
+	o.store_string("done"); o.close(); await get_tree().create_timer(LOOK + .5).timeout; tell("a new one shows up by itself", store.find("latest").id == "v98" and by.has("v98") and name_.text.begins_with("v98") and go.cap.text == "Play", line.text); tell("with its own picture", store.picture("v98") != null and store.picture("v7") == null); await snap("la_new")
 	print("PART OK launcher"); get_tree().quit()

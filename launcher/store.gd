@@ -3,11 +3,23 @@ class_name Store extends RefCounted
 ## versions/<id>/CarrionShift.pck is the game's data. The engine next to it is a second name for the launcher's own file, so it takes no space.
 var root := ""
 var all: Array[Dictionary] = [] # oldest first
+var here: Array = [] # ids that were in the folder at the last look
 var prefs := {pick = "latest", last = "", skip = ""} # skip: a launcher build that would not start here
 func _init(at: String) -> void:
 	root = at; DirAccess.make_dir_recursive_absolute(root + "/versions")
 	var p: Variant = read(root + "/launcher.json"); if p is Dictionary: for k: String in prefs: if p.get(k) is String: prefs[k] = p[k]
-	for id in DirAccess.get_directories_at(root + "/versions"): if good(id) and has(id): var v: Variant = read(root + "/versions/%s/info.json" % id); merge([v if fits(v) and v.id == id else {id = id, title = "", date = "", notes = [], size = 0.0, sha256 = ""}])
+	for id in DirAccess.get_directories_at(root + "/versions"): if good(id) and has(id): here.append(id); var v: Variant = read(root + "/versions/%s/info.json" % id); merge([v if fits(v) and v.id == id else {id = id, title = "", date = "", notes = [], size = 0.0, sha256 = ""}])
+## Versions that were put in the folder while the launcher was open. Only whole ones: the note is written last and says how big the data is.
+func arrived() -> Array:
+	var new := []
+	for id in DirAccess.get_directories_at(root + "/versions"):
+		if not good(id) or id in here or not has(id): continue
+		var v: Variant = read(root + "/versions/%s/info.json" % id); if not fits(v) or v.id != id: continue
+		var o := FileAccess.open(pack(id), FileAccess.READ); if o and o.get_length() == int(v.size): merge([v]); here.append(id); new.append(id)
+	here = here.filter(func(id: String) -> bool: return has(id)); return new
+func picture(id: String) -> Texture2D:
+	var f := root + "/versions/%s/pic.jpg" % id; var i := Image.new()
+	return ImageTexture.create_from_image(i) if FileAccess.file_exists(f) and i.load_jpg_from_buffer(FileAccess.get_file_as_bytes(f)) == OK else null
 static func read(f: String) -> Variant: var t := FileAccess.get_file_as_string(f) if FileAccess.file_exists(f) else ""; return JSON.parse_string(t) if t != "" else null
 static func write(f: String, v: Variant) -> void: var o := FileAccess.open(f, FileAccess.WRITE); if o: o.store_string(JSON.stringify(v, " "))
 func keep() -> void: write(root + "/launcher.json", prefs)
@@ -72,7 +84,8 @@ func build(id: String, how: Dictionary, files: Array) -> String:
 func put(id: String, b: PackedByteArray, v: Dictionary) -> String:
 	var d := root + "/versions/" + id; DirAccess.make_dir_recursive_absolute(d); var o := FileAccess.open(d + "/new.tmp", FileAccess.WRITE)
 	if o == null or not o.store_buffer(b): return "disk"
-	o.close(); write(d + "/info.json", v); return "" if DirAccess.rename_absolute(d + "/new.tmp", pack(id)) == OK else "disk"
+	o.close(); if not id in here: here.append(id)
+	write(d + "/info.json", v); return "" if DirAccess.rename_absolute(d + "/new.tmp", pack(id)) == OK else "disk"
 ## The engine only opens data with its own name beside it, so every version folder holds a link to the same file.
 func engine(id: String, exe: String) -> String:
 	var to := root + "/versions/%s/CarrionShift.exe" % id; var size := func(f: String) -> int: var o := FileAccess.open(f, FileAccess.READ); return o.get_length() if o else -1

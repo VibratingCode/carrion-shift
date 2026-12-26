@@ -84,7 +84,7 @@ func _init() -> void:
 	smoke = pool("fx_mix", 900, -1)
 	mix = pool("fx_mix", 5000, 0)
 	glow = pool("fx_add", 3500, 1)
-	fire = pool("fire", 900, 0)
+	fire = pool("fire", 1700, 0)
 	meat = bits(chunk_mesh(), wet(), 520)
 	guts = bits(gut_mesh(), wet(), 130)
 	var cyl := CylinderMesh.new(); cyl.top_radius = .011; cyl.bottom_radius = .013; cyl.height = .075; cyl.radial_segments = 8; cyl.rings = 1

@@ -4,7 +4,7 @@ render_mode unshaded, skip_vertex_transform, cull_disabled, depth_draw_never, sh
 // Basis columns: position, velocity, (size, growth, gravity). Origin: (birth, life, drag). CUSTOM: (when it strikes, seed, kind, heat). COLOR: which way it goes after that.
 // Kinds: 0 raw jet, 1 rolling flame, 2 clinging lick, 3 soot.
 uniform float now = 0.0;
-varying float age; varying vec2 q; varying vec4 cu; varying float len_k; varying float close;
+varying float age; varying vec2 q; varying vec4 cu; varying float len_k; varying float close; varying float cool;
 void vertex() {
 	vec3 p = MODEL_MATRIX[0].xyz, v = MODEL_MATRIX[1].xyz, s = MODEL_MATRIX[2].xyz, l = MODEL_MATRIX[3].xyz;
 	cu = INSTANCE_CUSTOM; float t = now - l.x; age = t / l.y; q = VERTEX.xy * 2.0;
@@ -12,7 +12,8 @@ void vertex() {
 	vec3 at = p + v * (1.0 - exp(-dr * a)) / dr - vec3(0.0, 0.5 * s.z * a * a, 0.0);
 	vec3 vel = v * exp(-dr * a) - vec3(0.0, s.z * a, 0.0);
 	if (b > 0.0) { at += COLOR.rgb * (1.0 - exp(-3.5 * b)) / 3.5 + vec3(0.0, 0.9 * b * b, 0.0); vel = COLOR.rgb * exp(-3.5 * b) + vec3(0.0, 1.8 * b, 0.0); }
-	float size = age < 0.0 || age > 1.0 ? 0.0 : s.x * (1.0 + s.y * (1.0 - pow(1.0 - age, 1.8)));
+	cool = cu.z > 0.5 && cu.z < 1.5 ? clamp((a * 0.4 + b * 1.7) / l.y, 0.0, 1.0) : age; // fuel in the air is still feeding the fire
+	float size = age < 0.0 || age > 1.0 ? 0.0 : s.x * (1.0 + s.y * (cu.z < 1.5 ? (cu.z < 0.5 ? age : pow(age, 0.92)) : 1.0 - pow(1.0 - age, 1.8)));
 	vec3 c = (VIEW_MATRIX * vec4(at, 1.0)).xyz, vv = (VIEW_MATRIX * vec4(vel, 0.0)).xyz;
 	float sp = length(vv.xy); vec2 dir = sp > 0.05 ? vv.xy / sp : vec2(0.0, 1.0);
 	float len = size * (cu.z < 0.5 ? 1.0 + min(sp * 0.22, 5.0) : 1.0 + min(sp * 0.07, 1.3)); len_k = len / max(size, 0.001);
@@ -33,7 +34,7 @@ void fragment() {
 	if (cu.z < 0.5) { hot = clamp(1.15 - abs(q.y) * 0.8 - age * 0.45, 0.0, 1.0); a = smoothstep(0.0, 0.35, body + (n - 0.5) * 0.5) * (1.0 - age * age); }
 	else {
 		a = smoothstep(0.02, 0.3, body * 1.15 + (n - 0.55) * (0.7 + age * 0.9)) * smoothstep(0.0, 0.05, age) * smoothstep(1.0, 0.72, age);
-		hot = clamp(0.86 - age * 1.2 + (n - 0.5) * 2.5 + body * 0.25, 0.0, 1.0);
+		hot = clamp(0.86 - cool * 1.2 + (n - 0.5) * 2.5 + body * 0.25, 0.0, 1.0);
 	}
 	a *= smoothstep(1.0, 0.72, abs(q.x)) * smoothstep(1.0, 0.72, abs(q.y)); // never show the edge of the card
 	fire = mix(vec3(0.35, 0.012, 0.0), vec3(0.95, 0.105, 0.006), smoothstep(0.12, 0.45, hot));

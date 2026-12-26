@@ -165,7 +165,7 @@ func run(d: float) -> void:
 		var to := (hero if bait == null else bait as Vector2) - m.p; var far := to.length(); var k := m.k
 		if m.burn > 0:
 			m.burn -= d
-			if randf() < d * 16: g.fx.spawn(g.fx.glow, Vector3(m.p.x + randfn(0, k.r * .5), m.y + randf() * 1.4 * m.size, m.p.y + randfn(0, k.r * .5)), Vector3(0, 1.6, 0), .24, .45, Color(1, .4, .08), 3, 0, 0, 1, .8, 1)
+			if randf() < d * 16: g.items.clings(m)
 			hurt(m, m.scald * d, Vector3(), Vector3(m.p.x, 1, m.p.y), "fire")
 			if m.dead: continue
 		if m.ice > 0 and m.ice < 1: m.ice = maxf(0, m.ice - d * .18)

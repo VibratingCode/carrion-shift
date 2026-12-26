@@ -35,7 +35,7 @@ class Painter extends Node2D:
 			draw_texture_rect_region(tex, Rect2(-r, -r, r * 2, r * 2), Rect2((s[4] % 4) * 256, (s[4] / 4) * 256, 256, 256), s[3])
 		q.clear()
 ## Blood colours. "red" is the original look, to the digit; everything else is mixed from one picked colour.
-const INKS := [["red", "Red", Color(.62, .02, .015)], ["pink", "Pink", Color(1, .25, .62)], ["orange", "Orange", Color(1, .42, .02)], ["yellow", "Yellow", Color(1, .86, .05)], ["green", "Green", Color(.15, .95, .12)], ["blue", "Blue", Color(.06, .3, 1)], ["purple", "Purple", Color(.55, .08, 1)], ["white", "Milk", Color(.95, .94, .9)], ["black", "Oil", Color(0, 0, 0)], ["rain", "Rainbow", Color(1, 0, 1)]]
+const INKS := [["red", "Red", Color(.62, .02, .015)], ["pink", "Pink", Color(1, .25, .62)], ["orange", "Orange", Color(1, .42, .02)], ["yellow", "Yellow", Color(1, .86, .05)], ["green", "Green", Color(.15, .95, .12)], ["blue", "Blue", Color(.06, .3, 1)], ["purple", "Purple", Color(.55, .08, 1)], ["black", "Oil", Color(0, 0, 0)], ["rain", "Rainbow", Color(1, 0, 1)]]
 var red := Color(.15, .003, .002)
 var ichor_ := Color(.2, .23, .015)
 var meat_c := Color(.24, .018, .013)

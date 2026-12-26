@@ -379,6 +379,7 @@ func load_save() -> void:
 	if c.load("user://carrion.cfg") == OK:
 		legacy = c.get_value("run", "data", {}); runs[0] = legacy.duplicate(true)
 		for k: String in opt: var v: Variant = c.get_value("opt", k, opt[k]); if typeof(v) == typeof(opt[k]): opt[k] = v
+		tidy_blood()
 	var r := ConfigFile.new()
 	if r.load(RUNS) == OK: var L: Array = r.get_value("runs", "slots", []); slot = clampi(r.get_value("runs", "last", 0), 0, SLOTS - 1); for i in SLOTS: runs[i] = L[i] if i < L.size() and L[i] is Dictionary else {}
 	saved = runs[slot]
@@ -408,6 +409,9 @@ func apply_opt(k := "") -> void:
 	for q in [["master", "Master"], ["music", "Music"], ["effects", "Effects"]]: if k in ["", q[0]]: Sfx.loud(q[1], opt[q[0]])
 	rumble = opt.rumble
 	if k == "rumble" and rumble and pad: Input.start_joy_vibration(pad_id, .5, .6, .2)
+## A saved colour that is no longer on the list goes back to red.
+func tidy_blood() -> void:
+	if opt.blood != "custom" and not Fx.INKS.any(func(q: Array) -> bool: return q[0] == opt.blood): opt.blood = "red"
 func set_opt(k: String, v: Variant) -> void: opt[k] = v; apply_opt(k); ui.sync()
 func set_quality(q: int) -> void:
 	quality = q; lib.hi_range = [0.0, 6.0, 14.0, 40.0][q]
@@ -885,6 +889,7 @@ func try_menus() -> void:
 	for i in 3: await tap(JOY_BUTTON_RIGHT_SHOULDER); await wait(.5); await snap("menu_opt%d" % i)
 	ok.call("RB turns option pages", ui.leaf == 3); await tap(JOY_BUTTON_B); await wait(.3); ok.call("B closes options", not ui.opts.visible and ui.title.visible)
 	ui.ink_text("0,0,0"); ok.call("typed colour", opt.blood == "custom" and opt.ink == Color(0, 0, 0)); ui.ink_text("300, 20, x"); ok.call("nonsense is refused", opt.ink == Color(0, 0, 0)); ui.ink_text("255 0 128"); ok.call("spaces work too", opt.ink.is_equal_approx(Color8(255, 0, 128)))
+	opt.blood = "white"; tidy_blood(); ok.call("a removed preset turns red", opt.blood == "red"); ui.ink_text("255 0 128")
 	ui.open_opts(); await wait(.7); await snap("menu_custom"); ui.close_opts(); for k: String in was: set_opt(k, was[k])
 	await arena(); await wait(.4); set_pause(true); await wait(.7); await snap("menu_pause"); await tap(JOY_BUTTON_DPAD_DOWN); await tap(JOY_BUTTON_DPAD_DOWN); await tap(JOY_BUTTON_A); await wait(.5); ok.call("options from pause", ui.opts.visible); await tap(JOY_BUTTON_B); await wait(.2); ok.call("back to pause", ui.pause.visible and state == "pause"); set_pause(false)
 	surv = false; idx = 1; player.cash = 2600; player.own = {nine = -1, shotgun = 32, rattler = 200}; player.gear = []; to_shop(); await wait(1.2); await snap("menu_shop0")
@@ -938,7 +943,7 @@ func try_hero() -> void:
 		strip.resize(strip.get_width() * 2, 440); strip.save_png(shot_dir + "/hands_%s.png" % id)
 func try_pad() -> void:
 	var ok := func(n: String, c: bool) -> void: print("PASS " if c else "ERROR FAIL ", n)
-	bot = false; await icons(); await tap(JOY_BUTTON_DPAD_DOWN); ok.call("pad noticed", pad); ok.call("menu has focus", get_viewport().gui_get_focus_owner() is Button); await wait(.2); await snap("pad_title")
+	bot = false; runs.fill({}); saved = {}; await icons(); await tap(JOY_BUTTON_DPAD_DOWN); ok.call("pad noticed", pad); ok.call("menu has focus", get_viewport().gui_get_focus_owner() is Button); await wait(.2); await snap("pad_title")
 	ui.l.new.grab_focus(); await tap(JOY_BUTTON_A); await wait(.4); await tap(JOY_BUTTON_A); await wait(.4); await tap(JOY_BUTTON_A); await wait(.8); ok.call("A starts the game", state == "play")
 	await arena(); pad = true; for id in ["judge", "hornet", "limpet", "winter"]: player.give(id, 100)
 	var p0 := player.p; joy(JOY_AXIS_LEFT_X, 1); await wait(.5); var mv := player.p - p0; ok.call("left stick moves right", mv.length() > 1 and absf(mv.angle_to(Vector2(1, -1))) < .3); joy(JOY_AXIS_LEFT_X, 0)
@@ -966,11 +971,11 @@ func try_store() -> void:
 	tell("door gets built", exit_open and level.door.get_child_count() > 0 and level.door.get_child(-1).visible); player.p = level.slide(level.goal + Vector2(1.9, 1.9), .5); await wait(1.0); await snap("store_door"); player.p = level.goal; await wait(.5); tell("door leads to the armoury", state == "shop"); leave_shop(); await wait(.6); tell("next floor", deep == 2 and idx == 5 and saved.deep == 2); await reachable(5)
 func reachable(i: int) -> void:
 	var bad := 0; var n := 0; var T0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - T0 < 6000:
+	while n < 12 or Time.get_ticks_msec() - T0 < 4000:
 		var L := Level.new(); L.build(Level.THEMES[i], false, 500 + n, fx.vp.get_texture()); L.last_cell = -1; L.flow(L.start); n += 1
 		for y in 40: for x in 40: if L.at(x, y) and L.dist[x * 2 + y * 2 * Level.M] >= 9999: bad += 1
 		L.free(); await get_tree().process_frame
-	tell("every tile can be reached", bad == 0 and n > 3, "%d layouts, %d bad" % [n, bad])
+	tell("every tile can be reached", bad == 0, "%d layouts, %d bad" % [n, bad])
 func try_back() -> void:
 	bot = false; god = true; begin("back"); await wait(1.2); await snap("back_a"); report("back"); shift = 99; tell("fuses laid out", finds.size() == need and need >= 3)
 	var c := level.slide(level.centre(0), .6); var put := func(kind: String, r: float) -> Horde.Mon: horde.clear(); queue.clear(); horde.stats.clear(); player.p = c; player.aim = Vector2(1, 0); player.target = c + Vector2(6, 0); var m := horde.add(kind, level.slide(c + Vector2(r, 0), .5), false); m.cd = 9; return m

@@ -1397,6 +1397,13 @@ func try_view() -> void:
 		opt.view = n; look = Vector2(1.1, 0); await wait(.3); var f := ahead(); horde.clear(); var m := horde.add("brute", player.p + f * 5, false); m.pin = 9; await wait(.1); var h := m.hp; bot_fire = true; await wait(.6); bot_fire = false; tell("what you point at gets hit, view %d" % n, m.hp < h, "%.0f to %.0f" % [h, m.hp]); await snap("view_hit_%d" % n)
 		horde.clear(); turn_to(Vector2(.4, 0)); tell("mouse right turns right", (Vector2(-f.y, f.x)).dot(ahead()) > .3); tell("the picture agrees", Vector2(-cam.basis.z.x, -cam.basis.z.z).normalized().dot(f) > .99)
 	var at := cam.unproject_position(Vector3(player.p.x + ahead().x * 5, 1.4, player.p.y + ahead().y * 5)); await wait(.1); tell("crosshair in the middle", ui.cross.position.distance_to(ui.cross.get_viewport().get_visible_rect().size / 2) < 2, str(at))
-	pad = true; look = Vector2(0, 0); var p0 := player.p; joy(JOY_AXIS_LEFT_Y, -1); await wait(.5); joy(JOY_AXIS_LEFT_Y, 0); tell("stick forward walks forward", (player.p - p0).normalized().dot(Vector2(0, 1)) > .95); var x0 := look.x; joy(JOY_AXIS_RIGHT_X, 1); await wait(.3); joy(JOY_AXIS_RIGHT_X, 0); tell("right stick turns", look.x < x0 - .4, "%.2f" % (look.x - x0)); pad = false
+	pad = true
+	for blocked in [true, false]:
+		for q: Array in props.duplicate(): props.erase(q); prop_hash.erase(Vector2i(floori(q[1].x / 2), floori(q[1].y / 2))); q[3].queue_free()
+		player.p = level.slide(level.centre(0) + Vector2(3, 0), .6); look = Vector2(0, 0); var p1 := player.p; if blocked: prop("crate", p1 + Vector2(.35, 1.4), 45)
+		await wait(.2); joy(JOY_AXIS_LEFT_Y, -1); await wait(.5); joy(JOY_AXIS_LEFT_Y, 0); var straight := (player.p - p1).normalized().dot(Vector2(0, 1)); await wait(.2)
+		if blocked: tell("a crate pushes him aside", straight < .99, "%.3f" % straight)
+		else: tell("stick forward walks forward", straight > .99, "%.3f" % straight)
+	var x0 := look.x; joy(JOY_AXIS_RIGHT_X, 1); await wait(.3); joy(JOY_AXIS_RIGHT_X, 0); tell("right stick turns", look.x < x0 - .4, "%.2f" % (look.x - x0)); pad = false
 	ring(["husk"], 2.2); horde.mons[0].state = "reel"; horde.mons[0].t = 0; player.use_glory(); await wait(.3); await snap("view_glory"); await wait(1.0); player.fury = 1; player.use_rage(); await wait(.5); bot_fire = true; await wait(.5); await snap("view_rage"); bot_fire = false; player.rage = .01; await wait(.2); player.slam_cd = 0; player.use_slam(); await wait(.3); await snap("view_slam"); await wait(.6); for k in 60: if player.air > 0 or player.land > 0 or not player.exe.is_empty(): await wait(.05)
 	god = false; player.hurt(20, player.p + Vector2(3, 0)); await wait(.05); await snap("view_hurt"); player.hp = 1; player.armour = 0; player.hurt(9, player.p + Vector2(3, 0)); await wait(.2); tell("you see him fall", seen() == 1); await wait(.7); await snap("view_dead"); opt.view = 0; await wait(.1); tell("and back to above", cam.position.y > 8 and not level.roof.visible)

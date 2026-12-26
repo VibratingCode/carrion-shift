@@ -303,7 +303,9 @@ func hold(i: int) -> Transform3D:
 	if id in ["nine", "judge"]: at.z = .36
 	var s := st(); var was: float = s.since
 	if two: s.since = s.sides[i]
-	var up := exp(-maxf(0, s.draw) * 11); var x := Transform3D(Basis.from_euler(Vector3(.9 * up, 0, 0)), at - Vector3(0, .22 * up, 0)) * Arms.recoil(id, s); s.since = was; return x
+	var up := exp(-maxf(0, s.draw) * 11); var x := Transform3D(Basis.from_euler(Vector3(.9 * up, 0, 0)), at - Vector3(0, .22 * up, 0)) * Arms.recoil(id, s); s.since = was
+	if lift != 0: var c := Vector3(-.05, 1.36, .02); x = Transform3D(Basis(), c) * Transform3D(Basis(Vector3.RIGHT, -lift * .6), Vector3()) * Transform3D(Basis(), -c) * x
+	return x
 func squat() -> float:
 	if land > 0: return .34 * smoothstep(0, .2, land)
 	if exe.is_empty(): return 0.0
@@ -337,6 +339,7 @@ func show_hands(x: Transform3D, on: bool, free: bool) -> void:
 const EYE := Vector3(0, 1.5, -.04)
 const NUDGE := {rocket = Vector3(-.12, -.2, .3), plasma = Vector3(-.03, -.13, .22), magma = Vector3(-.06, -.14, .26), leech = Vector3(0, -.03, .14), sinkhole = Vector3(-.03, -.07, .16), sunline = Vector3(-.03, -.08, .16), choir = Vector3(-.02, -.05, .12), orb = Vector3(0, .02, .08), ion = Vector3(-.02, -.05, .12), laser = Vector3(0, -.01, .08), nine = Vector3(0, .05, .1), judge = Vector3(0, .05, .1), pistols = Vector3(0, .05, .06), rattler = Vector3(0, .06, .1), carbine = Vector3(0, .03, .12), shotgun = Vector3(0, .03, .1), grinder = Vector3(-.05, -.12, .22), ripsaw = Vector3(-.03, -.04, .16), limpet = Vector3(-.02, -.03, .1), hornet = Vector3(0, -.02, .1), crematory = Vector3(0, 0, .12)}
 var sway := Vector2()
+var lift := 0.0 # how far up he is pointing, over the shoulder
 var saw := Vector2()
 func eyes(near_wall: float) -> Transform3D:
 	var turned: Vector2 = Vector2(wrapf(g.look.x - saw.x, -PI, PI), g.look.y - saw.y); saw = g.look; sway = sway.lerp((turned / maxf(dt, .004) * .012).limit_length(.07), minf(1, dt * 10)); var a := minf(1, v.length() / speed)
@@ -347,7 +350,10 @@ func render() -> void:
 	var fps: bool = g.seen() == 2; var high := rise(); var wall := 0.0
 	if fps: var hit: Array = g.level.ray(p, g.ahead(), 1.3); if not hit.is_empty(): wall = clampf((1.3 - float(hit[0])) / .9, 0, 1)
 	var x := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, high, p.y)) if not fps else eyes(wall)
-	var o := pose(); W.clear()
+	var want := 0.0
+	if g.seen() == 1 and not g.chase.on and fall <= 0 and exe.is_empty() and air <= 0 and land <= 0 and rage <= 0: var q: Vector3 = g.aim_point(); want = clampf(atan2(q.y - 1.3 - high, maxf(1.2, Vector2(q.x, q.z).distance_to(p) - .3)), -1.05, 1.1)
+	lift = lerpf(lift, want, minf(1, dt * 22)) if g.seen() == 1 else 0.0
+	var o := pose(); W.clear(); if lift != 0: o.spine += Vector3(-lift * .4, 0, 0); o.head += Vector3(-lift * .35, 0, 0)
 	if fps: o = {spine = Vector3(-kick * .02, 0, 0)}
 	for b in lib.names.size():
 		var e: Vector3 = o.get(lib.names[b], Vector3()); var c := lib.piv[b]

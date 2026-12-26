@@ -9,6 +9,7 @@ static func go(g: Node, what: String) -> void:
 	elif what == "legs": await legs(g)
 	elif what == "fade": await fade(g)
 	elif what == "flame": await flame(g)
+	elif what.begins_with("aim"): await aim(g, int(what[3]))
 	elif what.begins_with("ride_"): await ride(g, what.substr(5))
 	else: await boss(g, what.substr(5))
 static func kit(g: Node) -> void:
@@ -92,6 +93,21 @@ static func flame(g: Node) -> void:
 		while t < 1.0: g.player.target = g.player.p + g.ahead() * 9; g.bot_fire = true; await g.get_tree().process_frame; t += g.get_process_delta_time()
 		await g.snap("flame_view%d" % q)
 	g.set_opt("view", 0); await g.wait(.3); g.ring(["husk", "gnawer", "reaver", "husk", "husk", "brute", "gnawer", "husk"], 5, 2.2); var h: float = g.health(); var n := Engine.get_frames_drawn(); await g.hold(1.6, "flame_horde", 1.0); print("fps with it on ", (Engine.get_frames_drawn() - n) / 1.6); g.tell("it still burns them", g.health() < h, "%d to %d" % [h, g.health()])
+static func aim(g: Node, view: int) -> void:
+	await g.arena(); g.free_look = true; g.opt.view = view; var c: Vector2 = g.player.p; var off := []; var miss := []; var over := []
+	for i in Arms.LIST.size():
+		var w: Dictionary = Arms.LIST[i]; if w.group > 3: continue
+		g.items.reset(); g.horde.clear(); g.player.p = c; g.player.give(w.id, 900); g.player.cur = i; g.player.spin = 0
+		for up: float in [-.5, .55]: # does the barrel follow?
+			g.look = Vector2(.8, up); await g.wait(.28); var n: Node3D = g.player.guns[i][0]; var b := (n.global_basis.z as Vector3).normalized(); var to: Vector3 = (g.aim_point() - g.player.tip(0)).normalized()
+			if absf(asin(b.y) - asin(to.y)) > .22: off.append("%s %.2f not %.2f" % [w.id, b.y, to.y])
+			if up > 0: g.bot_fire = true; await g.wait(.45 if w.id not in ["grinder", "magma", "ion", "crematory"] else 1.1); await g.snap("aim%d_%s" % [view, w.id]); g.bot_fire = false
+		if w.id in ["rainmaker", "sinkhole", "choir", "orb", "thumper", "limpet"]: continue
+		for up: float in [.9, 0.0]: # over its head misses, at its chest hits
+			g.items.reset(); g.horde.clear(); g.look = Vector2(.8, up if up > 0 else -.05); await g.wait(.12); var m: Horde.Mon = g.horde.add("husk", c + g.ahead() * 4.5, false); m.pin = 9; m.hp = 5000; m.top = 5000; g.bot_fire = true; await g.wait(.6 if w.id not in ["grinder", "magma", "ion", "crematory", "rocket"] else 1.3); g.bot_fire = false; await g.wait(.12)
+			if up > 0 and m.hp < 5000 and w.id not in ["hornet", "crematory"]: over.append("%s %.0f" % [w.id, 5000 - m.hp])
+			if up == 0 and m.hp >= 5000: miss.append(w.id)
+	g.tell("every barrel follows the eye", off.is_empty(), str(off)); g.tell("at the chest every gun hits", miss.is_empty(), str(miss)); g.tell("over the head they miss", over.is_empty(), str(over)); g.opt.view = 0
 static func climb(g: Node) -> void:
 	g.campaign(0); g.god = true; g.bot = false; var walls: PackedByteArray = g.level.open.duplicate(); g.leg = 1
 	for i in [0, 3, 2, 1, 0]:

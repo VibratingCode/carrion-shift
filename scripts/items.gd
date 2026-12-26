@@ -57,20 +57,42 @@ func line(id: String, a: Vector3, b: Vector3, w: float, life: float, tint := Col
 func solid(m: Mesh, mat: Variant, x: Transform3D) -> MeshInstance3D: var n := MeshInstance3D.new(); n.mesh = m; n.material_override = Forge.mat(mat) if mat is String else mat; add_child(n); n.global_transform = x; return n
 static func v3(p: Vector2, y := 1.05) -> Vector3: return Vector3(p.x, y, p.y)
 static func v2(p: Vector3) -> Vector2: return Vector2(p.x, p.z)
+## ---------- up and down ----------
+## Looking through his eyes or over his shoulder, a shot climbs or dips towards whatever is under the crosshair. From above everything stays level.
+var tilted := false
+var tk := 0.0 # climb per metre
+var ty := 1.05 # height at the muzzle
+var td := 0.0 # how far out the muzzle is
+func sight(m: Vector3) -> void:
+	tilted = g.seen() > 0 and not g.chase.on; tk = 0; ty = 1.05; td = 0
+	if not tilted: return
+	var pl: Player = g.player; var o: Vector3 = g.aim_point(); td = v2(m).distance_to(pl.p); ty = m.y; var l: float = v2(o).distance_to(pl.p) - td
+	tk = clampf((o.y - ty) / l if l > .8 else tan(g.look.y), -3, 3)
+func hy(l: float) -> float: return clampf(ty + tk * (l - td), .04, g.level.top() - .04) if tilted else 1.05
+func pt(q: Vector2) -> Vector3: return v3(q, hy(q.distance_to(g.player.p)))
+func fw(u: Vector2) -> Vector3: return Vector3(u.x, tk if tilted else 0.0, u.y).normalized()
+func limit() -> float: # where the line meets the floor or the ceiling
+	if not tilted or absf(tk) < .001: return 999.0
+	return maxf(.3, td + ((ty - .04) / -tk if tk < 0 else (g.level.top() - .04 - ty) / tk))
+func tall(m: Horde.Mon) -> float: return m.y + (m.lib.meta.h as float) * m.size
+func meets(m: Horde.Mon, y: float) -> bool: return y < tall(m) + .3 and y > m.y - .5
+func under(r: float, y: float) -> float: return r if y < 1.6 else sqrt(r * r - (y - 1.6) * (y - 1.6)) if y - 1.6 < r else -9.0 # how wide a burst overhead still is down here
+func gone(b: Vector3) -> bool: return b.y < .06 or b.y > g.level.top() - .04
 static func face(p: Vector3, u: Vector3) -> Transform3D: return Transform3D(Basis.looking_at(-u, Vector3.UP if absf(u.normalized().y) < .98 else Vector3.RIGHT), p)
-func hits(p: Vector2, u: Vector2, far: float, fat := .05) -> Array:
+func hits(p: Vector2, u: Vector2, far: float, fat := .05, y := INF) -> Array:
 	var o := []
 	for m: Horde.Mon in g.horde.mons:
 		if m.dead or m.y < -3: continue
 		var t := m.p - p; var a := t.dot(u)
 		if a < -.2 or a > far + m.k.r: continue
 		var c := absf(t.cross(u)); var w: float = m.k.r * 1.12 + fat
-		if c < w: o.append([maxf(.2, a - sqrt(w * w - c * c) * .6), m])
+		if c < w and (y == INF or meets(m, y)) and (not tilted or meets(m, hy(a))): o.append([maxf(.2, a - sqrt(w * w - c * c) * .6), m])
 	o.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0]); return o
-func reach(p: Vector2, u: Vector2, far: float) -> Array: # [distance, wall normal or null, prop or null]
+func reach(p: Vector2, u: Vector2, far: float, y := INF) -> Array: # [distance, wall normal or null, prop or null]
 	var w: Array = g.level.ray(p, u, far); var o := [far, null, null]
 	if not w.is_empty(): o = [w[0], w[1], null]
-	var q: Array = g.props_hit(p, u, o[0]); if not q.is_empty(): o = [q[0], null, q[1]]
+	if limit() < o[0]: o = [limit(), Vector2(), null]
+	var q: Array = g.props_hit(p, u, o[0]); if not q.is_empty() and (y == INF or y < 1.5) and (not tilted or hy(q[0]) < 1.5): o = [q[0], null, q[1]]
 	return o
 func chest(m: Horde.Mon, k := .55) -> Vector3: return Vector3(m.p.x, clampf((m.lib.meta.h as float) * m.size * k, .3, 1.7) + m.y, m.p.y)
 func close(p: Vector2, r: float, skip := [], see := true) -> Horde.Mon:
@@ -84,7 +106,7 @@ func hurt(m: Horde.Mon, dmg: float, u: Vector2, how := "bullet", up := 0.0) -> v
 func snd(k: String, p: Vector2, db := -6.0, pitch := 1.0, gap := .03) -> void: Sfx.hit("it_" + k, p, db, pitch, gap)
 ## ---------- triggers ----------
 func fire(q: Dictionary, m: Vector3, side: int, s: Dictionary) -> void:
-	var pl: Player = g.player; var p := pl.p; var u := pl.aim; var dmg: float = q.dmg * pl.power
+	var pl: Player = g.player; var p := pl.p; var u := pl.aim; var dmg: float = q.dmg * pl.power; sight(m)
 	match q.id:
 		"nine": nine(p, u.rotated(randfn(0, .02)), m, dmg)
 		"rattler": rattler(p, u.rotated(randfn(0, .075)), m, dmg)
@@ -110,17 +132,18 @@ func fire(q: Dictionary, m: Vector3, side: int, s: Dictionary) -> void:
 		"orb": orb(u, m, dmg)
 		"ion": ion(p, u, m, dmg)
 		"magma": magma(p, u.rotated(randfn(0, .04)), m, dmg * (1 + .3 * s.heat))
+	tilted = false
 func sisters(p: Vector2, u: Vector2, m: Vector3, dmg: float, side: int) -> void:
 	var c := Color(1, .7, .38); var r := reach(p, u, 26); var h := hits(p, u, r[0])
-	snd("pistols", p, -9, 1.18 if side else .92); g.shake(.04); g.fx.casing(m - v3(u, 0) * .35, Vector3(-u.y, 0, u.x) * (1 if side else -1)); g.fx.flash(m, c, 2.6, .05)
+	snd("pistols", p, -9, 1.18 if side else .92); g.shake(.04); g.fx.casing(m - fw(u) * .35, Vector3(-u.y, 0, u.x) * (1 if side else -1)); g.fx.flash(m, c, 2.6, .05)
 	if h.size() > 0: r[0] = h[0][0]; hurt(h[0][1], dmg, u)
 	elif r[2]: g.prop_hurt(r[2], dmg)
-	elif r[1] != null: g.fx.sparks(v3(p + u * r[0]), v3(r[1], .2), 4, c)
-	board("sisters_star", m, .34, .07, c); line("sisters_line", m, v3(p + u * r[0]), .035, .11, c)
+	elif r[1] != null: g.fx.sparks(pt(p + u * r[0]), v3(r[1], .2), 4, c)
+	board("sisters_star", m, .34, .07, c); line("sisters_line", m, pt(p + u * r[0]), .035, .11, c)
 func judge(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
-	snd("judge", p, -1); g.shake(.42); g.fx.flash(m, Color(1, .5, .15), 6, .12, 11); board("judge_ring", m + v3(u, 0) * .2, .85, .5)
+	snd("judge", p, -1); g.shake(.42); g.fx.flash(m, Color(1, .5, .15), 6, .12, 11); board("judge_ring", m + fw(u) * .2, .85, .5)
 	var r := reach(p, u, 30); var h := hits(p, u, r[0]); var a := m
-	if h.is_empty(): line("judge_line", a, v3(p + u * r[0]), .06, .4); if r[2]: g.prop_hurt(r[2], dmg)
+	if h.is_empty(): line("judge_line", a, pt(p + u * r[0]), .06, .4); if r[2]: g.prop_hurt(r[2], dmg)
 	if h.is_empty(): return
 	var done := []; var o: Horde.Mon = h[0][1]; var delay := 0.0
 	while o and done.size() < 6:
@@ -128,12 +151,12 @@ func judge(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
 		run_on(null, delay, Callable(), func(_e: Dictionary) -> void: line("judge_line", from, b, .07, .45); g.fx.flash(b, Color(1, .4, .1), 2.5, .08); hurt(hit, k, w); if not first: snd("judge_hop", v2(b), -5, 1 + done.find(hit) * .13, .01))
 		delay += .055; dmg *= .84; a = b; o = close(o.p, 6.5, done)
 func leech(u: Vector2, m: Vector3, dmg: float) -> void:
-	snd("leech", v2(m), -4); g.fx.spray(m, v3(u, .2), 5, 4, false, .2, .03)
-	var n := solid(mesh.fang, "bone", face(m, v3(u, 0))); var pos := [m]
+	snd("leech", v2(m), -4); g.fx.spray(m, fw(u), 5, 4, false, .2, .03)
+	var n := solid(mesh.fang, "bone", face(m, fw(u))); var pos := [m]; var f := fw(u); var high := tilted
 	run_on(n, 1.0, func(e: Dictionary, d: float) -> void:
-		var a: Vector3 = pos[0]; var b := a + v3(u, 0) * 27 * d; pos[0] = b; n.position = b; var h := hits(v2(a), u, 27 * d, .12)
+		var a: Vector3 = pos[0]; var b := a + f * 27 * d; pos[0] = b; n.position = b; var h := hits(v2(a), u, 27 * d, .12, b.y if high else INF)
 		if h.size() > 0: e.dead = true; suck(h[0][1], dmg, u)
-		elif g.level.solid(b.x, b.z): e.dead = true; board("leech_kiss", a, .3, .3); g.fx.splat(a.x, a.z, .4))
+		elif g.level.solid(b.x, b.z) or gone(b): e.dead = true; board("leech_kiss", a, .3, .3); g.fx.splat(a.x, a.z, .4))
 func suck(o: Horde.Mon, dmg: float, u: Vector2) -> void:
 	hurt(o, dmg, u); board("leech_kiss", chest(o), .55, .35); var v := vis("leech_vein", Vfx.span(chest(o), g.player.tip(), .06, .025), 1.3); var tick := [0.0]
 	v.tick = func(e: Dictionary, d: float) -> void:
@@ -141,53 +164,55 @@ func suck(o: Horde.Mon, dmg: float, u: Vector2) -> void:
 		if o.dead or o.p.distance_to(pl.p) > 16 or pl.hp <= 0: e.t = maxf(e.t, e.life * .8); return
 		if tick[0] > .3: tick[0] = 0; hurt(o, dmg * .45, (pl.p - o.p).normalized() * .3); pl.hp = minf(pl.top, pl.hp + 1.6); snd("leech_sip", o.p, -13, 1, .1)
 func shotgun(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
-	Sfx.play("shotgun_shot_bay", -5, 1, .05); g.shake(.3); g.fx.flash(m, Color(1, .72, .35), 4, .06); run_on(null, .25, Callable(), rack_out); g.fx.spawn(g.fx.glow, m, v3(u, 0) * .5, .3, .05, Color(1, .68, .3), 2, .35, 0, 0, .5, 3); g.fx.puff(m, .14, Color(.3, .3, .3, .25), .6, v3(u, 0) * 1.5)
+	Sfx.play("shotgun_shot_bay", -5, 1, .05); g.shake(.3); g.fx.flash(m, Color(1, .72, .35), 4, .06); run_on(null, .25, Callable(), rack_out); g.fx.spawn(g.fx.glow, m, fw(u) * .5, .3, .05, Color(1, .68, .3), 2, .35, 0, 0, .5, 3); g.fx.puff(m, .14, Color(.3, .3, .3, .25), .6, fw(u) * 1.5)
+	var k := tk
 	for i in 10:
-		var w := u.rotated(randfn(0, .09)); var r := reach(p, w, 22); var h := hits(p, w, r[0])
+		var w := u.rotated(randfn(0, .09)); tk = k + randfn(0, .06); var r := reach(p, w, 22); var h := hits(p, w, r[0])
 		if h.size() > 0: r[0] = h[0][0]; hurt(h[0][1], dmg * randf_range(.8, 1.2) * clampf(1.25 - r[0] * .06, .35, 1), w)
 		elif r[2]: g.prop_hurt(r[2], dmg)
-		elif r[1] != null: g.fx.sparks(v3(p + w * r[0]), v3(r[1], .2), 3)
-		g.fx.tracer(m, v3(p + w * r[0]), Color(1, .75, .4))
+		elif r[1] != null: g.fx.sparks(pt(p + w * r[0]), v3(r[1], .2), 3)
+		g.fx.tracer(m, pt(p + w * r[0]), Color(1, .75, .4))
 ## The shell leaves when the forend comes back, not when the trigger is pulled.
 func rack_out(_e: Dictionary) -> void:
 	var pl: Player = g.player; snd("rack_back", pl.p, -5)
 	run_on(null, .17, Callable(), func(_q: Dictionary) -> void: snd("rack_home", g.player.p, -4))
 	g.fx.casing(pl.tip() - v3(pl.aim, 0) * .62, Vector3(-pl.aim.y, .2, pl.aim.x), true); g.fx.puff(pl.tip() - v3(pl.aim, 0) * .6, .05, Color(.3, .3, .3, .3), .5)
 func nine(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
-	var r := reach(p, u, 26); var h := hits(p, u, r[0]); snd("nine", p, -8); g.shake(.05); g.fx.casing(m - v3(u, 0) * .25, Vector3(-u.y, 0, u.x)); g.fx.flash(m, Color(1, .75, .4), 2.2, .05); board("nine_pop", m, .2, .06)
+	var r := reach(p, u, 26); var h := hits(p, u, r[0]); snd("nine", p, -8); g.shake(.05); g.fx.casing(m - fw(u) * .25, Vector3(-u.y, 0, u.x)); g.fx.flash(m, Color(1, .75, .4), 2.2, .05); board("nine_pop", m, .2, .06)
 	if h.size() > 0: r[0] = h[0][0]; hurt(h[0][1], dmg, u)
 	elif r[2]: g.prop_hurt(r[2], dmg)
-	elif r[1] != null: g.fx.sparks(v3(p + u * r[0]), v3(r[1], .2), 3)
-	g.fx.tracer(m, v3(p + u * r[0]), Color(1, .8, .5), .016)
+	elif r[1] != null: g.fx.sparks(pt(p + u * r[0]), v3(r[1], .2), 3)
+	g.fx.tracer(m, pt(p + u * r[0]), Color(1, .8, .5), .016)
 func rattler(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
-	var r := reach(p, u, 18); var h := hits(p, u, r[0]); snd("rattler", p, -10, randf_range(.9, 1.12)); g.shake(.05); g.fx.casing(m - v3(u, 0) * .5, Vector3(-u.y, .3, u.x)); g.fx.flash(m, Color(1, .6, .25), 1.8, .04); line("rattle_spit", m, m + v3(u, 0) * randf_range(.35, .6), .13, .05)
+	var r := reach(p, u, 18); var h := hits(p, u, r[0]); snd("rattler", p, -10, randf_range(.9, 1.12)); g.shake(.05); g.fx.casing(m - fw(u) * .5, Vector3(-u.y, .3, u.x)); g.fx.flash(m, Color(1, .6, .25), 1.8, .04); line("rattle_spit", m, m + fw(u) * randf_range(.35, .6), .13, .05)
 	if h.size() > 0: r[0] = h[0][0]; hurt(h[0][1], dmg, u)
 	elif r[2]: g.prop_hurt(r[2], dmg)
-	elif r[1] != null: g.fx.sparks(v3(p + u * r[0]), v3(r[1], .2), 2, Color(1, .7, .3), 5)
-	if randf() < .5: g.fx.tracer(m, v3(p + u * r[0]), Color(1, .65, .3), .013)
+	elif r[1] != null: g.fx.sparks(pt(p + u * r[0]), v3(r[1], .2), 2, Color(1, .7, .3), 5)
+	if randf() < .5: g.fx.tracer(m, pt(p + u * r[0]), Color(1, .65, .3), .013)
 func carbine(p: Vector2, u: Vector2, m: Vector3, dmg: float, hot: bool) -> void:
-	var r := reach(p, u, 30); var h := hits(p, u, r[0]); snd("carbine", p, -7, randf_range(.96, 1.05)); g.shake(.09); g.fx.casing(m - v3(u, 0) * .6, Vector3(-u.y, .1, u.x)); g.fx.flash(m, Color(1, .7, .35), 3, .05); board("carbine_brake", m, .42, .06)
+	var r := reach(p, u, 30); var h := hits(p, u, r[0]); snd("carbine", p, -7, randf_range(.96, 1.05)); g.shake(.09); g.fx.casing(m - fw(u) * .6, Vector3(-u.y, .1, u.x)); g.fx.flash(m, Color(1, .7, .35), 3, .05); board("carbine_brake", m, .42, .06)
 	var n := 0
 	for q: Array in h:
 		hurt(q[1], dmg * (1.35 if hot else 1.0), u); n += 1
 		if not hot or n >= 4: r[0] = q[0]; r[1] = null; r[2] = null; break
 	if r[2]: g.prop_hurt(r[2], dmg)
-	elif r[1] != null: g.fx.sparks(v3(p + u * r[0]), v3(r[1], .2), 4)
-	if hot: line("carbine_round", m, v3(p + u * r[0]), .05, .12); snd("carbine_hot", p, -14)
-	else: g.fx.tracer(m, v3(p + u * r[0]), Color(1, .85, .6), .015)
+	elif r[1] != null: g.fx.sparks(pt(p + u * r[0]), v3(r[1], .2), 4)
+	if hot: line("carbine_round", m, pt(p + u * r[0]), .05, .12); snd("carbine_hot", p, -14)
+	else: g.fx.tracer(m, pt(p + u * r[0]), Color(1, .85, .6), .015)
 func thumper(m: Vector3, to: Vector2, dmg: float) -> void:
 	var a := v2(m); var far := clampf(a.distance_to(to), 2.0, 13.0); var u: Vector2 = g.player.aim; var t := .28 + far * .035; snd("thumper", a, -2); g.shake(.3); g.fx.flash(m, Color(1, .6, .25), 4, .08); board("thump_smoke", m + v3(u, 0) * .3, .75, .6)
 	run_on(null, .22, Callable(), func(_e: Dictionary) -> void: snd("thump_open", g.player.p, -7); g.fx.throw_bit(g.fx.brass, g.player.tip() - v3(g.player.aim, 0) * .5, v3(-g.player.aim * 1.2, 2.2), 3.4, Color(1, .8, .4), 0)); run_on(null, .97, Callable(), func(_e: Dictionary) -> void: snd("thump_shut", g.player.p, -6))
-	var n := solid(mesh.pup, "brass", Transform3D(Basis(), m)); var s := {p = m, v = Vector3(u.x * far / t, 12 * t * .5 - m.y / t + .3, u.y * far / t), hop = 0}
+	var n := solid(mesh.pup, "brass", Transform3D(Basis(), m)); var s := {p = m, v = Vector3(u.x * far / t, 12 * t * .5 - m.y / t + .3, u.y * far / t), hop = 0}; if tilted and tk > .06: s.v = fw(u) * 16 + Vector3.UP * 1.5 # pointed up, it goes up
 	run_on(n, 2.2, func(e: Dictionary, d: float) -> void:
 		s.v.y -= 12 * d; var b: Vector3 = s.p + s.v * d
 		if g.level.solid(b.x, b.z): s.v.x *= -.45; s.v.z *= -.45; b.x = s.p.x; b.z = s.p.z; snd("thump_tink", v2(b), -10)
+		if b.y > g.level.top() - .1: b.y = g.level.top() - .1; s.v.y *= -.4; snd("thump_tink", v2(b), -10)
 		if b.y < .08:
 			b.y = .08; s.v = Vector3(s.v.x * .45, absf(s.v.y) * .4, s.v.z * .45); s.hop += 1; snd("thump_tink", v2(b), -9)
 			if s.hop >= 2: e.dead = true
 		s.p = b; n.position = b; n.rotate(Vector3(u.y, 0, -u.x), d * 14); g.fx.puff(b, .06, Color(.35, .33, .3, .35), .5, Vector3())
 		if close(v2(b), .25, [], false) and b.y < 1.7: e.dead = true
-		if e.dead: g.horde.blast(v2(b), 3.3, dmg); snd("thump_boom", v2(b), -1))
+		if e.dead: g.horde.blast(v2(b), under(3.3, b.y), dmg); snd("thump_boom", v2(b), -1))
 ## ---------- the marine's own moves ----------
 func slam(p: Vector2) -> void:
 	var pw: float = g.player.power; snd("slam", p, 3); g.shake(.95); g.fx.scorch(p.x, p.y, .7); disc("slam_wave", p, 5.6, 1.1); vis("slam_wall", Transform3D(Basis.from_scale(Vector3(5.2, 1.5, 5.2)), v3(p, 0)), .6, Color.WHITE, 1, mesh.wall); g.fx.flash(v3(p, .6), Color(1, .55, .2), 7, .3, 12)
@@ -212,7 +237,7 @@ func punch(p: Vector2, u: Vector2, side: int) -> void:
 	for a: Array in g.props.duplicate(): if (a[1] as Vector2).distance_to(p + u) < 1.4: g.prop_hurt(a, 60)
 func ripsaw(u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("ripsaw", v2(m), -8, randf_range(.95, 1.1)); g.shake(.08); var n := Node3D.new(); add_child(n); n.position = m; var b := solid(mesh.saw, "chrome", Transform3D()); b.reparent(n, false); b.rotation = Vector3(0, 0, PI / 2); var f := Vfx.node("saw_blur", mesh.sawdisc); n.add_child(f); f.rotation.x = PI / 2; f.position.y = .012
-	var s := {p = v2(m), v = u.rotated(randfn(0, .03)) * 19, left = 4, cut = {}}
+	var s := {p = v2(m), v = u.rotated(randfn(0, .03)) * 19 * Vector2(fw(u).x, fw(u).z).length(), left = 4, cut = {}, y = m.y, k = fw(u).y}; var high := tilted
 	run_on(n, 2.6, func(e: Dictionary, d: float) -> void:
 		var sp: float = s.v.length(); var w: Vector2 = s.v / sp; var r: Array = g.level.ray(s.p, w, sp * d + .15)
 		b.rotation.y += d * 45; n.rotation.z = sin(e.t * 9) * .12
@@ -220,15 +245,16 @@ func ripsaw(u: Vector2, m: Vector3, dmg: float) -> void:
 			s.left -= 1; s.v = s.v.bounce(r[1]) * .9; s.cut.clear(); var at := v3(s.p + w * r[0], n.position.y); board("saw_gash", at, .55, .22); g.fx.flash(at, Color(1, .8, .5), 2, .06, 5); snd("saw_wall", s.p, -10, randf_range(.8, 1.3))
 			if s.left <= 0: e.dead = true; g.fx.throw_bit(g.fx.brass, at, v3(s.v * .15, 2.5), 2.2, Color(.8, .85, .9), 0); return
 		else: s.p += s.v * d
-		n.position = v3(s.p, m.y); var q: Array = g.props_hit(s.p, w, .3); if not q.is_empty(): g.prop_hurt(q[1], dmg)
+		s.y += s.k * 19 * d; if gone(v3(s.p, s.y)): s.k = -s.k; s.y = clampf(s.y, .08, g.level.top() - .06); s.left -= 1; snd("saw_wall", s.p, -12, randf_range(.8, 1.3)); if s.left <= 0: e.dead = true
+		n.position = v3(s.p, s.y); var q: Array = g.props_hit(s.p, w, .3); if not q.is_empty() and s.y < 1.5: g.prop_hurt(q[1], dmg)
 		for o: Horde.Mon in g.horde.near(s.p, 1.4):
-			if o.dead or e.t < s.cut.get(o, -1.0) or o.p.distance_to(s.p) > o.k.r + .26: continue
+			if o.dead or e.t < s.cut.get(o, -1.0) or o.p.distance_to(s.p) > o.k.r + .26 or high and not meets(o, s.y): continue
 			s.cut[o] = e.t + .22; hurt(o, dmg, w); g.fx.spray(v3(s.p), v3(w.orthogonal() * (1 if randf() < .5 else -1), .5), 9, 6, o.k.ichor, .15, .05); s.v = s.v.rotated(randfn(0, .12))
 			var free: Array = o.lib.limbs.filter(func(l: Array) -> bool: return (int(l[0]) & o.mask) == 0 and (l[2] as String).begins_with("f"))
 			if not o.dead and o.k.mass < 5 and free.size() > 0 and randf() < .3: g.horde.sever(o, free.pick_random(), v3(w * 4, 3)))
 func hornet(u: Vector2, m: Vector3, dmg: float, s: Dictionary) -> void:
 	snd("hornet", v2(m), -13, randf_range(.9, 1.15)); var a := (int(s.n) % 3) * TAU / 3 + PI / 2; m += Vector3(-u.y, 0, u.x) * cos(a) * .035 + Vector3.UP * sin(a) * .035; g.fx.flash(m, Color(1, .8, .55), 1.4, .04, 5)
-	var n := solid(mesh.dart, "chrome", face(m, v3(u, 0))); var tr := Vfx.node("hornet_helix"); add_child(tr); var st := {p = m, v = v3(u.rotated(randfn(0, .16)), randf_range(-.04, .08)) * 15, o = null, look = 0.0}
+	var n := solid(mesh.dart, "chrome", face(m, fw(u))); var tr := Vfx.node("hornet_helix"); add_child(tr); var st := {p = m, v = (fw(u.rotated(randfn(0, .16))) + Vector3.UP * randf_range(-.04, .08)) * 15, o = null, look = 0.0}
 	run_on(n, 1.5, func(e: Dictionary, d: float) -> void:
 		st.look -= d
 		if st.look < 0 or (st.o and st.o.dead):
@@ -237,21 +263,21 @@ func hornet(u: Vector2, m: Vector3, dmg: float, s: Dictionary) -> void:
 		if st.o: var want: Vector3 = (chest(st.o) - st.p).normalized(); st.v = (st.v.normalized().slerp(want, minf(1, d * 9 * (1 + e.t))) as Vector3) * (15 + e.t * 9)
 		st.p += st.v * d; n.global_transform = face(st.p, st.v); tr.global_transform = Vfx.span(st.p - st.v.normalized() * minf(1.5, e.t * 14 + .05), st.p, .03)
 		for o: Horde.Mon in g.horde.near(v2(st.p), 1.2):
-			if not o.dead and o.p.distance_to(v2(st.p)) < o.k.r + .12: hurt(o, dmg, v2(st.v).normalized() * .6); e.dead = true; if randf() < .6: board("hornet_comb", st.p, .36, .3)
+			if not o.dead and o.p.distance_to(v2(st.p)) < o.k.r + .12 and st.p.y < tall(o) + .5: hurt(o, dmg, v2(st.v).normalized() * .6); e.dead = true; if randf() < .6: board("hornet_comb", st.p, .36, .3)
 			if e.dead: break
-		if not e.dead and g.level.solid(st.p.x, st.p.z): e.dead = true; board("hornet_comb", st.p - st.v * d, .28, .25)
-		var q: Array = g.props_hit(v2(st.p), v2(st.v).normalized(), .25); if not q.is_empty(): g.prop_hurt(q[1], dmg); e.dead = true
+		if not e.dead and (g.level.solid(st.p.x, st.p.z) or gone(st.p)): e.dead = true; board("hornet_comb", st.p - st.v * d, .28, .25)
+		var q: Array = g.props_hit(v2(st.p), v2(st.v).normalized(), .25); if not q.is_empty() and st.p.y < 1.5: g.prop_hurt(q[1], dmg); e.dead = true
 	, func(_e: Dictionary) -> void: tr.queue_free())
 	live.back().extra = tr
 func grinder(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
-	snd("grinder", p, -7, randf_range(.96, 1.05), .03); g.shake(.09); g.fx.flash(m, Color(1, .4, .08), 3.6, .04); board("grind_petal", m + v3(u, 0) * .1, randf_range(.26, .42), .045); g.fx.casing(m - v3(u, 0) * .75, Vector3(-u.y, 0, u.x))
+	snd("grinder", p, -7, randf_range(.96, 1.05), .03); g.shake(.09); g.fx.flash(m, Color(1, .4, .08), 3.6, .04); board("grind_petal", m + fw(u) * .1, randf_range(.26, .42), .045); g.fx.casing(m - fw(u) * .75, Vector3(-u.y, 0, u.x))
 	var r := reach(p, u, 26); var left := 2; var stop: float = r[0]
 	for h: Array in hits(p, u, r[0]):
 		hurt(h[1], dmg, u); dmg *= .75; left -= 1
 		if left <= 0: stop = h[0]; break
 	if left > 0 and r[2]: g.prop_hurt(r[2], dmg)
-	elif left > 0 and r[1] != null: g.fx.sparks(v3(p + u * stop), v3(r[1], .3), 5, Color(1, .4, .1)); g.fx.puff(v3(p + u * stop), .13, Color(.25, .22, .2, .4), .5)
-	line("grind_line", m, v3(p + u * stop), .045, .07)
+	elif left > 0 and r[1] != null: g.fx.sparks(pt(p + u * stop), v3(r[1], .3), 5, Color(1, .4, .1)); g.fx.puff(pt(p + u * stop), .13, Color(.25, .22, .2, .4), .5)
+	line("grind_line", m, pt(p + u * stop), .045, .07)
 func rainmaker(m: Vector3, to: Vector2, dmg: float) -> void:
 	snd("rainmaker", v2(m), -3); g.shake(.3); g.fx.flash(m, Color(1, .6, .2), 5, .1); for i in 7: g.fx.puff(m, .2, Color(.5, .45, .4, .35), .9, Vector3(randfn(0, .8), 1.8, randfn(0, .8)))
 	var from := v2(m); to = from + (to - from).limit_length(15); var marks := []
@@ -265,13 +291,13 @@ func rainmaker(m: Vector3, to: Vector2, dmg: float) -> void:
 			run_on(b, .48 + i * .07, func(e: Dictionary, _d: float) -> void: var k: float = e.t / e.life; var a := top.lerp(v3(at, 0), k) + Vector3.UP * sin(k * PI) * 1.2; var v := a - b.position; b.global_transform = face(a, v if v.length() > .001 else Vector3.DOWN); g.fx.spawn(g.fx.glow, a, Vector3(), .07, .18, Color(1, .5, .1), 2)
 			, func(_f: Dictionary) -> void: vis("rain_ball", Transform3D(Basis.from_scale(Vector3.ONE * 1.25), v3(at, .35)), .75, Color.WHITE, 1, mesh.ball); g.fx.scorch(at.x, at.y, 1.1); g.fx.flash(v3(at, 1), Color(1, .5, .15), 2, .22, 7); snd("rain_hit", at, 0, randf_range(.85, 1.2), .02); g.horde.blast(at, 2.3, dmg, true, false)))
 func limpet(u: Vector2, m: Vector3, dmg: float) -> void:
-	snd("limpet", v2(m), -5); g.fx.flash(m, Color(1, .6, .3), 2, .06); var n := solid(mesh.mine, "gun", face(m, v3(u, 0))); var bulb := MeshInstance3D.new(); bulb.mesh = Forge.ball(.025, Vector3.ONE, 14); bulb.material_override = Smith.fin("l_red"); bulb.position.z = -.03; n.add_child(bulb)
-	var s := {o = null, off = Vector3(), stuck = -1.0, p = m, v = v3(u, 0) * 21 + Vector3.UP * 1.2, ping = null, beep = 0.0}
+	snd("limpet", v2(m), -5); g.fx.flash(m, Color(1, .6, .3), 2, .06); var n := solid(mesh.mine, "gun", face(m, fw(u))); var bulb := MeshInstance3D.new(); bulb.mesh = Forge.ball(.025, Vector3.ONE, 14); bulb.material_override = Smith.fin("l_red"); bulb.position.z = -.03; n.add_child(bulb)
+	var s := {o = null, off = Vector3(), stuck = -1.0, p = m, v = fw(u) * 21 + Vector3.UP * 1.2, ping = null, beep = 0.0}; var high := tilted
 	run_on(n, 9.0, func(e: Dictionary, d: float) -> void:
 		if s.stuck < 0:
 			s.v.y -= 9 * d; var b: Vector3 = s.p + s.v * d
-			for h: Array in hits(v2(s.p), v2(s.v).normalized(), v2(s.v).length() * d, .1): s.o = h[1]; s.off = Vector3(-u.x * s.o.k.r * .8, chest(s.o).y - s.o.y, -u.y * s.o.k.r * .8); hurt(s.o, 8, u * .2); break
-			if s.o or b.y < .06 or g.level.solid(b.x, b.z): s.stuck = 0.0; snd("limpet_stick", v2(s.p), -4); s.ping = Vfx.node("limpet_ping"); add_child(s.ping); s.p.y = maxf(s.p.y, .06)
+			for h: Array in hits(v2(s.p), v2(s.v).normalized(), v2(s.v).length() * d, .1, s.p.y if high else INF): s.o = h[1]; s.off = Vector3(-u.x * s.o.k.r * .8, chest(s.o).y - s.o.y, -u.y * s.o.k.r * .8); hurt(s.o, 8, u * .2); break
+			if s.o or gone(b) or g.level.solid(b.x, b.z): s.stuck = 0.0; snd("limpet_stick", v2(s.p), -4); s.ping = Vfx.node("limpet_ping"); add_child(s.ping); s.p.y = maxf(s.p.y, .06)
 			else: s.p = b; n.global_transform = face(b, s.v)
 		else:
 			s.stuck += d; s.beep -= d
@@ -288,9 +314,9 @@ func sinkhole(m: Vector3, to: Vector2, dmg: float) -> void:
 	snd("sinkhole", v2(m), -2); g.shake(.4); g.fx.flash(m, Color(.5, .2, 1), 7, .2, 10); var n := Node3D.new(); add_child(n); n.position = m; var core := solid(mesh.ball, black(), Transform3D()); core.reparent(n, false); core.scale = Vector3.ONE * .13
 	var lens := Vfx.node("hole_lens", mesh.ball); n.add_child(lens); lens.scale = Vector3.ONE * .4; var acc := Vfx.node("hole_disc"); n.add_child(acc); acc.scale = Vector3(.45, 1, .45)
 	var p0 := v2(m); to = p0 + (to - p0).limit_length(14); var u := (to - p0).normalized(); var w: Array = g.level.ray(p0, u, p0.distance_to(to)); if not w.is_empty(): to = p0 + u * maxf(0, w[0] - .5)
-	var fly := maxf(.1, p0.distance_to(to) / 11); var s := {open = false, bite = 0.0}
+	var up := clampf(hy(p0.distance_to(to)), .8, 2.8) if tilted else 1.1; var fly := maxf(.1, p0.distance_to(to) / 11); var s := {open = false, bite = 0.0}
 	run_on(n, fly + 3.4, func(e: Dictionary, d: float) -> void:
-		if e.t < fly: n.position = m.lerp(v3(to, 1.1), e.t / fly); return
+		if e.t < fly: n.position = m.lerp(v3(to, up), e.t / fly); return
 		if not s.open: s.open = true; snd("hole_open", to, 1)
 		var k: float = (e.t - fly) / 3.4; var big := sin(minf(1, k * 5) * PI / 2) * (1 - pow(k, 9)); core.scale = Vector3.ONE * (.13 + .42 * big); lens.scale = Vector3.ONE * (.4 + 2.0 * big); acc.scale = Vector3(1, 1, 1) * (.45 + 2.0 * big); acc.rotation = Vector3(.25 * sin(e.t * 2), 0, .25 * cos(e.t * 1.7)); g.shake(.16); s.bite -= d; var eat: bool = s.bite < 0; if eat: s.bite = .16
 		if randf() < d * 40: var a := randf() * TAU; var o := Vector3(cos(a), randf_range(-.2, .8), sin(a)) * randf_range(3, 6); g.fx.spawn(g.fx.glow, n.position + o, -o * 2.2, .03, .42, Color(.6, .3, 1), 0, .05, 0, 0, 0, 2)
@@ -305,44 +331,57 @@ static func black() -> StandardMaterial3D:
 	if not Forge.mats.has("_void"): var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.albedo_color = Color.BLACK; Forge.mats["_void"] = m
 	return Forge.mats["_void"]
 func cone(p: Vector2, u: Vector2, far: float, wide: float) -> Array:
-	return g.horde.mons.filter(func(o: Horde.Mon) -> bool: var t: Vector2 = o.p - p; var l: float = t.length() - o.k.r; return not o.dead and l < far and absf(t.angle_to(u)) < wide + o.k.r / maxf(t.length(), .5) and g.level.sees(p, o.p))
+	return g.horde.mons.filter(func(o: Horde.Mon) -> bool: var t: Vector2 = o.p - p; var l: float = t.length() - o.k.r; return not o.dead and l < far and absf(t.angle_to(u)) < wide + o.k.r / maxf(t.length(), .5) and (not tilted or hy(t.length()) < tall(o) + .9) and g.level.sees(p, o.p))
 func crematory(p: Vector2, u: Vector2, dmg: float) -> void:
-	snd("crematory", p, -10, randf_range(.9, 1.1), .11); var r := reach(p, u, THROW); var far := minf(THROW, lead + 1.5); var lit: Array = cone(p, u, far, .2)
+	snd("crematory", p, -10, randf_range(.9, 1.1), .11); var a := fw(u); var up := tilted; tilted = false; var m: Vector3 = g.player.tip(); var land := landing(m, a); var r := reach(p, u, land); var far := minf(land, lead + 1.5); var lit: Array = cone(p, u, far, .2)
+	if up: lit = lit.filter(func(o: Horde.Mon) -> bool: return stream_y(m, a, o.p.distance_to(p)) < tall(o) + .7)
 	for o: Horde.Mon in lit: if randf() < .3: clings(o)
 	for o: Horde.Mon in lit: o.burn = maxf(o.burn, 4); o.scald = 80 * g.player.power; hurt(o, dmg, (o.p - p).normalized() * .5, "fire")
 	if r[2]: g.prop_hurt(r[2], dmg)
 	var end: float = minf(r[0] - .3, far)
 	for i in 3: # most of it comes down at the far end, the rest drips on the way
 		var l: float = randf_range(.62, 1.0) * end if randf() < .7 else randf_range(minf(2.5, end), end)
-		if end > 1.5: pool_at(p + u * l + u.orthogonal() * randfn(0, .12 + l * .1))
-	if randf() < .4: var a := p + u * minf(r[0], far); g.fx.spawn(g.fx.glow, v3(a), v3(u * 2 + Vector2(randfn(0, 1.5), randfn(0, 1.5)), randf_range(1, 4)), .02, .8, Color(1, .5, .1), 0, .03, 5, .6, 0, 3)
+		if end > .6: pool_at(p + u * l + u.orthogonal() * randfn(0, .12 + l * .1))
+	if randf() < .4: var a_ := p + u * minf(r[0], far); g.fx.spawn(g.fx.glow, v3(a_, .6), v3(u * 2 + Vector2(randfn(0, 1.5), randfn(0, 1.5)), randf_range(1, 4)), .02, .8, Color(1, .5, .1), 0, .03, 5, .6, 0, 3)
 ## Fire on a body: it climbs, and goes along with whoever is wearing it.
 func clings(o: Horde.Mon) -> void:
 	var h: float = (o.lib.meta.h as float) * o.size; var a := randf() * TAU
 	g.fx.gob(2, v3(o.p + Vector2.from_angle(a) * o.k.r * .6, o.y + h * randf_range(.15, .8)), v3(o.v, randf_range(.8, 1.8)), .16 + .12 * o.k.r, 1.3, randf_range(.35, .6), -1.5, .5, 9, Vector3(), .9)
+## Burning fuel leaves at 22 metres a second and slows and falls from there.
+static func drift(t: float) -> float: return (1 - exp(-.6 * t)) / .6
+static func falls(y: float, vy: float) -> float: # when it reaches the ground
+	var t := (vy + sqrt(vy * vy + 18 * maxf(.05, y))) / 9
+	for i in 4: t = maxf(.02, t - (y + vy * drift(t) - 4.5 * t * t) / minf(-.5, vy * exp(-.6 * t) - 9 * t))
+	return t
+func rises(y: float, vy: float) -> float: # when it reaches the ceiling, if it does
+	var q := vy * vy - 18 * maxf(0, g.level.top() - .15 - y); return (vy - sqrt(q)) / 9 if vy > 0 and q > 0 else 99.0
+func landing(m: Vector3, a: Vector3) -> float: var v := (a + Vector3.UP * .135) * 22; return clampf(.5 + v2(v).length() * drift(minf(rises(m.y, v.y), falls(m.y - .2, v.y))), 1.0, 22.0)
+func stream_y(m: Vector3, a: Vector3, l: float) -> float:
+	var v := (a + Vector3.UP * .135) * 22; var t := -log(maxf(.05, 1 - maxf(0, l - .5) * .6 / maxf(1, v2(v).length()))) / .6; return m.y + v.y * drift(t) - 4.5 * t * t
 ## The stream itself. Every gob keeps the direction it was thrown in, so swinging the gun bends the whole thing.
 func spew(d: float, m: Vector3, a: Vector3, on: float) -> void:
 	var up := on > .03; jet[0].visible = up; blaze.visible = up
 	if not up: owed = 0; lead = 0; nozzle = m; aimed = a; return
-	lead = minf(THROW, lead + 17 * d)
+	lead = minf(22, lead + 17 * v2(a).length() * d)
 	if nozzle.distance_to(m) > 1.5: nozzle = m
-	var pl: Player = g.player; var r: Array = reach(pl.p, pl.aim, 19); var back := v2(m - v3(pl.p, m.y)).length(); var room: float = maxf(.25, r[0] - back); var wall: bool = r[1] != null or r[2] != null
+	var pl: Player = g.player; var r: Array = reach(pl.p, pl.aim, 24); var back := v2(m - v3(pl.p, m.y)).length(); var room: float = maxf(.25, r[0] - back); var wall: bool = r[1] != null or r[2] != null
 	jet[0].global_transform = Vfx.span(m, m + a * minf(room, 2.4) + Vector3.UP * .16 * minf(room, 2.4) / 2.4, .022, .075); jet[0].set_instance_shader_parameter("amt", on)
 	blaze.position = m + a * minf(room * .6, 2.0 + lead * .35) + Vector3.UP * .5; blaze.light_energy = on * (5.0 + 1.6 * sin(g.clock * 41) + 1.1 * sin(g.clock * 67 + 1))
-	owed += d * 300 * on; var n := int(owed); owed -= n; var side := a.cross(Vector3.UP); if aimed.dot(a) < .2: aimed = a
+	owed += d * 300 * on; var n := int(owed); owed -= n; var side := v3(pl.aim.orthogonal(), 0); if aimed.dot(a) < .2: aimed = a
 	for i in n:
 		var k := (i + randf()) / n; var from := m.lerp(nozzle, k); var ago := k * d; thrown += 1; var raw := thrown % 3 == 0
 		var v := (a.slerp(aimed, k) + side * randfn(0, .03 if not raw else .007) + Vector3.UP * (.135 + randfn(0, .012 if raw else .022))) * randf_range(19, 24.5) * (.45 + .55 * on)
 		var dr := .6; var sag := 9.0; var hit := 9.0; var then := Vector3()
-		var gone := room * dr / v.length()
+		var gone := room * dr / maxf(.5, v2(v).length())
 		if gone < .97: hit = -log(1 - gone) / dr
-		var low := (v.y + sqrt(v.y * v.y + 2 * sag * maxf(.05, from.y - .22))) / sag # when it would come down
+		var low := falls(from.y - .22, v.y); var high := rises(from.y, v.y)
 		if low < hit: hit = low; then = v3(pl.aim.rotated(randfn(0, .95)) * randf_range(2, 6.5), randf_range(.0, .5))
-		elif wall: # up it, and out to both sides
+		if high < hit: hit = high; then = v3(pl.aim.rotated(randfn(0, 1.3)) * randf_range(1.5, 5), -1.0) # rolls along the ceiling
+		elif low > hit and wall: # up it, and out to both sides
 			var w: Vector2 = r[1] if r[1] != null else -pl.aim; then = v3(w * randf_range(.3, 1.6) + w.orthogonal() * randfn(0, 3.4), randf_range(-1.2, 4.5))
 		if raw: g.fx.gob(0, from, v, .026, 7.0, minf(randf_range(.45, .75), hit + .05), sag, dr, hit, then, 1.15, ago)
-		else: g.fx.gob(1, from, v, randf_range(.032, .046), randf_range(17, 25), minf(hit, 1.2) + randf_range(.35, .7), sag, dr, hit, then, 1, ago)
-		if thrown % 9 == 4: g.fx.gob(3, from + v3(v2(a) * minf(room, lead) * randf_range(.6, 1.0), .6), v3(v2(a) * 1.5, randf_range(1.2, 2.2)), .3, 2.2, randf_range(1.1, 1.9), -.8, .8, 9, Vector3())
+		else: g.fx.gob(1, from, v, randf_range(.032, .046), randf_range(17, 25), minf(hit, 2.4) + randf_range(.35, .7), sag, dr, hit, then, 1, ago)
+		if thrown % 9 == 4: g.fx.gob(3, from + v3(v2(a) * minf(room, lead) * randf_range(.6, 1.0), .6 + 2 * maxf(0, a.y)), v3(v2(a) * 1.5, randf_range(1.2, 2.2)), .3, 2.2, randf_range(1.1, 1.9), -.8, .8, 9, Vector3())
 		if thrown % 11 == 5: g.fx.spawn(g.fx.glow, from + a * minf(room, 1.0), v * randf_range(.2, .5) + Vector3(randfn(0, .8), randf_range(0, 2), randfn(0, .8)), .014, randf_range(.5, .9), Color(1, .45, .08), 0, .03, 9, .5, 0, 3) # drips
 	nozzle = m; aimed = a
 func pool_at(p: Vector2) -> void:
@@ -353,29 +392,30 @@ func pool_at(p: Vector2) -> void:
 	var n: Node3D = e.n; var full := n.scale; n.scale = Vector3(full.x * .3, 1, full.z * .3)
 	e.tick = func(q: Dictionary, _d: float) -> void: var k := .3 + .7 * (1 - pow(1 - minf(1, q.t / .7), 3)); n.scale = Vector3(full.x * k, 1, full.z * k) # it runs outwards
 func winter(p: Vector2, u: Vector2, dmg: float) -> void:
-	snd("winter", p, -12, randf_range(.92, 1.1), .12); var r := reach(p, u, 8); g.fx.flash(v3(p + u * minf(2.5, r[0])), Color(.35, .7, 1), 2.2, .1, 8); if r[2]: g.prop_hurt(r[2], dmg)
+	snd("winter", p, -12, randf_range(.92, 1.1), .12); var r := reach(p, u, 8); g.fx.flash(pt(p + u * minf(2.5, r[0])), Color(.35, .7, 1), 2.2, .1, 8); if r[2]: g.prop_hurt(r[2], dmg)
 	for o: Horde.Mon in cone(p, u, 8, .25): var was := o.ice; hurt(o, dmg, (o.p - p).normalized() * .4, "ice"); if was < 1 and o.ice >= 1 and not o.dead: snd("winter_set", o.p, -4, randf_range(.9, 1.2)); spikes(o.p, 5, o.k.r + .15); disc("ice_fern", o.p, 1.3 + o.k.r, 6.0, 1.0, .045)
-	if randf() < .09 and r[0] > 2: var a := p + u.rotated(randfn(0, .15)) * randf_range(1.8, r[0] - .2); spikes(a, 2, .15); disc("ice_fern", a, .9, 5.0, 1.0, .045); for o: Horde.Mon in g.horde.near(a, 1): if o.p.distance_to(a) < .9: hurt(o, 25, (o.p - a).normalized() * .3); o.ice = minf(1, o.ice + .3)
+	if randf() < .09 and r[0] > 2 and hy(r[0]) < 1.6: var a := p + u.rotated(randfn(0, .15)) * randf_range(1.8, r[0] - .2); spikes(a, 2, .15); disc("ice_fern", a, .9, 5.0, 1.0, .045); for o: Horde.Mon in g.horde.near(a, 1): if o.p.distance_to(a) < .9: hurt(o, 25, (o.p - a).normalized() * .3); o.ice = minf(1, o.ice + .3)
 func spikes(p: Vector2, n: int, r: float) -> void:
 	for i in n: var a := randf() * TAU; var o := p + Vector2.from_angle(a) * r * randf_range(.7, 1.3); var h := randf_range(.4, 1.0); vis("ice_shard", Transform3D(Basis.from_euler(Vector3(sin(a) * .45, randf() * TAU, -cos(a) * .45)) * Basis.from_scale(Vector3(.75, h, .75)) * Basis(Vector3(1, 0, 0), -PI / 2), v3(o, -.03)), randf_range(4, 6), Color.WHITE, 1, spike_mesh())
 func spike_mesh() -> Mesh: return mesh.spike
 func sunline(p: Vector2, u: Vector2, dmg: float) -> void:
 	snd("sunline", p, -11, 1, .13); g.shake(.05); var a := p; var far := 30.0; var seg := []; var hit_ := {}
 	for i in 4:
-		var w: Array = g.level.ray(a, u, far); var l: float = w[0] if not w.is_empty() else far; var q: Array = g.props_hit(a, u, l); if not q.is_empty(): g.prop_hurt(q[1], dmg)
+		var w: Array = g.level.ray(a, u, far); var l: float = w[0] if not w.is_empty() else far; if limit() < l: l = limit(); w = []
+		var y0 := hy(td if i == 0 else 0.0); var y1 := hy(l); var q: Array = g.props_hit(a, u, l); if not q.is_empty() and hy(q[0]) < 1.5: g.prop_hurt(q[1], dmg)
 		for h: Array in hits(a, u, l, .08):
 			var o: Horde.Mon = h[1]; if hit_.has(o): continue
 			hit_[o] = true; hurt(o, dmg, u * .35, "beam"); if randf() < .3: g.fx.puff(chest(o), .12, Color(.25, .02, .01, .5), .6)
-		var b := a + u * l; seg.append([a, b])
-		if randf() < .5: var k := randf_range(minf(1.5, l * .5), l); var c := a + u * k; vis("sun_scar", Transform3D(Basis(Vector3.UP, -u.angle()) * Basis.from_scale(Vector3(.75, 1, .16)), v3(c, .055)), 2.6); g.fx.scorch(c.x, c.y, .16)
+		var b := a + u * l; seg.append([a, b, y0, y1])
+		if randf() < .5 and y1 < 1.6: var k := randf_range(minf(1.5, l * .5), l); var c := a + u * k; vis("sun_scar", Transform3D(Basis(Vector3.UP, -u.angle()) * Basis.from_scale(Vector3(.75, 1, .16)), v3(c, .055)), 2.6); g.fx.scorch(c.x, c.y, .16)
 		far -= l; if w.is_empty() or far < 1: break
-		u = u.bounce(w[1]); a = b + w[1] * .06; g.fx.flash(v3(b + w[1] * .3), Color(1, .15, .08), 3, .09, 7); if randf() < .5: g.fx.sparks(v3(b), v3(w[1], .3), 3, Color(1, .4, .2), 8)
+		u = u.bounce(w[1]); a = b + w[1] * .06; ty = y1; td = 0; g.fx.flash(v3(b + w[1] * .3, y1), Color(1, .15, .08), 3, .09, 7); if randf() < .5: g.fx.sparks(v3(b, y1), v3(w[1], .3), 3, Color(1, .4, .2), 8)
 	set_meta("seg", seg)
 ## Sound goes through walls. Every verse a thing hears is counted, and the fourth one shakes it apart.
 var hum := {}
 func choir(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("choir", p, -2, randf_range(.97, 1.03)); g.shake(.12); g.fx.flash(m, Color(.8, .88, 1), 2.0, .1, 8)
-	for y: float in [.25, .75, 1.25]: vis("choir_wave", Transform3D(Basis(Vector3.UP, -u.angle()) * Basis.from_scale(Vector3(11, 1, 11)), v3(p, y)), .5)
+	for y: float in [.25, .75, 1.25]: vis("choir_wave", Transform3D(Basis(Vector3(-u.y, 0, u.x), atan(tk) if tilted else 0.0) * Basis(Vector3.UP, -u.angle()) * Basis.from_scale(Vector3(11, 1, 11)), v3(p, y)), .5)
 	for o: Horde.Mon in g.horde.near(p, 13):
 		var t: Vector2 = o.p - p; if o.dead or t.length() - o.k.r > 10.5 or absf(t.angle_to(u)) > .4 + o.k.r / maxf(t.length(), .5): continue
 		hurt(o, dmg, t.normalized() * .5, "sound"); verse(o, 1)
@@ -390,9 +430,9 @@ func verse(o: Horde.Mon, n: int) -> void:
 func laser(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("laser", p, -8, randf_range(.96, 1.05)); g.shake(.05); g.fx.flash(m, Color(1, .1, .05), 2.6, .06); var r := reach(p, u, 34); var end: float = r[0]; var left := 3
 	for h: Array in hits(p, u, r[0]):
-		var c := v3(p + u * h[0], chest(h[1]).y); hurt(h[1], dmg, u * .3, "beam"); board("laser_burn", c, .3, .22); g.fx.puff(c, .1, Color(.2, .04, .03, .5), .5); left -= 1; dmg *= .85
+		var c := v3(p + u * h[0], hy(h[0]) if tilted else chest(h[1]).y); hurt(h[1], dmg, u * .3, "beam"); board("laser_burn", c, .3, .22); g.fx.puff(c, .1, Color(.2, .04, .03, .5), .5); left -= 1; dmg *= .85
 		if left <= 0: end = h[0]; break
-	var at := v3(p + u * end)
+	var at := pt(p + u * end)
 	if left > 0:
 		if r[2]: g.prop_hurt(r[2], dmg)
 		board("laser_burn", at, .38, .5); if r[1] != null: g.fx.sparks(at, v3(r[1], .3), 4, Color(1, .3, .15), 6)
@@ -402,42 +442,45 @@ func rocket(u: Vector2, m: Vector3, dmg: float) -> void:
 	var p: Vector2 = g.player.p; snd("rocket", p, -1); g.shake(.35); g.fx.flash(m, Color(1, .65, .3), 5, .12, 10); var back := v3(p - u * .75, 1.5)
 	for i in 9: g.fx.puff(back, .24, Color(.42, .4, .37, .45), .9, v3(-u * randf_range(2, 7) + Vector2(randfn(0, .8), randfn(0, .8)), randf_range(-.4, .8)))
 	for o: Horde.Mon in cone(p, -u, 2.6, .5): hurt(o, 55 * g.player.power, -u, "fire"); o.burn = maxf(o.burn, 2.0); o.scald = maxf(o.scald, 30)
-	var n := solid(mesh.pup, Smith.fin("drab"), face(m, v3(u, 0))); n.scale = Vector3.ONE * 1.7; var tail := Vfx.node("rocket_plume"); add_child(tail); var s := {p = m, v = 7.0}
+	var n := solid(mesh.pup, Smith.fin("drab"), face(m, fw(u))); n.scale = Vector3.ONE * 1.7; var tail := Vfx.node("rocket_plume"); add_child(tail); var s := {p = m, v = 7.0}; var f := fw(u); var high := tilted; var flat := v2(f).length()
 	run_on(n, 2.4, func(e: Dictionary, d: float) -> void:
-		s.v = minf(34, s.v + 70 * d); var go: float = s.v * d; var a := v2(s.p); var r := reach(a, u, go + .1); var far: float = r[0]
-		var h := hits(a, u, far, .1); if h.size() > 0: far = minf(far, h[0][0]); e.dead = true; hurt(h[0][1], dmg * .5, u, "blast")
-		elif r[1] != null or r[2]: e.dead = true
-		s.p += v3(u, 0) * minf(go, maxf(.02, far - .05 if e.dead else go)); n.position = s.p; tail.global_transform = Vfx.span(s.p - v3(u, 0) * (.5 + s.v * .03), s.p, .11)
-		g.fx.puff(s.p - v3(u, 0) * .3, .13, Color(.55, .53, .5, .4), .8, Vector3(randfn(0, .3), .3, randfn(0, .3)))
+		s.v = minf(34, s.v + 70 * d); var go: float = s.v * d; var a := v2(s.p); var r := reach(a, u, go * flat + .1, s.p.y if high else INF); var far: float = r[0]
+		var h := hits(a, u, far, .1, s.p.y if high else INF); if h.size() > 0: far = minf(far, h[0][0]); e.dead = true; hurt(h[0][1], dmg * .5, u, "blast")
+		elif r[1] != null or r[2] or gone(s.p + f * go): e.dead = true
+		s.p += f * minf(go, maxf(.02, far / flat - .05 if e.dead else go)); n.position = s.p; tail.global_transform = Vfx.span(s.p - f * (.5 + s.v * .03), s.p, .11)
+		g.fx.puff(s.p - f * .3, .13, Color(.55, .53, .5, .4), .8, Vector3(randfn(0, .3), .3, randfn(0, .3)))
 	, func(e: Dictionary) -> void:
 		tail.queue_free(); if not e.dead: return
-		var b := v2(s.p); snd("rocket_hit", b, 1, randf_range(.92, 1.08)); g.horde.blast(b, 3.9, dmg); disc("rocket_front", b, 5.2, .55); g.fx.scorch(b.x, b.y, 1.9); g.fx.sparks(s.p, Vector3.UP * .6, 30, Color(1, .7, .35), 14))
+		var b := v2(s.p); snd("rocket_hit", b, 1, randf_range(.92, 1.08)); g.horde.blast(b, under(3.9, s.p.y), dmg, true, s.p.y < 1.6)
+		if s.p.y < 1.6: disc("rocket_front", b, 5.2, .55); g.fx.scorch(b.x, b.y, 1.9)
+		else: g.fx.boom(s.p, 2.6); Sfx.hit("boom", b, 1)
+		g.fx.sparks(s.p, Vector3.UP * .6, 30, Color(1, .7, .35), 14))
 	live.back().extra = tail
 ## One slow, heavy bolt. What it touches melts; what stands near gets splashed.
 func plasma(u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("plasma", v2(m), -1, randf_range(.96, 1.04)); g.shake(.28); g.fx.flash(m, Color(.25, 1, .5), 6, .16, 10)
-	var n := Vfx.node("plasma_bolt", mesh.ball); add_child(n); n.position = m; n.scale = Vector3.ONE * .2; var tail := Vfx.node("plasma_tail"); add_child(tail); var s := {p = m, gone = 0.0}
+	var n := Vfx.node("plasma_bolt", mesh.ball); add_child(n); n.position = m; n.scale = Vector3.ONE * .2; var tail := Vfx.node("plasma_tail"); add_child(tail); var s := {p = m, far = 0.0}; var f := fw(u); var high := tilted; var flat := v2(f).length()
 	run_on(n, 1.8, func(e: Dictionary, d: float) -> void:
-		var go := 21 * d; var a := v2(s.p); var r := reach(a, u, go + .15); var far: float = r[0]; var h := hits(a, u, far, .16)
+		var go := 21 * d; var a := v2(s.p); var r := reach(a, u, go * flat + .15, s.p.y if high else INF); var far: float = r[0]; var h := hits(a, u, far, .16, s.p.y if high else INF)
 		if h.size() > 0: far = h[0][0]; e.dead = true; hurt(h[0][1], dmg, u, "beam"); e.hit = h[0][1]
-		elif r[1] != null or r[2]: e.dead = true; if r[2]: g.prop_hurt(r[2], dmg)
-		s.p += v3(u, 0) * (maxf(.02, far - .1) if e.dead else go); s.gone += go; n.position = s.p; n.rotation.y += d * 9; tail.global_transform = Vfx.span(s.p - v3(u, 0) * minf(2.2, s.gone), s.p, .02, .2)
+		elif r[1] != null or r[2] or gone(s.p + f * go): e.dead = true; if r[2]: g.prop_hurt(r[2], dmg)
+		s.p += f * (minf(go, maxf(.02, far / flat - .1)) if e.dead else go); s.far += go; n.position = s.p; n.rotation.y += d * 9; tail.global_transform = Vfx.span(s.p - f * minf(2.2, s.far), s.p, .02, .2)
 		if randf() < d * 60: g.fx.spawn(g.fx.glow, s.p, Vector3(randfn(0, 1), randfn(.4, 1), randfn(0, 1)), .03, .35, Color(.3, 1, .5), 2, .05, 0, 0, 0, 2)
 	, func(e: Dictionary) -> void:
 		tail.queue_free(); if not e.dead: return
-		var b := v2(s.p); snd("plasma_hit", b, 0, randf_range(.93, 1.08)); g.shake(.3); g.fx.flash(s.p, Color(.25, 1, .5), 8, .28, 12); vis("plasma_burst", Transform3D(Basis.from_scale(Vector3.ONE * 2.5), v3(b, .5)), .5, Color.WHITE, 1, mesh.ball); disc("plasma_melt", b, 1.9, 4.5)
+		var b := v2(s.p); snd("plasma_hit", b, 0, randf_range(.93, 1.08)); g.shake(.3); g.fx.flash(s.p, Color(.25, 1, .5), 8, .28, 12); vis("plasma_burst", Transform3D(Basis.from_scale(Vector3.ONE * 2.5), v3(b, maxf(.5, s.p.y) if high else .5)), .5, Color.WHITE, 1, mesh.ball); if s.p.y < 1.6: disc("plasma_melt", b, 1.9, 4.5)
 		for o: Horde.Mon in g.horde.near(b, 5.0):
-			var l: float = o.p.distance_to(b) - o.k.r; if o.dead or l > 2.7 or o == e.get("hit") or not g.level.sees(b, o.p): continue
+			var l: float = o.p.distance_to(b) - o.k.r; if o.dead or l > under(2.7, s.p.y) or o == e.get("hit") or not g.level.sees(b, o.p): continue
 			hurt(o, dmg * .55 * (1 - .5 * maxf(0, l) / 2.7), (o.p - b).normalized(), "blast", .3); o.burn = maxf(o.burn, 2.5); o.scald = maxf(o.scald, 45)
-		g.props_blast(b, 2.2))
+		g.props_blast(b, under(2.2, s.p.y)))
 	live.back().extra = tail
 ## Ball lightning. It wanders forward and reaches for whatever is nearest. The trigger takes the payment.
 func orb(u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("orb", v2(m), -2); g.shake(.2); g.fx.flash(m, Color(.4, .55, 1), 6, .2, 10); g.fx.spray(g.player.tip() - v3(u, 0) * .6, Vector3(0, -.4, 0), 5, 1.5, false, .3, .03)
-	var n := Vfx.node("orb_core"); add_child(n); n.position = m; n.scale = Vector3.ONE * .55; var s := {p = m, bite = .1}
+	var n := Vfx.node("orb_core"); add_child(n); n.position = m; n.scale = Vector3.ONE * .55; var s := {p = m, bite = .1}; var f := fw(u)
 	run_on(n, 5.5, func(e: Dictionary, d: float) -> void:
 		var go := 4.6 * d; var r: Array = g.level.ray(v2(s.p), u, go + .45); if not r.is_empty() and r[0] < go + .45: e.t = maxf(e.t, e.life - .35)
-		else: s.p += v3(u, 0) * go
+		else: s.p += f * go; s.p.y = clampf(s.p.y, .5, minf(3.2, g.level.top() - .5)) # it hangs where things can feel it
 		n.position = s.p + Vector3(0, .12 * sin(e.t * 7), 0); n.set_instance_shader_parameter("amt", minf(1, (e.life - e.t) * 3)); s.bite -= d; if s.bite > 0: return
 		s.bite = .17; g.fx.flash(s.p, Color(.4, .55, 1), 3.5, .16, 9); var near_: Array = g.horde.near(v2(s.p), 6.5).filter(func(o: Horde.Mon) -> bool: return not o.dead and o.p.distance_to(v2(s.p)) < 4.8 + o.k.r and g.level.sees(v2(s.p), o.p)); near_.sort_custom(func(a: Horde.Mon, b: Horde.Mon) -> bool: return a.p.distance_squared_to(v2(s.p)) < b.p.distance_squared_to(v2(s.p)))
 		if near_.size() > 0: snd("orb_zap", v2(s.p), -9, randf_range(.85, 1.2), .06)
@@ -445,46 +488,49 @@ func orb(u: Vector2, m: Vector3, dmg: float) -> void:
 	, func(_e: Dictionary) -> void: g.fx.flash(s.p, Color(.5, .65, 1), 6, .2, 10); g.fx.sparks(s.p, Vector3.UP * .4, 18, Color(.5, .65, 1), 8); snd("orb_zap", v2(s.p), -2, .6))
 ## Charged by holding the trigger, then everything in the line is hit at once.
 func ion(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
-	g.player.spin = 0; snd("ion", p, 1); g.shake(.6); g.fx.flash(m, Color(.4, .5, 1), 9, .2, 14); g.player.push -= u * 5; var w: Array = g.level.ray(p, u, 40); var far: float = w[0] if not w.is_empty() else 40.0
+	g.player.spin = 0; snd("ion", p, 1); g.shake(.6); g.fx.flash(m, Color(.4, .5, 1), 9, .2, 14); g.player.push -= u * 5; var w: Array = g.level.ray(p, u, 40); var far: float = w[0] if not w.is_empty() else 40.0; if limit() < far: far = limit(); w = [far, Vector2()]
 	for h: Array in hits(p, u, far, .28): hurt(h[1], dmg, u * 1.6, "blast" if h[1].k.mass < 5 else "beam", .3); if not h[1].dead: h[1].push += u * 9 / sqrt(h[1].k.mass)
 	for i in 6:
 		var q: Array = g.props_hit(p, u, far)
 		if q.is_empty(): break
 		g.prop_hurt(q[1], dmg)
-	var b := v3(p + u * far, m.y); line("ion_lance", m, b, .2, .55, Color.WHITE, m.distance_to(b)); var k := 1.0
-	while k < m.distance_to(b): vis("ion_ring", face(m + v3(u, 0) * k, v3(u, 0)), .3 + k * .025, Color.WHITE, 1, mesh.hoop); g.fx.flash(m + v3(u, 0) * k, Color(.35, .5, 1), 2.2, .16, 6); k += 2.6
+	var b := v3(p + u * far, hy(far) if tilted else m.y); var f := (b - m).normalized(); line("ion_lance", m, b, .2, .55, Color.WHITE, m.distance_to(b)); var k := 1.0
+	while k < m.distance_to(b): vis("ion_ring", face(m + f * k, f), .3 + k * .025, Color.WHITE, 1, mesh.hoop); g.fx.flash(m + f * k, Color(.35, .5, 1), 2.2, .16, 6); k += 2.6
 	if not w.is_empty(): g.fx.sparks(b, v3(w[1], .4), 24, Color(.6, .75, 1), 12); board("hole_snap", b, 1.1, .3); g.fx.scorch(b.x - u.x * .2, b.z - u.y * .2, .8)
 ## Molten metal at full automatic. It splashes, it clings, and the floor takes a while to cool.
 func magma(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("magma", p, -6, randf_range(.94, 1.06), .04); g.shake(.12); g.fx.flash(m, Color(1, .35, .05), 4.2, .05); board("magma_spit", m, randf_range(.3, .45), .11); var r := reach(p, u, 24); var h := hits(p, u, r[0], .1)
 	if h.size() > 0: r[0] = h[0][0]; hurt(h[0][1], dmg, u)
 	elif r[2]: g.prop_hurt(r[2], dmg)
-	var at: Vector2 = p + u * r[0]; line("magma_slug", m, v3(at, 1.0), .075, .1); g.fx.flash(v3(at), Color(1, .4, .06), 1.6, .08, 4)
-	for o: Horde.Mon in g.horde.near(at, 2.6): if not o.dead and o.p.distance_to(at) < 1.0 + o.k.r: o.burn = maxf(o.burn, 2.0); o.scald = maxf(o.scald, 40 * g.player.power); if h.is_empty() or o != h[0][1]: hurt(o, dmg * .35, (o.p - at).normalized() * .3, "fire")
-	if randf() < .5: g.fx.sparks(v3(at), v3(-u * .5, .6), 4, Color(1, .5, .1), 7)
-	if randf() < .22: var o := at - u * .15 + Vector2(randfn(0, .4), randfn(0, .4)); if not g.level.solid(o.x, o.y): disc("magma_drop", o, randf_range(.35, .75), 3.6); pools.append([o, .6, 2.0, true])
+	var at: Vector2 = p + u * r[0]; line("magma_slug", m, pt(at), .075, .1); g.fx.flash(pt(at), Color(1, .4, .06), 1.6, .08, 4)
+	var hot := pt(at).y
+	for o: Horde.Mon in g.horde.near(at, 2.6): if not o.dead and hot < tall(o) + 1 and o.p.distance_to(at) < 1.0 + o.k.r: o.burn = maxf(o.burn, 2.0); o.scald = maxf(o.scald, 40 * g.player.power); if h.is_empty() or o != h[0][1]: hurt(o, dmg * .35, (o.p - at).normalized() * .3, "fire")
+	if randf() < .5: g.fx.sparks(pt(at), v3(-u * .5, .6), 4, Color(1, .5, .1), 7)
+	if randf() < .22 and pt(at).y < 2: var o := at - u * .15 + Vector2(randfn(0, .4), randfn(0, .4)); if not g.level.solid(o.x, o.y): disc("magma_drop", o, randf_range(.35, .75), 3.6); pools.append([o, .6, 2.0, true])
 ## Streams stay attached to the muzzle between ticks, so they are placed every frame.
 func streams(d: float) -> void:
-	var pl: Player = g.player; var s: Dictionary = pl.st(); var id: String = pl.w().id; var on: float = s.on if pl.hp > 0 else 0.0; var a := v3(pl.aim, 0); var m := pl.tip()
+	var pl: Player = g.player; var s: Dictionary = pl.st(); var id: String = pl.w().id; var on: float = s.on if pl.hp > 0 else 0.0; var m := pl.tip(); sight(m); var a := fw(pl.aim)
 	spew(d, m, a, on if id == "crematory" else 0.0)
 	for i in 2:
 		var n: Node3D = breath[i]; n.visible = id == "winter" and on > .03
-		if n.visible: var r: Array = reach(pl.p, pl.aim, 8.2); n.global_transform = Vfx.span(m, m + a.rotated(Vector3.UP, (i - .5) * .09) * maxf(1.2, r[0]) * (.3 + .7 * on) + Vector3.DOWN * .3, .06, 1.5); n.set_instance_shader_parameter("amt", on); n.set_instance_shader_parameter("sd", i * 5.1)
+		if n.visible: var r: float = minf(8.2, reach(pl.p, pl.aim, 8.2)[0]) / maxf(.3, v2(a).length()); n.global_transform = Vfx.span(m, m + a.rotated(Vector3.UP, (i - .5) * .09) * maxf(1.2, minf(r, 8.2)) * (.3 + .7 * on) + Vector3.DOWN * .3, .06, 1.5); n.set_instance_shader_parameter("amt", on); n.set_instance_shader_parameter("sd", i * 5.1)
 	var seg: Array = get_meta("seg", []); var lit: bool = id == "sunline" and on > .3 and s.since < .1 and pl.hp > 0
 	for i in 4:
 		beams[i].visible = lit and i < seg.size(); kiss[i].visible = beams[i].visible
 		if lit and i < seg.size():
-			var p0 := m if i == 0 else v3(seg[i][0]); var p1 := v3(seg[i][1])
-			if i == 0: var f: Array = g.level.ray(pl.p, pl.aim, 30); p1 = v3(pl.p + pl.aim * (f[0] if not f.is_empty() else 30.0))
+			var p0 := m if i == 0 else v3(seg[i][0], seg[i][2]); var p1 := v3(seg[i][1], seg[i][3])
+			if i == 0: var f: Array = g.level.ray(pl.p, pl.aim, 30); p1 = pt(pl.p + pl.aim * minf(limit(), f[0] if not f.is_empty() else 30.0))
 			beams[i].global_transform = Vfx.span(p0, p1, .15); beams[i].set_instance_shader_parameter("amt", p0.distance_to(p1) * .1); kiss[i].global_transform = Transform3D(Basis.from_scale(Vector3.ONE * .6), p1)
 	var up: bool = id == "ion" and pl.hp > 0 and pl.spin > .02; draw_in.visible = up
 	if up: draw_in.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * (.75 - .35 * pl.spin)), m); draw_in.set_instance_shader_parameter("amt", pl.spin); if pl.spin < .15: snd("ion_up", pl.p, -7, 1, .7)
 	var gr: bool = id == "grinder" and pl.hp > 0 and s.heat > .15; haze.visible = gr
 	if gr: haze.global_transform = face(m - a * .3, a) * Transform3D(Basis(), Vector3()); haze.set_instance_shader_parameter("amt", s.heat)
+	tilted = false
 ## ---------- artifacts ----------
 var sewn: Array = [] # monsters the Red Thread runs through
 var sewing := false
 ## What one of them feels, all of them feel.
+
 func share(m: Horde.Mon, dmg: float, how: String) -> void:
 	if sewing or not m in sewn: return
 	sewing = true

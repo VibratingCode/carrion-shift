@@ -736,6 +736,7 @@ func pad_read(d: float) -> Array:
 		var f := ahead(); mark = aim_help(f, .2 * opt.assist); var off := f.angle_to(mark.p - player.p) if mark else 9.0; var easy := lerpf(1.0, .5, opt.assist) if absf(off) < .12 else 1.0
 		turn_to(Vector2(b.x * absf(b.x) * 4.4, b.y * absf(b.y) * 2.4) * lerpf(.4, 1.6, opt.look) * easy * d)
 		if mark and absf(off) < .2 and (b.length() > .05 or a.length() > .2): look.x -= off * minf(1, d * 2.6 * opt.assist) # leans towards what you are nearly pointing at
+		if mark and absf(off) < .2 and absf(b.y) < .05: var up := atan2(mark.y + (mark.lib.meta.h as float) * mark.size * .6 - cam.position.y, (mark.p - Vector2(cam.position.x, cam.position.z)).length()); if absf(up - look.y) < .35: look.y = lerpf(look.y, up, minf(1, d * 3 * opt.assist))
 		pad_aim = f; var q := point_at(); player.target = mark.p if mark and absf(off) < .09 * opt.assist else q; var go := want_dash; want_dash = false
 		return [f * -a.y + Vector2(-f.y, f.x) * a.x, Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT) > .25, Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_LEFT) > .4, go]
 	var turn := func(v: Vector2) -> Vector2: return (Vector2(1, -1) * v.x + Vector2(1, 1) * v.y) / sqrt(2)
@@ -825,6 +826,18 @@ func point_at() -> Vector2:
 	for m in horde.mons:
 		var v := m.p - o; var t := v.dot(f); if not m.dead and t > least - .5 and t < far and absf(v.cross(f)) < m.k.r + .12: far = t
 	return o + f * maxf(least, far)
+## The same in three dimensions: a body near the crosshair, or else the wall, floor or ceiling behind it.
+func aim_point() -> Vector3:
+	var f := ahead(); var o := Vector2(cam.position.x, cam.position.z); var skip := 0.0 if seen() == 2 else maxf(0, (player.p - o).dot(f)); var k := tan(look.y); var far := 40.0
+	var w := level.ray(o + f * skip, f, far); if not w.is_empty(): far = w[0] + skip
+	if k < -.001: far = minf(far, cam.position.y / -k)
+	elif k > .001: far = minf(far, (level.top() - cam.position.y) / k)
+	var y := cam.position.y + k * far; var best := far + 1.0
+	for m in horde.mons:
+		var v := m.p - o; var t := v.dot(f); if m.dead or m.y < -3 or t < skip + .3 or t > best or absf(v.cross(f)) > m.k.r + .2: continue
+		var h: float = m.y + (m.lib.meta.h as float) * m.size; var at := cam.position.y + k * t
+		if at < h + .7 + .03 * t and at > m.y - .8: best = t; far = t; y = clampf(at, m.y + .15 * (h - m.y), m.y + .88 * (h - m.y))
+	return Vector3(o.x + f.x * far, y, o.y + f.y * far)
 func view_cam(d: float) -> void:
 	if chase.on: chase.view(); return
 	var n := seen(); var f := ahead(); var r := Vector2(-f.y, f.x); var j := shaken * shaken; var t := elapsed * 34; var p := player.p
@@ -950,7 +963,7 @@ func script_run() -> void:
 			survival(); await wait(1); god = false; player.hurt(9999, player.p + Vector2(1, 0)); await wait(1); await snap("flow_dead"); await wait(2.4); ok.call("death ends run", state == "end"); retry(); await wait(.3); ok.call("retry", state == "play" and player.hp == player.top)
 			to_title(); await wait(.3); ok.call("title", state == "title")
 		"arms": await try_arms()
-		"fade", "flame", "misc", "speed", "out", "limbs", "climb", "legs", "ride_truck", "ride_bird", "boss_maw", "boss_forkman", "boss_drain", "boss_stoker", "boss_voice", "boss_matriarch": await Trials.go(self, part)
+		"fade", "flame", "aim1", "aim2", "misc", "speed", "out", "limbs", "climb", "legs", "ride_truck", "ride_bird", "boss_maw", "boss_forkman", "boss_drain", "boss_stoker", "boss_voice", "boss_matriarch": await Trials.go(self, part)
 		"w0", "w1", "w2", "w3", "w4": for i in Arms.LIST.size(): if Arms.LIST[i].group + int(Arms.LIST[i].id in ["plasma", "orb", "ion", "magma"]) == int(part[1]): await try_gun(i)
 		"gear": for e in ["clock", "heart", "eye", "nailer"]: await try_gear(e)
 		"gear2": for e in ["coil", "butcher", "bulwark", "carapace", "echo"]: await try_gear(e)

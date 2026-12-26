@@ -301,7 +301,24 @@ const helmet=(C,E,both,H)=>{
 const face=(C,E,both,H)=>{ // bare head, colour 5 is skin
   E('head',[0,1.69,.03],[.098,.128,.115],5,{k:.03});E('head',[0,1.63,.08],[.07,.06,.07],5,{k:.04});C('head',[0,1.71,.13],[0,1.665,.158],.014,.02,5,{k:.02});
   both(s=>{E('head',[.04*s,1.712,.125],[.02,.012,.014],6,{k:.004});E('head',[.1*s,1.69,.03],[.018,.035,.025],5,{k:.015});C('head',[.06*s,1.735,.125],[.018*s,1.732,.137],.009,.009,7,{k:.008})})};
-creature('marine',BODY,[[.075,.085,.08,.35],[.2,.22,.2,.6],[.4,.03,.02,.6],[1,.28,.05,.8,1],[.03,.03,.033,.4]],trooper(helmet),SHAPE);
+// Only his pressure suit is sculpted: woven cloth (0), rubber bellows and gloves (1). Everything hard is made in scripts/suit.gd.
+creature('marine',BODY,[[.052,.056,.06,.12],[.03,.031,.034,.62]],(C,E,both)=>{
+  const H={k:.018},J={k:.03};
+  E('root',[0,.985,0],[.155,.115,.12],0,J);E('root',[0,.93,-.035],[.145,.09,.105],0,J);C('root',[0,.93,.02],[0,.88,.0],.07,.06,0,J);
+  C('spine',[0,1.08,.0],[0,1.2,.0],.128,.135,1,J);E('spine',[0,1.36,.01],[.195,.17,.13],0,J);both(s=>{E('spine',[.085*s,1.4,.085],[.09,.07,.06],0,J);E('spine',[.1*s,1.36,-.07],[.09,.12,.07],0,J);C('spine',[.05*s,1.53,-.01],[.2*s,1.47,-.01],.05,.055,0,J)});
+  C('spine',[0,1.48,0],[0,1.6,.015],.072,.066,1,H);E('head',[0,1.70,.015],[.1,.125,.12],0,H);
+  both((s,L)=>{const h=s>0?[.1,1.2,.52]:[-.17,1.17,.24],e=[.33*s,1.2,.1],m=t=>[lerp(e[0],h[0],t),lerp(e[1],h[1],t),lerp(e[2],h[2],t)];
+   E('a'+L,[.262*s,1.45,0],[.082,.08,.082],1,J);C('a'+L,[.27*s,1.42,.0],[.31*s,1.27,.07],.062,.055,0,J);E('a'+L,[.285*s,1.37,.045],[.055,.075,.05],0,J);
+   E('f'+L,e,[.056,.056,.056],1,J);C('f'+L,e,m(.35),.054,.056,0,H);C('f'+L,m(.35),m(.82),.055,.036,0,H);
+   // glove: palm, four fingers closed round a grip, thumb over the top
+   const d=[h[0]-e[0],h[1]-e[1],h[2]-e[2]],l=Math.hypot(...d),u=d.map(v=>v/l),n=Math.hypot(u[0],u[2]),r=[u[2]/n*s,0,-u[0]/n*s],q=(a,b,c)=>[h[0]+u[0]*a+r[0]*b,h[1]+u[1]*a+c,h[2]+u[2]*a+r[2]*b],G={k:.008};
+   C('f'+L,m(.8),q(-.03,0,0),.038,.036,1,H);E('f'+L,q(-.005,.008,0),[.036,.044,.044],1,{k:.012});
+   for(let i=0;i<4;i++){const y=.034-i*.0225;C('f'+L,q(.02,.024,y),q(.062,.018,y),.0135,.013,1,G);C('f'+L,q(.062,.018,y),q(.066,-.022,y),.013,.012,1,G);C('f'+L,q(.066,-.022,y),q(.034,-.034,y),.012,.011,1,G)}
+   C('f'+L,q(-.01,-.012,.034),q(.03,-.034,.05),.016,.014,1,G);C('f'+L,q(.03,-.034,.05),q(.058,-.03,.042),.0135,.012,1,G);
+   C('t'+L,[.105*s,.93,0],[.128*s,.56,.028],.098,.068,0,J);E('t'+L,[.125*s,.8,.03],[.08,.14,.085],0,J);C('t'+L,[.12*s,.78,-.04],[.125*s,.62,-.025],.055,.045,0,J);
+   E('s'+L,[.13*s,.52,.03],[.068,.07,.068],1,J);C('s'+L,[.13*s,.48,.025],[.13*s,.14,-.02],.06,.046,0,J);E('s'+L,[.13*s,.36,-.03],[.052,.1,.055],0,J);
+   C('k'+L,[.13*s,.15,-.02],[.13*s,.08,-.015],.052,.055,1,H);C('k'+L,[.13*s,.06,-.03],[.135*s,.045,.12],.05,.042,1,H)});
+ },SHAPE);
 // Medic: white shell, red crosses, a satchel.
 creature('medic',BODY,[[.12,.14,.15,.35],[.75,.76,.74,.6],[.6,.02,.02,.5],[.1,.8,1,.8,1],[.06,.07,.08,.4]],trooper(helmet,(C,E,both,H)=>{
   C('spine',[0,1.31,.225],[0,1.45,.2],.024,.024,2,{k:.005});C('spine',[-.07,1.385,.215],[.07,1.385,.215],.024,.024,2,{k:.005});C('head',[0,1.8,.1],[0,1.84,.02],.02,.02,2,H);C('head',[-.05,1.835,.05],[.05,1.835,.05],.02,.02,2,H);
@@ -418,7 +435,7 @@ function boneTexture(sp,rows=FR){
 }
 
 // Triangle targets per level of detail: hi is what you fight, lo is shadows and far crowds.
-const CELLS={husk:[.0135,.034],reaver:[.016,.042],spitter:[.0145,.038],brute:[.022,.058],gnawer:[.0095,.024],skitter:[.0115,.029],matriarch:[.034,.09],nest:[.024,.06],marrow:[.0125,.034],marine:[.0115,.03],medic:[.0115,.03],engineer:[.0115,.03],quarter:[.0115,.03],guard:[.0115,.03],clerk:[.0125,.034],stocker:[.0135,.036],hound:[.0095,.022],lurk:[.0095,.02],grin:[.0125,.034]};
+const CELLS={husk:[.0135,.034],reaver:[.016,.042],spitter:[.0145,.038],brute:[.022,.058],gnawer:[.0095,.024],skitter:[.0115,.029],matriarch:[.034,.09],nest:[.024,.06],marrow:[.0125,.034],marine:[.0082,.03],medic:[.0115,.03],engineer:[.0115,.03],quarter:[.0115,.03],guard:[.0115,.03],clerk:[.0125,.034],stocker:[.0135,.036],hound:[.0095,.022],lurk:[.0095,.02],grin:[.0125,.034]};
 const log=m=>{document.body.append(m,document.createElement('br'))};
 const src='const TAU=Math.PI*2;'+sculpt.toString()+';onmessage=e=>{const r=sculpt(e.data.spec,e.data.cell);postMessage({...r,k:e.data.k},[r.pos.buffer,r.nor.buffer,r.bon.buffer,r.col.buffer,r.idx.buffer])}';
 const url=URL.createObjectURL(new Blob([src]));

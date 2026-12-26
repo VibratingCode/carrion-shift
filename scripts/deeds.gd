@@ -20,6 +20,12 @@ const LIST := {
 	crematory = ["Destroy every nest in a sector within three minutes.", 1, ""],
 	winter = ["Get through a power cut in the yellow rooms without firing a gun.", 1, ""],
 	sunline = ["Kill the Matriarch.", 1, ""],
+	laser = ["Kill 25 monsters from more than ten metres away.", 25, "long shots"],
+	rocket = ["Kill two Brutes within ten seconds.", 1, ""],
+	plasma = ["Kill 30 Spitters.", 30, "Spitters killed"],
+	orb = ["Kill 12 monsters while you have 20 health or less.", 12, "killed near death"],
+	ion = ["Destroy ten nests.", 10, "nests destroyed"],
+	magma = ["Burn 60 monsters to death.", 60, "burned"],
 	clock = ["Hold Grins still with your eyes for 20 seconds in total.", 20, "seconds"],
 	heart = ["Finish wave 5 or later in Holdout with the whole crew standing.", 1, ""],
 	eye = ["Reach wave 10 in Survival.", 10, "best wave"],
@@ -48,6 +54,7 @@ var rage_n := 0
 var bangs: Array[float] = []
 var rush: Array[float] = []
 var hp0 := 0.0
+var felled := -99.0
 func open(id: String) -> bool: return id in FREE or got.has(id)
 func count() -> int: return LIST.keys().filter(open).size()
 func add(id: String, by := 1.0) -> void: best(id, n.get(id, 0.0) + by)
@@ -77,11 +84,18 @@ func equip(p: Player) -> void:
 	for t: String in p.kits: p.kits[t] = 1 if t == kit.tur else 0
 	p.tur = kit.tur
 ## ---------- feats that need more than one line where they happen ----------
-func entered() -> void: low = false; clean = true; quiet = false; bangs.clear(); rush.clear(); hp0 = 9999.0
+func entered() -> void: felled = -99.0; low = false; clean = true; quiet = false; bangs.clear(); rush.clear(); hp0 = 9999.0
 func killed(m: Horde.Mon, how: String) -> void:
 	if m.kind == "brute" and m.state == "stun": add("judge")
 	if m.kind == "matriarch": add("sunline")
 	if m.kind == "grin": add("choir")
+	if m.kind == "spitter": add("plasma")
+	if m.kind == "nest": add("ion")
+	if m.kind == "brute": if g.clock - felled < 10: add("rocket")
+	if m.kind == "brute": felled = g.clock
+	if how == "fire": add("magma")
+	if g.player.hp > 0 and g.player.hp <= 20: add("orb")
+	if m.p.distance_to(g.player.p) > 10: add("laser")
 	rush.append(g.clock); while rush[0] < g.clock - 1: rush.pop_front()
 	best("thread", rush.size())
 	if m.y > .3: add("hornet")

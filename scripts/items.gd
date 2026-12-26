@@ -13,6 +13,7 @@ var kiss: Array = []
 var pools: Array = [] # [pos, r, t]
 var tents: Array = []
 var haze: MeshInstance3D
+var draw_in: MeshInstance3D
 var now := 0.0
 var mesh := {}
 func setup(game: Node) -> void:
@@ -20,8 +21,8 @@ func setup(game: Node) -> void:
 	for i in 3: jet.append(keep("fire_jet"))
 	for i in 2: breath.append(keep("ice_breath"))
 	for i in 4: beams.append(keep("sun_beam")); kiss.append(keep("sun_kiss"))
-	haze = keep("grind_haze", Forge.rod(.11, .5))
-	mesh = {mine = Arms.mine_mesh(), saw = Forge.plate(Forge.disc_outline(.17, 16, .035, .12), .01, .002), sawdisc = Forge.lathe([[.0, 0], [.0, .23]], 40), dart = Forge.vase([[-.09, .002], [-.05, .022], [.03, .016], [.12, .001]], 16, 14), fang = Forge.horn(Vector3(0, 0, -.12), Vector3(0, .02, .05), Vector3(0, 0, .2), .03), wall = Forge.grid(4, 64, func(a: float, b: float) -> Vector3: return Vector3(cos(-b * TAU), a, sin(-b * TAU))), shell = Forge.vase([[-.13, .03], [-.1, .06], [.05, .06], [.15, .002]], 24, 24), pup = Forge.vase([[-.07, .02], [-.05, .035], [.04, .03], [.08, .002]], 16, 16), ball = Forge.ball(1.0, Vector3.ONE, 48), glob = Forge.ball(.17, Vector3.ONE, 28), nail = Forge.lathe([[-.14, 0], [-.14, .022], [-.125, .022], [-.12, .008], [.1, .008], [.15, 0]], 10), spike = Forge.lathe([[0, .13], [.5, .1], [1.0, 0]], 6), arm = tentacle()}
+	draw_in = keep("ion_draw"); haze = keep("grind_haze", Forge.rod(.11, .5))
+	mesh = {mine = Arms.mine_mesh(), saw = Forge.plate(Forge.disc_outline(.17, 16, .035, .12), .01, .002), sawdisc = Forge.lathe([[.0, 0], [.0, .23]], 40), dart = Forge.vase([[-.09, .002], [-.05, .022], [.03, .016], [.12, .001]], 16, 14), fang = Forge.horn(Vector3(0, 0, -.12), Vector3(0, .02, .05), Vector3(0, 0, .2), .03), wall = Forge.grid(4, 64, func(a: float, b: float) -> Vector3: return Vector3(cos(-b * TAU), a, sin(-b * TAU))), shell = Forge.vase([[-.13, .03], [-.1, .06], [.05, .06], [.15, .002]], 24, 24), pup = Forge.vase([[-.07, .02], [-.05, .035], [.04, .03], [.08, .002]], 16, 16), ball = Forge.ball(1.0, Vector3.ONE, 48), glob = Forge.ball(.17, Vector3.ONE, 28), nail = Forge.lathe([[-.14, 0], [-.14, .022], [-.125, .022], [-.12, .008], [.1, .008], [.15, 0]], 10), spike = Forge.lathe([[0, .13], [.5, .1], [1.0, 0]], 6), arm = tentacle(), hoop = Forge.ring(.2, .018, 40)}
 func tentacle() -> ArrayMesh:
 	return Forge.grid(60, 18, func(u: float, v: float) -> Vector3: var r := .26 * pow(1.02 - u, .85) * (1 + .05 * sin(u * 70)); return Vector3(cos(-v * TAU) * r, u * 2.6, sin(-v * TAU) * r))
 func keep(id: String, m: Mesh = null) -> MeshInstance3D: var n := Vfx.node(id, m); n.visible = false; add_child(n); return n
@@ -34,7 +35,7 @@ func reset() -> void:
 		t.n.queue_free()
 		if t.extra: t.extra.queue_free()
 	live.clear(); turrets.clear(); hum.clear(); sewn = []; lures.clear(); pools.clear(); pace = 1; stop_t = 0
-	for q: Array in [jet, breath, beams, kiss, [haze]]: for n: Node3D in q: n.visible = false
+	for q: Array in [jet, breath, beams, kiss, [haze, draw_in]]: for n: Node3D in q: n.visible = false
 ## ---------- small tools ----------
 func run_on(n: Node3D, life: float, tick := Callable(), done := Callable()) -> Dictionary:
 	if n and n.get_parent() == null: add_child(n)
@@ -95,8 +96,14 @@ func fire(q: Dictionary, m: Vector3, side: int, s: Dictionary) -> void:
 		"winter": winter(p, u, dmg)
 		"sunline": sunline(p, u, dmg)
 		"choir": choir(p, u, m, dmg)
+		"laser": laser(p, u.rotated(randfn(0, .008)), m, dmg)
+		"rocket": rocket(u, m, dmg)
+		"plasma": plasma(u, m, dmg)
+		"orb": orb(u, m, dmg)
+		"ion": ion(p, u, m, dmg)
+		"magma": magma(p, u.rotated(randfn(0, .04)), m, dmg * (1 + .3 * s.heat))
 func sisters(p: Vector2, u: Vector2, m: Vector3, dmg: float, side: int) -> void:
-	var c := Color(.55, .75, 1) if side else Color(1, .62, .18); var r := reach(p, u, 26); var h := hits(p, u, r[0])
+	var c := Color(1, .7, .38); var r := reach(p, u, 26); var h := hits(p, u, r[0])
 	snd("pistols", p, -9, 1.18 if side else .92); g.shake(.04); g.fx.casing(m - v3(u, 0) * .35, Vector3(-u.y, 0, u.x) * (1 if side else -1)); g.fx.flash(m, c, 2.6, .05)
 	if h.size() > 0: r[0] = h[0][0]; hurt(h[0][1], dmg, u)
 	elif r[2]: g.prop_hurt(r[2], dmg)
@@ -212,8 +219,8 @@ func ripsaw(u: Vector2, m: Vector3, dmg: float) -> void:
 			var free: Array = o.lib.limbs.filter(func(l: Array) -> bool: return (int(l[0]) & o.mask) == 0 and (l[2] as String).begins_with("f"))
 			if not o.dead and o.k.mass < 5 and free.size() > 0 and randf() < .3: g.horde.sever(o, free.pick_random(), v3(w * 4, 3)))
 func hornet(u: Vector2, m: Vector3, dmg: float, s: Dictionary) -> void:
-	snd("hornet", v2(m), -13, randf_range(.9, 1.15)); var a := (int(s.n) % 3) * TAU / 3 + PI / 2; m += Vector3(-u.y, 0, u.x) * cos(a) * .035 + Vector3.UP * sin(a) * .035; g.fx.flash(m, Color(1, .7, .1), 1.4, .04, 5)
-	var n := solid(mesh.dart, "g_honey", face(m, v3(u, 0))); var tr := Vfx.node("hornet_helix"); add_child(tr); var st := {p = m, v = v3(u.rotated(randfn(0, .16)), randf_range(-.04, .08)) * 15, o = null, look = 0.0}
+	snd("hornet", v2(m), -13, randf_range(.9, 1.15)); var a := (int(s.n) % 3) * TAU / 3 + PI / 2; m += Vector3(-u.y, 0, u.x) * cos(a) * .035 + Vector3.UP * sin(a) * .035; g.fx.flash(m, Color(1, .8, .55), 1.4, .04, 5)
+	var n := solid(mesh.dart, "chrome", face(m, v3(u, 0))); var tr := Vfx.node("hornet_helix"); add_child(tr); var st := {p = m, v = v3(u.rotated(randfn(0, .16)), randf_range(-.04, .08)) * 15, o = null, look = 0.0}
 	run_on(n, 1.5, func(e: Dictionary, d: float) -> void:
 		st.look -= d
 		if st.look < 0 or (st.o and st.o.dead):
@@ -241,7 +248,7 @@ func rainmaker(m: Vector3, to: Vector2, dmg: float) -> void:
 	snd("rainmaker", v2(m), -3); g.shake(.3); g.fx.flash(m, Color(1, .6, .2), 5, .1); for i in 7: g.fx.puff(m, .2, Color(.5, .45, .4, .35), .9, Vector3(randfn(0, .8), 1.8, randfn(0, .8)))
 	var from := v2(m); to = from + (to - from).limit_length(15); var marks := []
 	for i in 7: var o := to + (Vector2.from_angle(i * TAU / 6) * 2.1 if i < 6 else Vector2()) + Vector2(randfn(0, .25), randfn(0, .25)); marks.append(g.level.slide(o, .3)); var mk := disc("rain_mark", marks[i], .8, 1.0 + i * .07); mk.n.rotation.y = 0
-	var n := solid(mesh.shell, "teal", Transform3D(Basis(), m))
+	var n := solid(mesh.shell, Smith.fin("drab"), Transform3D(Basis(), m))
 	run_on(n, .5, func(e: Dictionary, _d: float) -> void: var k: float = e.t / .5; var a := v3(from.lerp(to, k * .6), m.y + sin(k * PI / 2) * 5.5); var v := a - n.position; n.global_transform = face(a, v if v.length() > .001 else Vector3.UP); g.fx.puff(a, .1, Color(.6, .55, .5, .35), .7)
 	, func(_e: Dictionary) -> void:
 		var top := v3(from.lerp(to, .6), m.y + 5.5); g.fx.flash(top, Color(1, .8, .5), 1.2, .12, 9); snd("rain_split", v2(top), -8)
@@ -250,7 +257,7 @@ func rainmaker(m: Vector3, to: Vector2, dmg: float) -> void:
 			run_on(b, .48 + i * .07, func(e: Dictionary, _d: float) -> void: var k: float = e.t / e.life; var a := top.lerp(v3(at, 0), k) + Vector3.UP * sin(k * PI) * 1.2; var v := a - b.position; b.global_transform = face(a, v if v.length() > .001 else Vector3.DOWN); g.fx.spawn(g.fx.glow, a, Vector3(), .07, .18, Color(1, .5, .1), 2)
 			, func(_f: Dictionary) -> void: vis("rain_ball", Transform3D(Basis.from_scale(Vector3.ONE * 1.25), v3(at, .35)), .75, Color.WHITE, 1, mesh.ball); g.fx.scorch(at.x, at.y, 1.1); g.fx.flash(v3(at, 1), Color(1, .5, .15), 2, .22, 7); snd("rain_hit", at, 0, randf_range(.85, 1.2), .02); g.horde.blast(at, 2.3, dmg, true, false)))
 func limpet(u: Vector2, m: Vector3, dmg: float) -> void:
-	snd("limpet", v2(m), -5); g.fx.flash(m, Color(1, .1, .5), 2, .06); var n := solid(mesh.mine, "gun", face(m, v3(u, 0))); var bulb := MeshInstance3D.new(); bulb.mesh = Forge.ball(.025, Vector3.ONE, 14); bulb.material_override = Forge.mat("g_pink"); bulb.position.z = -.03; n.add_child(bulb)
+	snd("limpet", v2(m), -5); g.fx.flash(m, Color(1, .6, .3), 2, .06); var n := solid(mesh.mine, "gun", face(m, v3(u, 0))); var bulb := MeshInstance3D.new(); bulb.mesh = Forge.ball(.025, Vector3.ONE, 14); bulb.material_override = Smith.fin("l_red"); bulb.position.z = -.03; n.add_child(bulb)
 	var s := {o = null, off = Vector3(), stuck = -1.0, p = m, v = v3(u, 0) * 21 + Vector3.UP * 1.2, ping = null, beep = 0.0}
 	run_on(n, 9.0, func(e: Dictionary, d: float) -> void:
 		if s.stuck < 0:
@@ -267,7 +274,7 @@ func limpet(u: Vector2, m: Vector3, dmg: float) -> void:
 			if s.stuck > 1.45: e.dead = true
 	, func(_e: Dictionary) -> void:
 		if s.ping: s.ping.queue_free()
-		var p := v2(s.p); g.fx.flash(s.p + Vector3.UP, Color(1, .15, .6), 8, .25, 12); vis("limpet_dome", Transform3D(Basis.from_scale(Vector3.ONE * 3.3), v3(p, .2)), .45, Color.WHITE, 1, mesh.ball); snd("limpet_boom", p, 0, randf_range(.9, 1.1)); g.fx.sparks(s.p, Vector3.UP * .5, 26, Color(1, .2, .7), 13); g.fx.scorch(p.x, p.y, 1.3); g.horde.blast(p, 3.3, dmg, true, false))
+		var p := v2(s.p); g.fx.flash(s.p + Vector3.UP, Color(1, .5, .2), 8, .25, 12); vis("limpet_dome", Transform3D(Basis.from_scale(Vector3.ONE * 3.3), v3(p, .2)), .45, Color.WHITE, 1, mesh.ball); snd("limpet_boom", p, 0, randf_range(.9, 1.1)); g.fx.sparks(s.p, Vector3.UP * .5, 26, Color(1, .55, .2), 13); g.fx.scorch(p.x, p.y, 1.3); g.horde.blast(p, 3.3, dmg, true, false))
 	live.back().tidy = func() -> void: if s.ping: s.ping.queue_free()
 func sinkhole(m: Vector3, to: Vector2, dmg: float) -> void:
 	snd("sinkhole", v2(m), -2); g.shake(.4); g.fx.flash(m, Color(.5, .2, 1), 7, .2, 10); var n := Node3D.new(); add_child(n); n.position = m; var core := solid(mesh.ball, black(), Transform3D()); core.reparent(n, false); core.scale = Vector3.ONE * .13
@@ -318,12 +325,12 @@ func sunline(p: Vector2, u: Vector2, dmg: float) -> void:
 		var b := a + u * l; seg.append([a, b])
 		if randf() < .5: var k := randf_range(minf(1.5, l * .5), l); var c := a + u * k; vis("sun_scar", Transform3D(Basis(Vector3.UP, -u.angle()) * Basis.from_scale(Vector3(.75, 1, .16)), v3(c, .055)), 2.6); g.fx.scorch(c.x, c.y, .16)
 		far -= l; if w.is_empty() or far < 1: break
-		u = u.bounce(w[1]); a = b + w[1] * .06; g.fx.flash(v3(b + w[1] * .3), Color(1, .7, .25), 3, .09, 7); if randf() < .5: g.fx.sparks(v3(b), v3(w[1], .3), 3, Color(1, .8, .3), 8)
+		u = u.bounce(w[1]); a = b + w[1] * .06; g.fx.flash(v3(b + w[1] * .3), Color(1, .15, .08), 3, .09, 7); if randf() < .5: g.fx.sparks(v3(b), v3(w[1], .3), 3, Color(1, .4, .2), 8)
 	set_meta("seg", seg)
 ## Sound goes through walls. Every verse a thing hears is counted, and the fourth one shakes it apart.
 var hum := {}
 func choir(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
-	snd("choir", p, -2, randf_range(.97, 1.03)); g.shake(.12); g.fx.flash(m, Color(1, .7, .25), 3.5, .12, 8)
+	snd("choir", p, -2, randf_range(.97, 1.03)); g.shake(.12); g.fx.flash(m, Color(.8, .88, 1), 2.0, .1, 8)
 	for y: float in [.25, .75, 1.25]: vis("choir_wave", Transform3D(Basis(Vector3.UP, -u.angle()) * Basis.from_scale(Vector3(11, 1, 11)), v3(p, y)), .5)
 	for o: Horde.Mon in g.horde.near(p, 13):
 		var t: Vector2 = o.p - p; if o.dead or t.length() - o.k.r > 10.5 or absf(t.angle_to(u)) > .4 + o.k.r / maxf(t.length(), .5): continue
@@ -334,6 +341,84 @@ func verse(o: Horde.Mon, n: int) -> void:
 	if hum[o] < 4: return
 	hum.erase(o); var c := chest(o); board("choir_burst", c, 1.5 + o.k.r, .42); snd("choir_burst", o.p, -1, randf_range(.9, 1.15), .05); hurt(o, 240 * g.player.power, Vector2(randfn(0, 1), randfn(0, 1)).normalized(), "blast", .8)
 	for q: Horde.Mon in g.horde.near(o.p, 3.4): if q != o and not q.dead and q.p.distance_to(o.p) < 2.4 + q.k.r: hum[q] = mini(3, hum.get(q, 0) + 1); hurt(q, 45 * g.player.power, (q.p - o.p).normalized())
+## ---------- second issue ----------
+## A pulse: there and gone. Burns through three bodies, or one wall.
+func laser(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
+	snd("laser", p, -8, randf_range(.96, 1.05)); g.shake(.05); g.fx.flash(m, Color(1, .1, .05), 2.6, .06); var r := reach(p, u, 34); var end: float = r[0]; var left := 3
+	for h: Array in hits(p, u, r[0]):
+		var c := v3(p + u * h[0], chest(h[1]).y); hurt(h[1], dmg, u * .3, "beam"); board("laser_burn", c, .3, .22); g.fx.puff(c, .1, Color(.2, .04, .03, .5), .5); left -= 1; dmg *= .85
+		if left <= 0: end = h[0]; break
+	var at := v3(p + u * end)
+	if left > 0:
+		if r[2]: g.prop_hurt(r[2], dmg)
+		board("laser_burn", at, .38, .5); if r[1] != null: g.fx.sparks(at, v3(r[1], .3), 4, Color(1, .3, .15), 6)
+	line("laser_bolt", m, at, .055, .16); g.fx.flash(at, Color(1, .12, .06), 1.6, .08, 4)
+## Leaves slowly, arrives fast. Anything standing behind you gets the back end of it.
+func rocket(u: Vector2, m: Vector3, dmg: float) -> void:
+	var p: Vector2 = g.player.p; snd("rocket", p, -1); g.shake(.35); g.fx.flash(m, Color(1, .65, .3), 5, .12, 10); var back := v3(p - u * .75, 1.5)
+	for i in 9: g.fx.puff(back, .24, Color(.42, .4, .37, .45), .9, v3(-u * randf_range(2, 7) + Vector2(randfn(0, .8), randfn(0, .8)), randf_range(-.4, .8)))
+	for o: Horde.Mon in cone(p, -u, 2.6, .5): hurt(o, 55 * g.player.power, -u, "fire"); o.burn = maxf(o.burn, 2.0); o.scald = maxf(o.scald, 30)
+	var n := solid(mesh.pup, Smith.fin("drab"), face(m, v3(u, 0))); n.scale = Vector3.ONE * 1.7; var tail := Vfx.node("rocket_plume"); add_child(tail); var s := {p = m, v = 7.0}
+	run_on(n, 2.4, func(e: Dictionary, d: float) -> void:
+		s.v = minf(34, s.v + 70 * d); var go: float = s.v * d; var a := v2(s.p); var r := reach(a, u, go + .1); var far: float = r[0]
+		var h := hits(a, u, far, .1); if h.size() > 0: far = minf(far, h[0][0]); e.dead = true; hurt(h[0][1], dmg * .5, u, "blast")
+		elif r[1] != null or r[2]: e.dead = true
+		s.p += v3(u, 0) * minf(go, maxf(.02, far - .05 if e.dead else go)); n.position = s.p; tail.global_transform = Vfx.span(s.p - v3(u, 0) * (.5 + s.v * .03), s.p, .11)
+		g.fx.puff(s.p - v3(u, 0) * .3, .13, Color(.55, .53, .5, .4), .8, Vector3(randfn(0, .3), .3, randfn(0, .3)))
+	, func(e: Dictionary) -> void:
+		tail.queue_free(); if not e.dead: return
+		var b := v2(s.p); snd("rocket_hit", b, 1, randf_range(.92, 1.08)); g.horde.blast(b, 3.9, dmg); disc("rocket_front", b, 5.2, .55); g.fx.scorch(b.x, b.y, 1.9); g.fx.sparks(s.p, Vector3.UP * .6, 30, Color(1, .7, .35), 14))
+	live.back().extra = tail
+## One slow, heavy bolt. What it touches melts; what stands near gets splashed.
+func plasma(u: Vector2, m: Vector3, dmg: float) -> void:
+	snd("plasma", v2(m), -1, randf_range(.96, 1.04)); g.shake(.28); g.fx.flash(m, Color(.25, 1, .5), 6, .16, 10)
+	var n := Vfx.node("plasma_bolt", mesh.ball); add_child(n); n.position = m; n.scale = Vector3.ONE * .2; var tail := Vfx.node("plasma_tail"); add_child(tail); var s := {p = m, gone = 0.0}
+	run_on(n, 1.8, func(e: Dictionary, d: float) -> void:
+		var go := 21 * d; var a := v2(s.p); var r := reach(a, u, go + .15); var far: float = r[0]; var h := hits(a, u, far, .16)
+		if h.size() > 0: far = h[0][0]; e.dead = true; hurt(h[0][1], dmg, u, "beam"); e.hit = h[0][1]
+		elif r[1] != null or r[2]: e.dead = true; if r[2]: g.prop_hurt(r[2], dmg)
+		s.p += v3(u, 0) * (maxf(.02, far - .1) if e.dead else go); s.gone += go; n.position = s.p; n.rotation.y += d * 9; tail.global_transform = Vfx.span(s.p - v3(u, 0) * minf(2.2, s.gone), s.p, .02, .2)
+		if randf() < d * 60: g.fx.spawn(g.fx.glow, s.p, Vector3(randfn(0, 1), randfn(.4, 1), randfn(0, 1)), .03, .35, Color(.3, 1, .5), 2, .05, 0, 0, 0, 2)
+	, func(e: Dictionary) -> void:
+		tail.queue_free(); if not e.dead: return
+		var b := v2(s.p); snd("plasma_hit", b, 0, randf_range(.93, 1.08)); g.shake(.3); g.fx.flash(s.p, Color(.25, 1, .5), 8, .28, 12); vis("plasma_burst", Transform3D(Basis.from_scale(Vector3.ONE * 2.5), v3(b, .5)), .5, Color.WHITE, 1, mesh.ball); disc("plasma_melt", b, 1.9, 4.5)
+		for o: Horde.Mon in g.horde.near(b, 5.0):
+			var l: float = o.p.distance_to(b) - o.k.r; if o.dead or l > 2.7 or o == e.get("hit") or not g.level.sees(b, o.p): continue
+			hurt(o, dmg * .55 * (1 - .5 * maxf(0, l) / 2.7), (o.p - b).normalized(), "blast", .3); o.burn = maxf(o.burn, 2.5); o.scald = maxf(o.scald, 45)
+		g.props_blast(b, 2.2))
+	live.back().extra = tail
+## Ball lightning. It wanders forward and reaches for whatever is nearest. The trigger takes the payment.
+func orb(u: Vector2, m: Vector3, dmg: float) -> void:
+	snd("orb", v2(m), -2); g.shake(.2); g.fx.flash(m, Color(.4, .55, 1), 6, .2, 10); g.fx.spray(g.player.tip() - v3(u, 0) * .6, Vector3(0, -.4, 0), 5, 1.5, false, .3, .03)
+	var n := Vfx.node("orb_core"); add_child(n); n.position = m; n.scale = Vector3.ONE * .55; var s := {p = m, bite = .1}
+	run_on(n, 5.5, func(e: Dictionary, d: float) -> void:
+		var go := 4.6 * d; var r: Array = g.level.ray(v2(s.p), u, go + .45); if not r.is_empty() and r[0] < go + .45: e.t = maxf(e.t, e.life - .35)
+		else: s.p += v3(u, 0) * go
+		n.position = s.p + Vector3(0, .12 * sin(e.t * 7), 0); n.set_instance_shader_parameter("amt", minf(1, (e.life - e.t) * 3)); s.bite -= d; if s.bite > 0: return
+		s.bite = .17; g.fx.flash(s.p, Color(.4, .55, 1), 3.5, .16, 9); var near_: Array = g.horde.near(v2(s.p), 6.5).filter(func(o: Horde.Mon) -> bool: return not o.dead and o.p.distance_to(v2(s.p)) < 4.8 + o.k.r and g.level.sees(v2(s.p), o.p)); near_.sort_custom(func(a: Horde.Mon, b: Horde.Mon) -> bool: return a.p.distance_squared_to(v2(s.p)) < b.p.distance_squared_to(v2(s.p)))
+		if near_.size() > 0: snd("orb_zap", v2(s.p), -9, randf_range(.85, 1.2), .06)
+		for o: Horde.Mon in near_.slice(0, 6): line("orb_arc", n.position, chest(o), .035, .17); hurt(o, dmg, (o.p - v2(s.p)).normalized() * .25, "beam" if randf() < .3 else "arc")
+	, func(_e: Dictionary) -> void: g.fx.flash(s.p, Color(.5, .65, 1), 6, .2, 10); g.fx.sparks(s.p, Vector3.UP * .4, 18, Color(.5, .65, 1), 8); snd("orb_zap", v2(s.p), -2, .6))
+## Charged by holding the trigger, then everything in the line is hit at once.
+func ion(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
+	g.player.spin = 0; snd("ion", p, 1); g.shake(.6); g.fx.flash(m, Color(.4, .5, 1), 9, .2, 14); g.player.push -= u * 5; var w: Array = g.level.ray(p, u, 40); var far: float = w[0] if not w.is_empty() else 40.0
+	for h: Array in hits(p, u, far, .28): hurt(h[1], dmg, u * 1.6, "blast" if h[1].k.mass < 5 else "beam", .3); if not h[1].dead: h[1].push += u * 9 / sqrt(h[1].k.mass)
+	for i in 6:
+		var q: Array = g.props_hit(p, u, far)
+		if q.is_empty(): break
+		g.prop_hurt(q[1], dmg)
+	var b := v3(p + u * far, m.y); line("ion_lance", m, b, .2, .55, Color.WHITE, m.distance_to(b)); var k := 1.0
+	while k < m.distance_to(b): vis("ion_ring", face(m + v3(u, 0) * k, v3(u, 0)), .3 + k * .025, Color.WHITE, 1, mesh.hoop); g.fx.flash(m + v3(u, 0) * k, Color(.35, .5, 1), 2.2, .16, 6); k += 2.6
+	if not w.is_empty(): g.fx.sparks(b, v3(w[1], .4), 24, Color(.6, .75, 1), 12); board("hole_snap", b, 1.1, .3); g.fx.scorch(b.x - u.x * .2, b.z - u.y * .2, .8)
+## Molten metal at full automatic. It splashes, it clings, and the floor takes a while to cool.
+func magma(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
+	snd("magma", p, -6, randf_range(.94, 1.06), .04); g.shake(.12); g.fx.flash(m, Color(1, .35, .05), 4.2, .05); board("magma_spit", m, randf_range(.3, .45), .11); var r := reach(p, u, 24); var h := hits(p, u, r[0], .1)
+	if h.size() > 0: r[0] = h[0][0]; hurt(h[0][1], dmg, u)
+	elif r[2]: g.prop_hurt(r[2], dmg)
+	var at: Vector2 = p + u * r[0]; line("magma_slug", m, v3(at, 1.0), .075, .1); g.fx.flash(v3(at), Color(1, .4, .06), 1.6, .08, 4)
+	for o: Horde.Mon in g.horde.near(at, 2.6): if not o.dead and o.p.distance_to(at) < 1.0 + o.k.r: o.burn = maxf(o.burn, 2.0); o.scald = maxf(o.scald, 40 * g.player.power); if h.is_empty() or o != h[0][1]: hurt(o, dmg * .35, (o.p - at).normalized() * .3, "fire")
+	if randf() < .5: g.fx.sparks(v3(at), v3(-u * .5, .6), 4, Color(1, .5, .1), 7)
+	if randf() < .22: var o := at - u * .15 + Vector2(randfn(0, .4), randfn(0, .4)); if not g.level.solid(o.x, o.y): disc("magma_drop", o, randf_range(.35, .75), 3.6); pools.append([o, .6, 2.0])
 ## Streams stay attached to the muzzle between ticks, so they are placed every frame.
 func streams(d: float) -> void:
 	var pl: Player = g.player; var s: Dictionary = pl.st(); var id: String = pl.w().id; var on: float = s.on if pl.hp > 0 else 0.0; var a := v3(pl.aim, 0); var m := pl.tip()
@@ -350,6 +435,8 @@ func streams(d: float) -> void:
 			var p0 := m if i == 0 else v3(seg[i][0]); var p1 := v3(seg[i][1])
 			if i == 0: var f: Array = g.level.ray(pl.p, pl.aim, 30); p1 = v3(pl.p + pl.aim * (f[0] if not f.is_empty() else 30.0))
 			beams[i].global_transform = Vfx.span(p0, p1, .15); beams[i].set_instance_shader_parameter("amt", p0.distance_to(p1) * .1); kiss[i].global_transform = Transform3D(Basis.from_scale(Vector3.ONE * .6), p1)
+	var up: bool = id == "ion" and pl.hp > 0 and pl.spin > .02; draw_in.visible = up
+	if up: draw_in.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * (.75 - .35 * pl.spin)), m); draw_in.set_instance_shader_parameter("amt", pl.spin); if pl.spin < .15: snd("ion_up", pl.p, -7, 1, .7)
 	var gr: bool = id == "grinder" and pl.hp > 0 and s.heat > .15; haze.visible = gr
 	if gr: haze.global_transform = face(m - a * .3, a) * Transform3D(Basis(), Vector3()); haze.set_instance_shader_parameter("amt", s.heat)
 ## ---------- artifacts ----------

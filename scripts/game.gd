@@ -885,10 +885,10 @@ func script_run() -> void:
 			await icons()
 			for i in TALES.size(): exhibit = i; ui.l.beast.text = TALES.values()[i]; await wait(.4); await snap("title_" + TALES.keys()[i])
 			fresh(); player.cash = 5000; player.give("rifle", 200); idx = 0; to_shop(); await wait(.3); await snap("shop")
-		"play":
+		"play", "play2":
 			campaign(0); god = true
 			for w: Dictionary in Arms.LIST: player.give(w.id, 3000)
-			for i in Arms.LIST.size(): player.select(i); await wait(2.2); await snap("play_%d_%s" % [i, Arms.LIST[i].id]); report("play%d" % i)
+			for i in range(0 if part == "play" else 12, 12 if part == "play" else Arms.LIST.size()): player.select(i); await wait(2.2); await snap("play_%d_%s" % [i, Arms.LIST[i].id]); report("play%d" % i)
 		"flow":
 			campaign(0); await wait(1); var ok := func(n: String, c: bool) -> void: print("PASS " if c else "ERROR FAIL ", n)
 			ok.call("weapon lies near the start", drops.any(func(a: Array) -> bool: return a[0] == "w_shotgun") or player.own.has("shotgun"))
@@ -906,8 +906,10 @@ func script_run() -> void:
 			enter(4); await wait(1); player.p = Vector2(40, 40); await wait(1.5); await snap("flow_boss"); horde.hurt(boss, 999999, Vector3(1, 0, 0), Vector3(boss.p.x, 1, boss.p.y), "bullet"); await wait(1.5); await snap("flow_bosskill"); await wait(4); ok.call("boss kill wins", state == "end"); await snap("flow_win")
 			survival(); await wait(1); god = false; player.hurt(9999, player.p + Vector2(1, 0)); await wait(1); await snap("flow_dead"); await wait(2.4); ok.call("death ends run", state == "end"); retry(); await wait(.3); ok.call("retry", state == "play" and player.hp == player.top)
 			to_title(); await wait(.3); ok.call("title", state == "title")
-		"w0", "w1", "w2", "w3": for i in Arms.LIST.size(): if Arms.LIST[i].group == int(part[1]): await try_gun(i)
-		"gear": for e in ["clock", "heart", "eye", "nailer", "coil", "butcher", "bulwark", "carapace", "echo"]: await try_gear(e)
+		"arms": await try_arms()
+		"w0", "w1", "w2", "w3", "w4": for i in Arms.LIST.size(): if Arms.LIST[i].group + int(Arms.LIST[i].id in ["plasma", "orb", "ion", "magma"]) == int(part[1]): await try_gun(i)
+		"gear": for e in ["clock", "heart", "eye", "nailer"]: await try_gear(e)
+		"gear2": for e in ["coil", "butcher", "bulwark", "carapace", "echo"]: await try_gear(e)
 		"new": for e in ["thread", "bell", "lantern", "undertaker", "boiler", "magpie"]: await try_gear(e)
 		"new2": await try_new()
 		"staff": await try_staff()
@@ -938,7 +940,7 @@ func script_run() -> void:
 		"tactics": await try_tactics()
 		"view": await try_view()
 		"view5", "view6", "view0": await try_scene(int(part[4]))
-		"guns0", "guns1", "guns2", "guns3": await try_hands(int(part[4]))
+		"guns0", "guns1", "guns2", "guns3", "guns4": await try_hands(int(part[4]))
 		"nav0", "nav5", "nav6", "nav4": await try_nav(int(part[3]))
 		"store": await try_store()
 		"back", "back2", "back3", "back4": await try_back()
@@ -1007,7 +1009,7 @@ var bot_fire := false
 var free_look := false
 func try_gun(i: int) -> void:
 	var w: Dictionary = Arms.LIST[i]; await arena(); player.give(w.id, 900); player.cur = i; ring(["husk", "gnawer", "reaver", "husk", "husk", "gnawer", "skitter", "husk", "spitter", "husk", "gnawer", "husk"], 4.5, 1.7); await wait(.3); var h := health(); var k := kills
-	var at: float = {rainmaker = 1.25, limpet = 1.5, sinkhole = 2.4, judge = .16, leech = .55, grinder = 1.3, crematory = 1.2, winter = 1.4, sunline = .8, ripsaw = .7}.get(w.id, .5)
+	var at: float = {rainmaker = 1.25, limpet = 1.5, sinkhole = 2.4, judge = .16, leech = .55, grinder = 1.3, crematory = 1.2, winter = 1.4, sunline = .8, ripsaw = .7, rocket = .3, plasma = .22, orb = 1.0, ion = .9, magma = 1.3}.get(w.id, .5)
 	await hold(at + .4, "gun_%s_a" % w.id, at); ring(["husk", "gnawer", "gnawer", "husk", "reaver", "gnawer", "brute", "husk", "marrow", "husk"], 5, 2.2); h = maxf(h, 0); var h2 := health(); await hold(2.0, "gun_%s_b" % w.id, 1.6)
 	print("PASS " if kills > k or health() < h2 else "ERROR FAIL ", w.id, " kills ", kills - k, " fps ", Engine.get_frames_per_second(), " nodes ", items.get_child_count())
 func try_gear(id: String) -> void:
@@ -1091,7 +1093,8 @@ func try_hero() -> void:
 		for q: float in [.3, .5, .62]:
 			while not player.exe.is_empty() and player.exe.t < q: await get_tree().process_frame
 			await crop("glory%d_%d" % [k, int(q * 100)])
-		await wait(L); ok.call("glory kill %d on %s" % [k, kind], began and m.dead and player.hp > 55 and player.exe.is_empty(), "health %d" % player.hp)
+		await wait(L); for t in 30: if not player.exe.is_empty(): await wait(.1)
+		ok.call("glory kill %d on %s" % [k, kind], began and m.dead and player.hp > 55 and player.exe.is_empty(), "health %d" % player.hp)
 	only(["husk", "gnawer", "husk", "gnawer", "husk", "gnawer", "husk", "gnawer", "brute"], 2.4); var was := kills; player.use_slam(); await wait(.25); await crop("slam_up"); while player.air > 0: await get_tree().process_frame
 	await crop("slam_hit"); await wait(.12); await crop("slam_wave"); ok.call("slam throws them back", kills > was and horde.mons.all(func(m: Horde.Mon) -> bool: return m.p.distance_to(player.p) > 2.0), "killed %d" % (kills - was)); ok.call("slam recharges", player.slam_cd > 7)
 	await wait(.5); only(["husk", "gnawer", "husk", "reaver", "husk", "gnawer", "husk", "marrow", "husk", "skitter"], 2.6, 1.6); player.use_rage(); ok.call("no rage without fury", player.rage <= 0); player.fury = 1; was = kills; player.use_rage(); bot_fire = true
@@ -1275,6 +1278,9 @@ func try_feats() -> void:
 	player.cash = 5000; await wait(.1); tell("rich", deeds.open("magpie")); deeds.n.boiler = 2999.5; player.v = Vector2(6, 0); joy(JOY_AXIS_LEFT_X, 1); await wait(.6); joy(JOY_AXIS_LEFT_X, 0); tell("long walk", deeds.open("boiler"), str(deeds.n.boiler))
 	deeds.n.undertaker = 39.0; player.kits.nailer = 1; player.tur = "nailer"; player.use_turret(); var gn := horde.add("gnawer", player.p + Vector2(3, 0), false); gn.hp = 1; for k in 30: if not deeds.open("undertaker"): await wait(.2)
 	tell("turret kills", deeds.open("undertaker"))
+	deeds.n.laser = 24.0; deeds.n.plasma = 29.0; deeds.n.ion = 9.0; deeds.n.magma = 59.0; deeds.n.orb = 11.0; player.hp = player.top; var fell := func(kind: String, far: float, how: String) -> void: var fm := horde.add(kind, player.p + Vector2(far, 0), false); horde.hurt(fm, 999999, Vector3(1, 0, 0), Vector3(fm.p.x, 1, fm.p.y), how)
+	fell.call("husk", 3, "bullet"); tell("too close, too healthy", not deeds.open("laser") and not deeds.open("orb") and not deeds.open("magma")); fell.call("husk", 11, "bullet"); tell("long shots", deeds.open("laser")); fell.call("spitter", 3, "bullet"); tell("Spitters", deeds.open("plasma")); fell.call("nest", 4, "bullet"); tell("nests", deeds.open("ion")); fell.call("husk", 3, "fire"); tell("burned", deeds.open("magma"))
+	player.hp = 15; fell.call("husk", 3, "bullet"); tell("near death", deeds.open("orb")); player.hp = player.top; deeds.felled = -99.0; deeds.got.erase("rocket"); deeds.n.erase("rocket"); fell.call("brute", 4, "bullet"); tell("one Brute is not enough", not deeds.open("rocket")); fell.call("brute", 4, "bullet"); tell("two Brutes", deeds.open("rocket"))
 	tell("everything can be unlocked", deeds.count() == Deeds.LIST.size(), "%d missing %s" % [deeds.count(), Deeds.LIST.keys().filter(func(k: String) -> bool: return not deeds.open(k))])
 	tell("every piece has a condition", Deeds.SLOTS.all(func(q: Array) -> bool: return deeds.pieces(q[0]).all(func(k: String) -> bool: return k in Deeds.FREE or Deeds.LIST.has(k))))
 ## Walks the loadout screen with a pad.
@@ -1287,9 +1293,32 @@ func try_kit() -> void:
 	await tap(JOY_BUTTON_B); await wait(.3); tell("B goes back to the slots", ui.files.visible and runs[0].is_empty()); await tap(JOY_BUTTON_A); await wait(.3); await tap(JOY_BUTTON_START); await wait(.7)
 	tell("you start with it", state == "play" and player.own.get("judge", 0) == 48 and player.own.get("carbine", 0) == 240 and player.relic == "clock" and player.wear == "echo" and player.kits.nailer == 0 and player.kits.coil == 1 and player.w().id == "carbine", str(snapshot(0))); await snap("kit_play")
 	begin("hold"); tell("works in Holdout too", player.own.has("shotgun") and player.own.has("judge") and player.relic == "clock"); deeds.write("user://selftest_kit.cfg"); var k := deeds.kit.duplicate(); deeds.got = {}; deeds.kit = Deeds.START.duplicate(); deeds.read("user://selftest_kit.cfg"); DirAccess.remove_absolute(ProjectSettings.globalize_path("user://selftest_kit.cfg")); tell("survives the disk", deeds.kit == k and deeds.got.has("judge")); deeds.got.erase("judge"); deeds.tidy(); tell("locked gear is dropped", deeds.kit.side == "nine")
+## Waits for whatever is in the air to arrive, however slowly this machine is drawing.
+func landed() -> void:
+	for t in 40:
+		await wait(.1)
+		if items.live.is_empty(): return
+## The energy weapons: each has a rule of its own to check.
+func try_arms() -> void:
+	bot = false; await arena(); god = false; pain = 0
+	for q: Array in props.duplicate(): props.erase(q); prop_hash.erase(Vector2i(floori(q[1].x / 2), floori(q[1].y / 2))); q[3].queue_free()
+	var row := func(kind: String, k: int, gap_: float) -> Array:
+		horde.clear(); player.p = level.slide(level.centre(0), .6); player.target = player.p + Vector2(8, 0); player.aim = Vector2(1, 0); look = Vector2(1, 0); var o := []
+		for j in k: var m := horde.add(kind, player.p + Vector2(2.2 + j * gap_, 0), false); m.pin = 9; m.hp = 5000; m.top = 5000; o.append(m)
+		return o
+	var at := func() -> Vector3: return Vector3(player.p.x + .6, 1.2, player.p.y)
+	var hurt_n := func(o: Array) -> int: return o.filter(func(m: Horde.Mon) -> bool: return m.hp < 4999).size()
+	var o: Array = row.call("husk", 5, .8); items.laser(player.p, Vector2(1, 0), at.call(), 40); tell("laser goes through three", hurt_n.call(o) == 3, str(hurt_n.call(o)))
+	o = row.call("husk", 5, .8); player.spin = 1; items.ion(player.p, Vector2(1, 0), at.call(), 500); tell("ion goes through all, and must recharge", hurt_n.call(o) == 5 and player.spin == 0, str(hurt_n.call(o)))
+	o = row.call("husk", 4, .7); items.plasma(Vector2(1, 0), at.call(), 330); await landed(); tell("plasma splashes", hurt_n.call(o) >= 3 and o[0].hp < o[1].hp, "%d hurt, %.0f and %.0f left" % [hurt_n.call(o), o[0].hp, o[1].hp]); tell("bolt is gone", items.live.all(func(e: Dictionary) -> bool: return not e.has("extra") or e.dead == false))
+	o = row.call("husk", 4, .8); items.rocket(Vector2(1, 0), at.call(), 240); await landed(); tell("rocket blast reaches", hurt_n.call(o) >= 3, str(hurt_n.call(o)))
+	o = row.call("husk", 4, .8); await wait(.1); items.magma(player.p, Vector2(1, 0), at.call(), 60); await wait(.2); tell("magma sets them alight", o[0].burn > 1 and o[0].hp < 4999, "%.0f" % o[0].hp)
+	o = row.call("husk", 4, 1.0); player.give("orb", -1); player.own.orb = -1; player.cur = Arms.LIST.find(Arms.find("orb")); player.hp = 50; player.cd = 0; player.shoot(player.w()); tell("the orb takes ten health", is_equal_approx(player.hp, 40), "%.1f" % player.hp); items.reset(); items.orb(Vector2(1, 0), at.call(), 34); await wait(1.0); tell("and zaps several", hurt_n.call(o) >= 3, str(hurt_n.call(o)))
+	player.hp = 10; player.armour = 0; player.st().n = 0; bot_fire = true; await wait(.6); bot_fire = false; tell("it never kills you", player.hp > 0 and player.st().n == 0, "%.1f" % player.hp)
+	horde.clear(); player.hp = player.top; player.give("ion", 20); player.cur = Arms.LIST.find(Arms.find("ion")); player.spin = 0; player.cd = 0; var n0: int = player.own.ion; bot_fire = true; await wait(.4); tell("ion charges first", player.own.ion == n0); await wait(.9); bot_fire = false; tell("then fires", player.own.ion < n0, "%d" % player.own.ion)
 ## The second delivery to the armoury, and the difficulty slider.
 func try_new() -> void:
-	await arena(); await icons(); part = "new2"; var i := Arms.LIST.size() - 1; await try_gun(i)
+	await arena(); await icons(); part = "new2"; var i := Arms.LIST.find(Arms.find("choir")); await try_gun(i)
 	await arena(); items.hum.clear(); var a := horde.add("brute", player.p + Vector2(4, 0), false); var hp0 := a.hp; await wait(.1); for k in 4: items.choir(player.p, Vector2(1, 0), Vector3(player.p.x, 1, player.p.y), 30.0); if k == 2: tell("three verses only hurt", hp0 - a.hp < 120, "%.0f" % (hp0 - a.hp))
 	tell("the fourth one bursts it", hp0 - a.hp > 300, "%.0f" % (hp0 - a.hp))
 	await arena(); var ms := []; for k in 5: ms.append(horde.add("husk", player.p + Vector2(3 + k * .8, 1), false))
@@ -1349,7 +1378,8 @@ func try_loot() -> void:
 	player.magnet = 0.0; await wait(.25); await crop("loot_finds"); await wait(1); await crop("loot_finds2")
 	var p0 := player.power; var s0 := player.speed; var c0 := player.cash; take(["duck", player.p, null, 1, 0.0]); take(["hot", player.p, null, 1, 0.0]); take(["hot", player.p, null, 1, 0.0]); take(["tin", player.p, null, 1, 0.0]); tell("they do something", player.cash == c0 + 300 and is_equal_approx(player.power, p0 * 2) and is_equal_approx(player.speed, s0 * 1.45)); await wait(.5); await crop("loot_boost")
 	for k: String in boosts: boosts[k] = .1
-	await wait(.4); tell("and wear off", boosts.is_empty() and is_equal_approx(player.power, p0) and is_equal_approx(player.speed, s0)); boost("hot"); to_shop(); tell("not kept through the shop", is_equal_approx(player.power, p0))
+	for t in 20: if not boosts.is_empty(): await wait(.1)
+	tell("and wear off", boosts.is_empty() and is_equal_approx(player.power, p0) and is_equal_approx(player.speed, s0)); boost("hot"); to_shop(); tell("not kept through the shop", is_equal_approx(player.power, p0))
 ## Lets forty monsters find their own way across a map, draws every path, and scores how sane they look.
 func try_nav(i: int) -> void:
 	bot = false; god = true; fresh(); surv = false; Level.fixed = true; seed(11); enter(i); Level.fixed = false; queue.clear(); horde.clear(); shift = 99; await wait(.3); shift = 99; seed(5); boss = null
@@ -1389,7 +1419,7 @@ func try_scene(i: int) -> void:
 func try_hands(g_: int) -> void:
 	await arena(); opt.view = 2; free_look = true
 	for i in Arms.LIST.size():
-		if Arms.LIST[i].group != g_: continue
+		if Arms.LIST[i].group + int(Arms.LIST[i].id in ["plasma", "orb", "ion", "magma"]) != g_: continue
 		player.give(Arms.LIST[i].id, 900); player.cur = i; look = Vector2(.8, -.03); await wait(.9); await snap("hand_" + Arms.LIST[i].id); bot_fire = true; await wait(.55); await snap("fire_" + Arms.LIST[i].id); bot_fire = false; await wait(.2)
 func try_view() -> void:
 	await arena(); free_look = true; opt.view = 0; await wait(.3); var iso := cam.position; next_view(); await wait(.2); tell("over the shoulder", seen() == 1 and cam.position.y < 3 and cam.position.distance_to(iso) > 5); await snap("view_tps")

@@ -137,11 +137,11 @@ func start_run() -> void: leave_kit(); g.write_opt(); g.slot = to_slot; wipe(); 
 func turn_kit(s: int) -> void: ktab = posmod(ktab + s, ktabs.size()); Sfx.play("it_ui_tab", -8); fill_kit()
 func fill_kit() -> void:
 	for c in kgrid.get_children(): kgrid.remove_child(c); c.queue_free()
-	kcards.clear(); var ids: Array = g.deeds.pieces(Deeds.SLOTS[ktab][0]); kgrid.columns = 4 if ids.size() > 6 else 2; var w := 202.0 if ids.size() > 6 else 412.0; var h := 118.0 if ids.size() > 6 else 160.0
+	kcards.clear(); var ids: Array = g.deeds.pieces(Deeds.SLOTS[ktab][0]); var many := ids.size() > 16; kgrid.columns = 5 if many else 4 if ids.size() > 6 else 2; var w := 160.0 if many else 202.0 if ids.size() > 6 else 412.0; var h := 118.0 if ids.size() > 6 else 160.0
 	for id: String in ids:
 		var b := slab(kgrid, "", func() -> void: take(id), 22, h, w); b.tone = "ui_tick"; b.quiet = true; b.focus_entered.connect(func() -> void: look(id)); var q := [b, id]
 		var t := TextureRect.new(); t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; t.mouse_filter = 2; t.position = Vector2(14, 6); t.size = Vector2(w - 28, h - 46); b.add_child(t)
-		for k in 2: var a := Label.new(); a.set_anchors_preset(15); a.offset_left = 16; a.offset_right = -16; a.offset_bottom = -8; a.vertical_alignment = 2; a.horizontal_alignment = [0, 2][k]; a.add_theme_font_size_override("font_size", [22, 18][k]); a.modulate = [BONE, GOLD][k]; a.mouse_filter = 2; b.add_child(a); q.append(a)
+		for k in 2: var a := Label.new(); a.set_anchors_preset(15); a.offset_left = 10 if many else 16; a.offset_right = -a.offset_left; a.offset_bottom = -8; a.offset_top = 6; a.vertical_alignment = 0 if many and k == 1 else 2; a.horizontal_alignment = [0, 2][k]; a.add_theme_font_size_override("font_size", [16 if many else 22, 16 if many else 18][k]); a.modulate = [BONE, GOLD][k]; a.mouse_filter = 2; b.add_child(a); q.append(a)
 		q[2].add_theme_font_override("font", big); q.append(t); kcards.append(q)
 	list_kit(); focus_kit()
 func focus_kit() -> void:
@@ -338,6 +338,7 @@ var view := SubViewport.new()
 var vcam := Camera3D.new()
 var vbody := MultiMeshInstance3D.new()
 var model: Node3D
+var vsuit: Node3D
 var shown := ""
 var vs := {}
 var vt := 0.0
@@ -347,10 +348,11 @@ func studio() -> void:
 	for r in [[Vector3(-.7, .6, 0), Color(1, .93, .85), 1.6], [Vector3(-.2, -2.4, 0), Color(1, .2, .12), 2.2], [Vector3(-1.4, 1.8, 0), Color(.7, .8, 1), 1.0]]: var s := DirectionalLight3D.new(); s.rotation = r[0]; s.light_color = r[1]; s.light_energy = r[2]; view.add_child(s)
 	var k: Lib.Kind = g.lib.kinds.marine; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = k.hi.mm.mesh; mm.instance_count = 1; mm.set_instance_transform(0, Transform3D()); mm.set_instance_color(0, Color(0, 0, 0, 1)); mm.set_instance_custom_data(0, Color(0, 0, 0, 0))
 	vbody.multimesh = mm; vbody.material_override = k.mat.duplicate(); vbody.material_override.set_shader_parameter("bones", load("res://models/marine_bones.res")); view.add_child(vbody)
+	vsuit = Suit.wear(); vbody.add_child(vsuit); var im: Image = (load("res://models/marine_bones.res") as Texture2D).get_image(); for b: Node3D in vsuit.get_children(): b.transform = Suit.bone(im, Suit.which(b, k.names), 0)
 func present(id: String) -> void:
 	if id == shown: return
 	shown = id; vt = 0; bars_now = [0.0, 0.0, 0.0]; if model: model.queue_free(); model = null
-	var w := Arms.find(id); vbody.visible = w.is_empty() or w.group == 6; vbody.rotation = Vector3(); vs = {since = 9.0, n = 0, spin = 0.0, heat = 0.0, on = 0.0, up = 0.0, aim = 0.0, clock = 0.0}
+	var w := Arms.find(id); vbody.visible = w.is_empty() or w.group == 6; Suit.under(vsuit, id if vbody.visible and not w.is_empty() else ""); vbody.rotation = Vector3(); vs = {since = 9.0, n = 0, spin = 0.0, heat = 0.0, on = 0.0, up = 0.0, aim = 0.0, clock = 0.0}
 	if w.is_empty():
 		for k in g.KIT.size(): if g.KIT[k].id == id: l.pname.text = g.KIT[k].name; l.ptext.text = words(k)
 		vcam.size = 2.3; vcam.position = Vector3(1.4, 2.0, 3); vcam.look_at(Vector3(0, .95, 0)); return
@@ -408,7 +410,7 @@ func refresh() -> void:
 			if w.group < 4 and p.own.get(id, 0) < 0: note = "Never runs dry"; price = "Owned"; free = true
 			elif g.locked(w): note = "Unlocks after sector %d" % (w.tier + 1) if not g.surv else "Unlocks at wave %d" % (w.tier * 2 - (4 if g.camp.has("market") else 0)); price = "Locked"; cost = 1 << 30
 			elif w.group < 4 and p.own.has(id): cost = g.cut(w.refill); note = "%d rounds" % p.own[id]; price = "+%d  $%d" % [w.pack, cost]
-			elif w.group < 4: note = "%d rounds" % w.ammo if w.ammo > 0 else "Never runs dry"
+			elif w.group < 4: note = "%d rounds" % w.ammo if w.ammo > 0 else "%d health a shot" % w.cost if w.has("cost") else "Never runs dry"
 			elif w.group == 5: note = "Carrying %d" % p.kits[id]
 			elif id in p.gear: free = true; price = "Equipped" if id in [p.relic, p.wear] else "Equip"; note = "Owned"
 			else: note = "Recharges in %d seconds" % w.cool if w.group == 4 else "Worn until you change it"

@@ -21,6 +21,14 @@ func run() -> void:
 	for k: String in Vfx.S: var n := Vfx.node(k, SphereMesh.new() if Vfx.S[k][0] == "mesh" else null); var m: ShaderMaterial = n.material_override; put.call("%s/Shaders/Effects/%s.gdshader" % [out, k], m.shader.code); n.free()
 	for q in [["button", Slab.BUTTON], ["plate", Slab.PLATE], ["logo", Slab.LOGO], ["drips", Slab.DRIPS], ["splat", Slab.SPLAT], ["armoury_room", Slab.ROOM], ["blood_curtain", Ui.CURTAIN]]: put.call("%s/Shaders/Menus/%s.gdshader" % [out, q[0]], q[1])
 	quit()
+func plain(id: String, done: Dictionary) -> StandardMaterial3D:
+	if done.has(id): return done[id]
+	var f := Smith.fin(id); var s := StandardMaterial3D.new(); s.resource_name = id
+	if f is ShaderMaterial:
+		s.albedo_color = f.get_shader_parameter("base"); s.metallic = f.get_shader_parameter("metal"); s.roughness = f.get_shader_parameter("rough"); var g: Variant = f.get_shader_parameter("glow")
+		if g is Color and g != Color.BLACK: s.emission_enabled = true; s.emission = g
+	elif f is StandardMaterial3D: s.albedo_color = f.albedo_color; s.metallic = f.metallic; s.roughness = f.roughness; s.emission_enabled = f.emission_enabled; s.emission = f.emission
+	done[id] = s; return s
 func creature(k: String, o: Dictionary, dir: String) -> void:
 	var src: ArrayMesh = load("res://models/%s_0.res" % k); var a := src.surface_get_arrays(0); var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]; var u2: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]; var c0: PackedByteArray = a[Mesh.ARRAY_CUSTOM0]
 	var B := PackedInt32Array(); var W := PackedFloat32Array(); var C := PackedColorArray()
@@ -32,6 +40,12 @@ func creature(k: String, o: Dictionary, dir: String) -> void:
 	var r := Node3D.new(); r.name = k.capitalize(); var sk := Skeleton3D.new(); sk.name = "Skeleton3D"; r.add_child(sk); var skin := Skin.new(); var N: int = o.names.size()
 	for b in N: var p := Vector3(o.piv[b][0], o.piv[b][1], o.piv[b][2]); sk.add_bone(o.names[b]); sk.set_bone_rest(b, Transform3D(Basis(), p)); skin.add_bind(b, Transform3D(Basis(), -p))
 	sk.reset_bone_poses(); var mi := MeshInstance3D.new(); mi.name = "Body"; mi.mesh = mesh; mi.skin = skin; sk.add_child(mi); mi.skeleton = NodePath("..")
+	if k == "marine": # his armour, one piece per bone
+		var suit := Suit.wear(); var std := {}
+		for h: Node3D in suit.get_children():
+			var b := Suit.which(h, o.names); var at := BoneAttachment3D.new(); at.name = "Armour_" + String(h.name); sk.add_child(at); at.bone_name = o.names[b]; var m := MeshInstance3D.new(); m.mesh = (h.get_node("Plates") as MeshInstance3D).mesh.duplicate(); m.name = "Plates_" + String(h.name); m.position = -Vector3(o.piv[b][0], o.piv[b][1], o.piv[b][2]); at.add_child(m)
+			for i in m.mesh.get_surface_count(): m.mesh.surface_set_material(i, plain(m.mesh.surface_get_name(i), std))
+		suit.free()
 	var im: Image = (load("res://models/%s_bones.res" % k) as Texture2D).get_image(); var lib := AnimationLibrary.new()
 	for n: String in o.clips:
 		var an := Animation.new(); var f0 := int(o.clips[n][0]); var fn := int(o.clips[n][1]); var loop := n in ["idle", "walk"]; an.length = fn / 24.0 if loop else (fn - 1) / 24.0; an.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE

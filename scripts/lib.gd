@@ -41,7 +41,7 @@ func _init() -> void:
 		for b in range(o.names.size(), 64): part.append(0); piv.append(Vector3())
 		o.mat.set_shader_parameter("part", part)
 		o.mat.set_shader_parameter("piv", piv)
-		o.mat.set_shader_parameter("detail", DETAIL[k])
+		o.mat.set_shader_parameter("detail", DETAIL[k]); if k == "marine": o.mat.set_shader_parameter("cloth", 1.0)
 		for b in o.names.size(): o.all |= 1 << part[b]
 		if o.meta.has("part"):
 			for q in [[1, "Head"], [2, "ForearmL"], [3, "ForearmR"], [4, "ShinL"], [5, "ShinR"]]: o.limbs.append([1 << q[0], o.cen[o.names.find(q[1])], q[1].to_lower()])

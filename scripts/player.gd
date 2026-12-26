@@ -36,6 +36,9 @@ var img: Image
 var tex: ImageTexture
 var row := PackedFloat32Array()
 var baked: Texture2D
+var suit: Node3D
+var plates: Array[MeshInstance3D] = []
+var falls: Image
 var guns: Array = []
 var torch := SpotLight3D.new()
 var W: Array[Transform3D] = []
@@ -53,6 +56,7 @@ func setup(game: Node) -> void:
 		for n: Node3D in a: add_child(n); n.visible = false
 		guns.append(a)
 	print("guns ready in ", Time.get_ticks_msec() - t0, " ms")
+	suit = Suit.wear(.35); add_child(suit); falls = baked.get_image(); for m: MeshInstance3D in suit.find_children("Plates", "MeshInstance3D", true, false): plates.append(m); m.set_instance_shader_parameter("lift", 1.3)
 	for r: Dictionary in Arms.RELICS: relics[r.id] = Arms.build(r); add_child(relics[r.id]); relics[r.id].visible = false
 	for r: Dictionary in Arms.WEAR: wears[r.id] = Arms.build(r); add_child(wears[r.id]); wears[r.id].visible = false
 	torch.spot_range = 24; torch.spot_angle = 31; torch.spot_angle_attenuation = .7; torch.light_energy = 4.2; torch.light_color = Color(1, .95, .85); torch.shadow_enabled = true; torch.shadow_blur = 1.4; torch.light_volumetric_fog_energy = .5; torch.spot_attenuation = .7
@@ -134,6 +138,7 @@ func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
 	if fire or air > 0 or dash > 0: g.noise = maxf(g.noise, .8)
 	if fire and cd <= 0:
 		if ammo() == 0: Sfx.play("nope", -10, 1, .3); cd = .25; cycle(-1)
+		elif q.has("cost") and hp <= q.cost: Sfx.play("nope", -8, .8, .4); cd = .4; g.ui.say("Not enough blood", 1.0)
 		elif not q.has("spin") or spin >= 1: shoot(q)
 	if throw and nade_cd <= 0 and nades > 0:
 		nades -= 1; nade_cd = .55; g.lob(p + aim * .5, target, 4.4, 220, true); Sfx.play("dash", -10, 1.5)
@@ -157,6 +162,7 @@ func st() -> Dictionary: return sts[w().id]
 func shoot(q: Dictionary) -> void:
 	cd = q.rate; firing = true; kick = 1; g.deeds.quiet = false
 	if own[q.id] > 0: own[q.id] -= 1
+	if q.has("cost") and not g.god: hp -= q.cost; calm = 0; hurt_t = minf(1, hurt_t + .15)
 	side = (side + 1) % guns[cur].size(); var s := st(); s.n += 1; s.since = 0.0; s.sides[side] = 0.0
 	g.items.fire(q, tip(side), side, s)
 ## ---------- moves ----------
@@ -230,6 +236,7 @@ func pick(group: int) -> void:
 func dress(id: String) -> void:
 	wear = id; wear_s.n = 0
 	for k: String in wears: wears[k].visible = k == id
+	Suit.under(suit, id)
 func show_gear(x: Transform3D, dead: bool) -> void:
 	for k: String in relics:
 		var n: Node3D = relics[k]; n.visible = k == relic and not dead
@@ -326,13 +333,14 @@ func show_hands(x: Transform3D, on: bool, free: bool) -> void:
 		var elbow := Vector3(-.3 if i == 0 else .34, 1.0, -.14); var u := (wrist - elbow).normalized(); var up := (Vector3(-.5 if i == 0 else .5, 1, 0)).normalized()
 		hands[i][0].transform = x * f; hands[i][1].transform = x * Transform3D(Basis.looking_at(-u, up), wrist)
 const EYE := Vector3(0, 1.5, -.04)
-const NUDGE := {nine = Vector3(0, .05, .1), judge = Vector3(0, .05, .1), pistols = Vector3(0, .05, .06), rattler = Vector3(0, .06, .1), carbine = Vector3(0, .03, .12), shotgun = Vector3(0, .03, .1), grinder = Vector3(-.05, -.12, .22), ripsaw = Vector3(-.03, -.04, .16), limpet = Vector3(-.02, -.03, .1), hornet = Vector3(0, -.02, .1), crematory = Vector3(0, 0, .12)}
+const NUDGE := {rocket = Vector3(-.12, -.2, .3), plasma = Vector3(-.03, -.13, .22), magma = Vector3(-.06, -.14, .26), leech = Vector3(0, -.03, .14), sinkhole = Vector3(-.03, -.07, .16), sunline = Vector3(-.03, -.08, .16), choir = Vector3(-.02, -.05, .12), orb = Vector3(0, .02, .08), ion = Vector3(-.02, -.05, .12), laser = Vector3(0, -.01, .08), nine = Vector3(0, .05, .1), judge = Vector3(0, .05, .1), pistols = Vector3(0, .05, .06), rattler = Vector3(0, .06, .1), carbine = Vector3(0, .03, .12), shotgun = Vector3(0, .03, .1), grinder = Vector3(-.05, -.12, .22), ripsaw = Vector3(-.03, -.04, .16), limpet = Vector3(-.02, -.03, .1), hornet = Vector3(0, -.02, .1), crematory = Vector3(0, 0, .12)}
 var sway := Vector2()
 var saw := Vector2()
 func eyes(near_wall: float) -> Transform3D:
 	var turned: Vector2 = Vector2(wrapf(g.look.x - saw.x, -PI, PI), g.look.y - saw.y); saw = g.look; sway = sway.lerp((turned / maxf(dt, .004) * .012).limit_length(.07), minf(1, dt * 10)); var a := minf(1, v.length() / speed)
 	var bob := Vector3(sin(step) * .012, -absf(cos(step)) * .014, 0) * a
 	return Transform3D(g.cam.basis * Basis(Vector3.UP, PI), g.cam.position) * Transform3D(Basis.from_euler(Vector3(near_wall * .7 + sway.y, -sway.x, 0)), bob - Vector3(0, near_wall * .12, near_wall * .22)) * Transform3D(Basis(), -EYE + (NUDGE.get(w().id, Vector3(0, .015, .03)) if not bare() else Vector3()))
+var soaked := 0.0
 func render() -> void:
 	var fps: bool = g.seen() == 2; var high := rise(); var wall := 0.0
 	if fps: var hit: Array = g.level.ray(p, g.ahead(), 1.3); if not hit.is_empty(): wall = clampf((1.3 - float(hit[0])) / .9, 0, 1)
@@ -361,6 +369,10 @@ func render() -> void:
 	lib.mat.set_shader_parameter("bones", baked if dead else tex)
 	show_hands(x, fps and not dead, free)
 	if not fps: g.lib.put(lib, true, x, Lib.frame("die", fall) if dead else 0.0, 0, flash * .4, 0, clampf(1 - hp / top, 0, 1) * .7, 0)
+	suit.visible = not fps
+	if not fps:
+		var f := int(Lib.frame("die", fall)); for b: Node3D in suit.get_children(): var i := Suit.which(b, lib.names); b.transform = x * (W[i] if not dead else Suit.bone(falls, i, f))
+		var gore := clampf((1 - hp / top) * .9, 0, 1); if absf(gore - soaked) > .02: soaked = gore; for m in plates: m.set_instance_shader_parameter("gore", gore)
 	for i in guns.size(): for n: Node3D in guns[i]: n.visible = i == cur and not dead and not free
 	var sp := x * chest
 	for i in guns[cur].size():

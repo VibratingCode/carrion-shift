@@ -16,6 +16,8 @@ uniform float scale = 60.0;
 uniform float bump = 0.5;
 uniform int pat = 0;
 uniform float mirror = 0.45;
+instance uniform float lift = 0.0; // keeps his colours readable in dark rooms
+instance uniform float gore = 0.0; // blood on the marine's plates
 uniform sampler2D nz : repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec3 p; varying vec3 on;
 void vertex() { p = VERTEX; on = NORMAL; }
@@ -47,16 +49,19 @@ void fragment() {
 	float ed = COLOR.g > 0.5 ? 0.0 : COLOR.r; // meshes from other shops carry no edge paint
 	float wn = smoothstep(0.62, 0.8, ed * 0.62 + (n * 0.5 + fine * 0.5) * 0.62 * step(0.02, ed)) * wear;
 	float dirt = smoothstep(0.45, 0.8, big * 0.5 + n * 0.5) * 0.22 * (1.0 - coat * 0.6);
-	c *= 1.0 - dirt; r += dirt * 0.35 + (fine - 0.5) * 0.05;
+	c *= 1.0 - dirt; if (COLOR.g < 0.5) { c *= 1.0 - 0.8 * COLOR.b; r = mix(r, 0.8, COLOR.b * 0.7); } // blue: grime in the panel lines
+	 r += dirt * 0.35 + (fine - 0.5) * 0.05;
 	c = mix(c, edge, wn); me = mix(me, 0.95, wn); r = mix(r, 0.28, wn); e *= 1.0 - wn;
+	float gr = gore > 0.0 ? smoothstep(0.62, 0.72, big * 0.55 + n * 0.3 + gore * 0.42) : 0.0; c = mix(c, vec3(0.13, 0.003, 0.002), gr * 0.92); me = mix(me, 0.0, gr); r = mix(r, 0.16, gr);
 	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1.5);
 	if (irid > 0.0) c = mix(c, c * (0.6 + 1.3 * (0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + f * 1.3 + n * 0.15)))) , irid);
 	float H = (h * near + fine * 0.02 * near) * bump * 0.0016; vec3 dx = dFdx(VERTEX), dy = dFdy(VERTEX); vec3 r1 = cross(dy, NORMAL), r2 = cross(NORMAL, dx); float dt = dot(dx, r1);
 	vec3 g = sign(dt) * (dFdx(H) * r1 + dFdy(H) * r2); if (abs(dt) > 1e-12) NORMAL = normalize(abs(dt) * NORMAL - g);
-	ALBEDO = c; METALLIC = me; ROUGHNESS = clamp(r, 0.05, 1.0); CLEARCOAT = coat * (1.0 - wn); CLEARCOAT_ROUGHNESS = 0.08;
+	c *= 1.0 + lift * (1.0 - gr) * (1.0 - wn);
+	ALBEDO = min(c, vec3(0.9)); METALLIC = me; ROUGHNESS = clamp(r, 0.05, 1.0); CLEARCOAT = coat * (1.0 - wn); CLEARCOAT_ROUGHNESS = 0.08;
 	// a little studio of its own to mirror, so metal never goes dead black in a dark corridor
 	vec3 R = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz; float up = R.y * 0.5 + 0.5; float soft = mix(0.05, 0.5, r);
 	vec3 room = mix(vec3(0.10, 0.045, 0.035), vec3(0.34, 0.42, 0.55), smoothstep(0.5 - soft, 0.5 + soft, up)) + vec3(1.0, 0.9, 0.78) * smoothstep(0.75 - soft * 0.5, 0.85 + soft * 0.4, R.x * 0.35 + up * 0.8) * (1.0 - r * 0.7);
 	vec3 F = mix(vec3(0.04 + 0.05 * coat), c, me); F += (1.0 - F) * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0) * (1.0 - r);
-	EMISSION = room * F * mirror + glow * power * ((pat == 11 || pat == 14) ? e : 1.0);
+	EMISSION = room * F * mirror * (1.0 + lift * (1.0 - wn)) + glow * power * ((pat == 11 || pat == 14) ? e : 1.0);
 }

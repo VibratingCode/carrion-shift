@@ -126,7 +126,7 @@ func read(path: String) -> void:
 	var c := ConfigFile.new(); if c.load(path) != OK: return
 	for q in [["got", got], ["n", n], ["kit", kit], ["fresh", fresh_]]: var v: Variant = c.get_value("loadout", q[0], {}); if v is Dictionary: q[1].merge(v, true)
 	tidy()
-func save() -> void: if g.part == "" and not g.bot: write(PATH)
+func save() -> void: if g.real(): write(PATH)
 func write(path: String) -> void:
 	var c := ConfigFile.new()
 	for q in [["got", got], ["n", n], ["kit", kit], ["fresh", fresh_]]: c.set_value("loadout", q[0], q[1])

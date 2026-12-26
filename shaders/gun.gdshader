@@ -44,6 +44,7 @@ void fragment() {
 	else if (pat == 14) { float g = abs(big - 0.5) * 2.0; float g2 = abs(n - 0.5) * 2.0; float k = 1.0 - smoothstep(0.02, 0.09, min(g, g2 * 1.6)); m = k; e = k * (0.7 + 0.5 * sin(TIME * 2.2 + p.z * 14.0)); h = 1.0 - k; } // glowing cracks
 	else if (pat == 15) { float g = fract(s.x); h = smoothstep(0.0, 0.25, g) * (1.0 - smoothstep(0.75, 1.0, g)); b *= mix(1.0, 0.6 + 0.5 * h, near); } // ribs
 	else if (pat == 16) { m = smoothstep(0.45, 0.75, n * 0.5 + big * 0.5 + max(on.y, 0.0) * 0.12); r = mix(r, 0.8, m); h = fine * m; } // frost and dust
+	else if (pat == 17) { float cl = 1.0 - smoothstep(0.12, 0.34, w); vec2 t = sin(s * 6.283); float wv = t.x * t.y; m = clamp(0.35 + 0.3 * wv * cl + (big - 0.5) * 1.6, 0.0, 1.0); h = (wv * 0.5 + 0.5) * cl + fine * 0.3; } // plain cloth
 	m *= mix(0.75, 1.0, near);
 	vec3 c = mix(b, two, m); float me = mix(metal, metal2, m);
 	float ed = COLOR.g > 0.5 ? 0.0 : COLOR.r; // meshes from other shops carry no edge paint

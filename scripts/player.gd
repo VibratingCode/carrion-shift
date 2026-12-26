@@ -384,3 +384,9 @@ func render() -> void:
 	torch.position = Vector3(p.x + aim.x * .35, 1.75, p.y + aim.y * .35); torch.rotation = Vector3(-.13, yaw + PI, 0); torch.visible = not dead
 	if g.seen() > 0: torch.rotation = Vector3(g.look.y - .04, g.look.x + PI, 0)
 	if fps: var f: Vector2 = g.ahead() * (.95 - wall * .7); torch.position = g.cam.position + Vector3(f.x, .12, f.y)
+	var glare := 1.0 # he dips the light when a friend is right in front of him
+	if fps and g.camp.on:
+		for q: Dictionary in g.camp.crew:
+			var to: Vector2 = q.p - p; var far := to.length()
+			if far < 6.0 and to.dot(g.ahead()) > far * .8: glare = minf(glare, clampf(far * far / 30.0, .07, 1.0))
+	torch.light_energy = lerpf(torch.light_energy, 4.2 * glare, .15)

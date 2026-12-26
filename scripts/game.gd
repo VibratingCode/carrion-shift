@@ -424,10 +424,12 @@ const RUNS := "user://carrion_runs.cfg" # separate, so older versions of the gam
 var legacy := {}
 func write_save() -> void:
 	runs[slot] = saved
-	if bot or part != "": return
+	if not real(): return
 	write_runs(RUNS); write_opt()
+## Tests, bots and tool scripts never touch the real saves.
+func real() -> bool: return not bot and part == "" and get_tree().get_script() == null
 func write_opt() -> void:
-	if bot or part != "": return
+	if not real(): return
 	var c := ConfigFile.new(); c.set_value("run", "data", legacy)
 	for k: String in opt: c.set_value("opt", k, opt[k])
 	c.save("user://carrion.cfg")
@@ -1047,6 +1049,7 @@ func try_menus() -> void:
 	var ok := func(n: String, c: bool, s := "") -> void: print("PASS " if c else "ERROR FAIL ", n, " ", s)
 	bot = false; await icons(); saved = {idx = 2}; to_title(); await wait(1.2); await snap("menu_title"); var was := opt.duplicate(); pad = true; ui.device()
 	ui.l.opt.grab_focus(); await wait(.4); await snap("menu_title_b"); await tap(JOY_BUTTON_A); await wait(.8); ok.call("A opens options", ui.opts.visible); await snap("menu_blood")
+	set_opt("gore", 2); await wait(.1)
 	await tap(JOY_BUTTON_DPAD_LEFT); ok.call("pad lowers gore", opt.gore == 1 and fx.gore == 1); await tap(JOY_BUTTON_DPAD_RIGHT); ok.call("pad raises gore", opt.gore == 2)
 	for i in 3: await tap(JOY_BUTTON_DPAD_DOWN)
 	ok.call("focus never gets lost", get_viewport().gui_get_focus_owner() != null and ui.opts.is_ancestor_of(get_viewport().gui_get_focus_owner()))

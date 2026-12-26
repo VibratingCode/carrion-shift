@@ -9,7 +9,7 @@ func own(n: Node, r: Node) -> void: for c in n.get_children(): c.owner = r; own(
 func run() -> void:
 	var out := OS.get_cmdline_user_args()[0]; var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://models/meta.json"))
 	var only: PackedStringArray = OS.get_cmdline_user_args()[1].split(",") if OS.get_cmdline_user_args().size() > 1 else PackedStringArray()
-	for k: String in meta: if only.is_empty() or k in only: creature(k, meta[k], out + "/Models/" + ("Hero" if k in ["marine", "medic", "engineer", "quarter", "guard"] else "Monsters"))
+	for k: String in meta: if only.is_empty() or k in only: creature(k, meta[k], out + "/Models/" + ("Hero" if k in ["marine", "medic", "engineer", "quarter", "guard", "scout"] else "Monsters"))
 	if not only.is_empty(): quit(); return
 	var G := ["Sidearms", "Automatics", "Explosives", "Heavies", "Artifacts", "Turrets", "Armour"]
 	for w: Dictionary in Arms.all():
@@ -46,11 +46,16 @@ func creature(k: String, o: Dictionary, dir: String) -> void:
 	var r := Node3D.new(); r.name = k.capitalize(); var sk := Skeleton3D.new(); sk.name = "Skeleton3D"; r.add_child(sk); var skin := Skin.new(); var N: int = o.names.size()
 	for b in N: var p := Vector3(o.piv[b][0], o.piv[b][1], o.piv[b][2]); sk.add_bone(o.names[b]); sk.set_bone_rest(b, Transform3D(Basis(), p)); skin.add_bind(b, Transform3D(Basis(), -p))
 	sk.reset_bone_poses(); var mi := MeshInstance3D.new(); mi.name = "Body"; mi.mesh = mesh; mi.skin = skin; sk.add_child(mi); mi.skeleton = NodePath("..")
-	if k == "marine": # his armour, one piece per bone
-		var suit := Suit.wear(); var std := {}
+	if k == "marine" or k in Folk.WHO: # armour or kit, one piece per bone
+		var suit := Suit.wear() if k == "marine" else Folk.wear(k); var std := {}
 		for h: Node3D in suit.get_children():
 			var b := Suit.which(h, o.names); var at := BoneAttachment3D.new(); at.name = "Armour_" + String(h.name); sk.add_child(at); at.bone_name = o.names[b]; var m := MeshInstance3D.new(); m.mesh = bare((h.get_node("Plates") as MeshInstance3D).mesh); m.name = "Plates_" + String(h.name); m.position = -Vector3(o.piv[b][0], o.piv[b][1], o.piv[b][2]); at.add_child(m)
 			for i in m.mesh.get_surface_count(): m.mesh.surface_set_material(i, plain(m.mesh.surface_get_name(i), std))
+			if h.has_node("Face0"): # the face keeps its painted colours
+				var fs: ArrayMesh = (h.get_node("Face0") as MeshInstance3D).mesh; var fa := fs.surface_get_arrays(0); var fc: PackedByteArray = fa[Mesh.ARRAY_CUSTOM0]; var FC := PackedColorArray()
+				for i in fa[Mesh.ARRAY_VERTEX].size(): var q := Vector3(fc[i * 4], fc[i * 4 + 1], fc[i * 4 + 2]) / 255.0; FC.append(Color(q.x * q.x, q.y * q.y, q.z * q.z))
+				var fz := []; fz.resize(Mesh.ARRAY_MAX); for i in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_INDEX]: fz[i] = fa[i]
+				fz[Mesh.ARRAY_COLOR] = FC; var fm := ArrayMesh.new(); fm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, fz); var ft := StandardMaterial3D.new(); ft.vertex_color_use_as_albedo = true; ft.roughness = .55; fm.surface_set_material(0, ft); var fi := MeshInstance3D.new(); fi.name = "Face"; fi.mesh = fm; fi.position = m.position; at.add_child(fi)
 		suit.free()
 	var im: Image = (load("res://models/%s_bones.res" % k) as Texture2D).get_image(); var lib := AnimationLibrary.new()
 	for n: String in o.clips:

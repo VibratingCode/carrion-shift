@@ -43,7 +43,7 @@ function sculpt(spec,cell){
   const f=new Float32Array(nx*ny*nz).fill(1),lists=new Array(nb[0]*nb[1]*nb[2]),R=B*cell*1.15;
   for(let bz=0;bz<nb[2];bz++)for(let by=0;by<nb[1];by++)for(let bx=0;bx<nb[0];bx++){
     const cx=lo[0]+(bx+.5)*B*cell,cy=lo[1]+(by+.5)*B*cell,cz=lo[2]+(bz+.5)*B*cell;
-    const L=P.filter(p=>pd(p,cx,cy,cz)<R+p.k+p.n+.02);
+    const L=P.filter(p=>pd(p,cx,cy,cz)<R+p.k+p.n+(spec.flat?.006:.02));
     if(!L.some(p=>!p.sub))continue;lists[bx+nb[0]*(by+nb[1]*bz)]=L;
     for(let k=bz*B;k<bz*B+B;k++)for(let j=by*B;j<by*B+B;j++)for(let i=bx*B;i<bx*B+B;i++)f[i+nx*(j+ny*k)]=ev(L,lo[0]+i*cell,lo[1]+j*cell,lo[2]+k*cell);
   }
@@ -67,7 +67,7 @@ function sculpt(spec,cell){
     if(s!==f[o+sy]<0)quad(id[o-sz-sx],id[o-sx],id[o],id[o-sz],!s);
     if(s!==f[o+sz]<0)quad(id[o-sx-sy],id[o-sy],id[o],id[o-sx],!s);
   }
-  const N=pos.length/3,nor=new Float32Array(N*3),bon=new Float32Array(N*4),col=new Uint8Array(N*4),ep=max(cell*.6,.004),S=spec.s||.03,par=spec.parents;
+  const N=pos.length/3,nor=new Float32Array(N*3),bon=new Float32Array(N*4),col=new Uint8Array(N*4),ep=spec.ep||max(cell*.6,.004),S=spec.s||.03,par=spec.parents;
   const bw=new Float32Array(32);
   for(let v=0;v<N;v++){
     const L=vl[v],x=pos[v*3],y=pos[v*3+1],z=pos[v*3+2];
@@ -79,11 +79,11 @@ function sculpt(spec,cell){
     let dm=1e3;const Q=[];for(const p of L){const q=p.sub?9:pd(p,x,y,z);Q.push(q);if(q<dm)dm=q}
     bw.fill(0);let cr=0,cg=0,cb=0,ce=0,cl=0,cw=0;
     L.forEach((p,i)=>{if(p.sub)return;const q=Q[i]-dm,w=exp(-q/S);if(w>bw[p.b])bw[p.b]=w;
-      const u=exp(-q/(p.k<.012?.004:.014)),C=spec.cols[p.c];cr+=C[0]*u;cg+=C[1]*u;cb+=C[2]*u;cl+=C[3]*u;ce+=(C[4]||0)*u;cw+=u});
+      const u=exp(-q/(spec.flat?.0011:p.k<.012?.004:.014)),C=spec.cols[p.c];cr+=C[0]*u;cg+=C[1]*u;cb+=C[2]*u;cl+=C[3]*u;ce+=(C[4]||0)*u;cw+=u});
     let b0=0;for(let i=1;i<32;i++)if(bw[i]>bw[b0])b0=i;
     let b1=b0,w1=0;for(let i=0;i<32;i++)if(i!==b0&&bw[i]>w1&&(par[i]===b0||par[b0]===i)){b1=i;w1=bw[i]}
     bon[v*4]=b0;bon[v*4+1]=b1;bon[v*4+2]=bw[b0]/(bw[b0]+w1);bon[v*4+3]=cl/cw;
-    ce/=cw;const mo=.62+.76*noise(x*F*.8+3,y*F*.8+7,z*F*.8),vn=abs(noise(x*F*1.3,y*F*1.3+20,z*F*1.3)*2-1),vein=spec.vein&&vn<.13?(1-vn/.13)*.6:0;
+    ce/=cw;const mo=spec.flat?1:.62+.76*noise(x*F*.8+3,y*F*.8+7,z*F*.8),vn=abs(noise(x*F*1.3,y*F*1.3+20,z*F*1.3)*2-1),vein=spec.vein&&vn<.13?(1-vn/.13)*.6:0;
     const sh=ce>.3?1:mo*ao,V=spec.vein||[0,0,0];
     const out=(c,q)=>max(0,min(255,sqrt(max(0,(c/cw*(1-vein)+V[q]*vein)*sh))*255));
     col[v*4]=out(cr,0);col[v*4+1]=out(cg,1);col[v*4+2]=out(cb,2);col[v*4+3]=min(255,ce*255);
@@ -279,28 +279,7 @@ creature('nest',[['root',null,0,0,0],['spine','root',0,.9,0]],[[.26,.07,.06,.8],
   for(let i=0;i<16;i++){const a=i*2.4,r=.95+.45*(i%3)/2;E('root',[Math.cos(a)*r,.45-.12*(i%3),Math.sin(a)*r],[.17,.23,.17],3,{k:.03});E('root',[Math.cos(a)*r,.33-.12*(i%3),Math.sin(a)*r],[.21,.17,.21],1,{k:.08})}
  },{h:2.2,s:.12,big:2.5,freq:4,vein:[.4,.02,.03]});
 
-// The marine, and the crew who hold out with him. Everyone shares one body; heads and kit differ.
-const trooper=(head,kit)=>(C,E,both)=>{
-  const H={k:.02};
-  E('root',[0,.98,0],[.17,.12,.13],0,{n:.01});C('root',[-.12,1.05,0],[.12,1.05,0],.115,.115,4,H);for(let i=-2;i<3;i++)E('root',[i*.075,1.0,.125],[.03,.05,.03],1,H);
-  C('spine',[0,1.1,0],[0,1.3,0],.145,.17,0);E('spine',[0,1.36,.05],[.22,.18,.15],1,{k:.02});C('spine',[-.1,1.28,.16],[.1,1.28,.16],.035,.035,4,H);C('spine',[-.09,1.17,.13],[.09,1.17,.13],.045,.045,1,H);C('spine',[0,1.3,.2],[0,1.46,.17],.018,.018,2,H);
-  E('spine',[0,1.34,-.2],[.17,.21,.1],4,{k:.02});both(s=>C('spine',[.1*s,1.2,-.27],[.1*s,1.5,-.25],.05,.045,1,H));E('spine',[0,1.4,-.3],[.03,.05,.02],3,T);
-  C('spine',[0,1.48,0],[0,1.58,.02],.08,.075,4);
-  head(C,E,both,H);if(kit)kit(C,E,both,H);
-  both((s,L)=>{E('a'+L,[.27*s,1.47,0],[.125,.105,.13],1,{k:.02});C('a'+L,[.27*s,1.52,-.07],[.27*s,1.52,.07],.045,.045,2,H);
-   C('a'+L,[.25*s,1.43,0],[.33*s,1.2,.1],.07,.06,0);const h=s>0?[.1,1.2,.52]:[-.17,1.17,.24];
-   C('f'+L,[.33*s,1.2,.1],h,.062,.045,0);C('f'+L,[lerp(.33*s,h[0],.25),1.2,lerp(.1,h[2],.25)],[lerp(.33*s,h[0],.75),1.2,lerp(.1,h[2],.75)],.068,.055,1,H);E('f'+L,h,[.055,.05,.06],4,H);
-   C('t'+L,[.105*s,.95,0],[.13*s,.54,.03],.1,.075,0,{n:.01});E('t'+L,[.15*s,.78,.05],[.075,.14,.08],1,{k:.02});C('s'+L,[.13*s,.52,.03],[.13*s,.14,-.02],.075,.055,0);E('s'+L,[.13*s,.52,.09],[.062,.08,.05],1,H);C('s'+L,[.13*s,.4,.065],[.13*s,.18,.03],.055,.048,1,H);
-   E('k'+L,[.14*s,.065,.05],[.07,.065,.15],4,H);C('k'+L,[.14*s,.13,-.02],[.14*s,.19,-.01],.065,.068,4,H)});
-  E('tail',[0,1.02,-.14],[.1,.05,.04],4,H);
- };
 const BODY=bipedBones([0,.98,0],[0,1.08,0],[0,1.56,.02],[0,1.6,.1],[0,1,-.1],[.24,1.45,0],[.33,1.2,.12],[.11,.95,0],[.13,.52,.03],[.13,.1,-.02]),SHAPE={h:1.85,s:.02,big:.7};
-const helmet=(C,E,both,H)=>{
-  E('head',[0,1.7,.02],[.125,.145,.15],1,H);E('head',[0,1.68,.13],[.092,.042,.055],3,{k:.01});C('head',[-.05,1.59,.12],[.05,1.59,.12],.045,.045,4,H);both(s=>{E('head',[.12*s,1.67,.03],[.03,.06,.06],2,H);C('head',[.05*s,1.58,.15],[.07*s,1.57,.18],.025,.025,1,H)});C('head',[0,1.84,-.06],[0,1.82,.1],.022,.02,2,H);
-};
-const face=(C,E,both,H)=>{ // bare head, colour 5 is skin
-  E('head',[0,1.69,.03],[.098,.128,.115],5,{k:.03});E('head',[0,1.63,.08],[.07,.06,.07],5,{k:.04});C('head',[0,1.71,.13],[0,1.665,.158],.014,.02,5,{k:.02});
-  both(s=>{E('head',[.04*s,1.712,.125],[.02,.012,.014],6,{k:.004});E('head',[.1*s,1.69,.03],[.018,.035,.025],5,{k:.015});C('head',[.06*s,1.735,.125],[.018*s,1.732,.137],.009,.009,7,{k:.008})})};
 // Only his pressure suit is sculpted: woven cloth (0), rubber bellows and gloves (1). Everything hard is made in scripts/suit.gd.
 creature('marine',BODY,[[.052,.056,.06,.12],[.03,.031,.034,.62]],(C,E,both)=>{
   const H={k:.018},J={k:.03};
@@ -319,22 +298,80 @@ creature('marine',BODY,[[.052,.056,.06,.12],[.03,.031,.034,.62]],(C,E,both)=>{
    E('s'+L,[.13*s,.52,.03],[.068,.07,.068],1,J);C('s'+L,[.13*s,.48,.025],[.13*s,.14,-.02],.06,.046,0,J);E('s'+L,[.13*s,.36,-.03],[.052,.1,.055],0,J);
    C('k'+L,[.13*s,.15,-.02],[.13*s,.08,-.015],.052,.055,1,H);C('k'+L,[.13*s,.06,-.03],[.135*s,.045,.12],.05,.042,1,H)});
  },SHAPE);
-// Medic: white shell, red crosses, a satchel.
-creature('medic',BODY,[[.12,.14,.15,.35],[.75,.76,.74,.6],[.6,.02,.02,.5],[.1,.8,1,.8,1],[.06,.07,.08,.4]],trooper(helmet,(C,E,both,H)=>{
-  C('spine',[0,1.31,.225],[0,1.45,.2],.024,.024,2,{k:.005});C('spine',[-.07,1.385,.215],[.07,1.385,.215],.024,.024,2,{k:.005});C('head',[0,1.8,.1],[0,1.84,.02],.02,.02,2,H);C('head',[-.05,1.835,.05],[.05,1.835,.05],.02,.02,2,H);
-  E('root',[-.27,.9,-.02],[.08,.13,.16],1,H);C('root',[-.35,.86,-.02],[-.35,.96,-.02],.016,.016,2,{k:.004});C('root',[-.35,.91,-.07],[-.35,.91,.03],.016,.016,2,{k:.004});C('spine',[-.24,1.0,.1],[.16,1.5,.12],.02,.02,4,H)}),SHAPE);
-// Engineer: hard hat, goggles, two gas bottles.
-creature('engineer',BODY,[[.1,.09,.075,.3],[.75,.27,.02,.5],[.85,.6,.03,.5],[.2,1,.35,.8,.9],[.035,.03,.03,.4],[.32,.17,.1,.4],[.02,.02,.02,.9],[.05,.03,.02,.3]],trooper((C,E,both,H)=>{face(C,E,both,H);
-  E('head',[0,1.77,.01],[.125,.09,.14],2,{k:.01});E('head',[0,1.75,.05],[.14,.015,.17],2,{k:.01});C('head',[0,1.86,-.08],[0,1.86,.1],.018,.016,2,H);both(s=>E('head',[.045*s,1.715,.135],[.036,.03,.025],3,{k:.006}));C('head',[-.1,1.715,.09],[.1,1.715,.09],.02,.02,4,{k:.01});both(s=>C('head',[.05*s,1.62,.12],[.015*s,1.6,.14],.02,.02,7,{k:.02}))},(C,E,both,H)=>{
-  both(s=>{C('spine',[.09*s,1.18,-.33],[.09*s,1.52,-.31],.07,.07,2,{k:.01});C('spine',[.09*s,1.56,-.31],[.09*s,1.6,-.31],.03,.03,4,H)});C('root',[.25,.96,.02],[.3,.7,.04],.022,.03,4,H);C('root',[.24,.98,.02],[.3,.98,.03],.035,.035,2,H)}),SHAPE);
-// Quartermaster: flat cap, grey beard, leather apron, a ledger's worth of pouches.
-creature('quarter',BODY,[[.16,.12,.08,.3],[.22,.11,.05,.45],[.6,.45,.12,.7],[1,.7,.2,.8,.6],[.05,.035,.025,.4],[.5,.3,.2,.4],[.02,.02,.02,.9],[.5,.5,.48,.25]],trooper((C,E,both,H)=>{face(C,E,both,H);
-  E('head',[0,1.785,.01],[.125,.05,.14],4,{k:.015});E('head',[0,1.765,.13],[.085,.014,.07],4,{k:.01});E('head',[0,1.585,.11],[.075,.075,.06],7,{n:.012,k:.02});both(s=>{C('head',[.085*s,1.68,.06],[.06*s,1.6,.1],.022,.03,7,{k:.02});C('head',[.045*s,1.64,.15],[.005*s,1.652,.158],.014,.012,7,{k:.01})})},(C,E,both,H)=>{
-  E('spine',[0,1.2,.13],[.17,.24,.06],1,{k:.015});E('root',[0,.86,.12],[.17,.22,.05],1,{k:.02});for(let i=-1;i<2;i++)E('root',[i*.1,.98,.17],[.042,.055,.035],4,H);C('spine',[-.2,1.5,.05],[.18,1.1,.16],.024,.024,4,H);for(let i=0;i<6;i++)C('spine',[-.17+i*.06,1.47-i*.065,.1+i*.013],[-.17+i*.06,1.52-i*.065,.12+i*.013],.013,.009,2,{k:.004})}),SHAPE);
-// Guard: beret, scarf over the mouth, chest rig.
-creature('guard',BODY,[[.09,.12,.06,.3],[.16,.19,.1,.45],[.32,.025,.02,.4],[1,.6,.1,.8,.4],[.035,.04,.03,.4],[.4,.24,.16,.4],[.02,.02,.02,.9],[.03,.02,.015,.3]],trooper((C,E,both,H)=>{face(C,E,both,H);
-  E('head',[.025,1.79,.0],[.14,.045,.13],2,{k:.012,rz:-.22});C('head',[-.11,1.76,.02],[.11,1.76,.02],.022,.022,4,{k:.01});E('head',[-.06,1.8,.105],[.022,.026,.012],3,{k:.004});E('head',[0,1.61,.08],[.09,.07,.09],2,{n:.012,k:.015});C('spine',[-.06,1.5,.06],[.07,1.53,.08],.06,.05,2,{k:.03,n:.01})},(C,E,both,H)=>{
-  for(let i=-1;i<2;i++)C('spine',[i*.095,1.2,.2],[i*.095,1.31,.205],.04,.04,4,H);C('spine',[.16,1.42,.14],[.17,1.54,.1],.022,.018,4,H)}),SHAPE);
+// ---------- the crew who hold out with him: five people, five builds. Cloth is sculpted here, faces below, their gear in scripts/folk.gd.
+const rng=s=>()=>{s=Math.imul(s^(s>>>15),2246822519)+0x9e3779b9|0;return((s^(s>>>13))>>>0)/4294967296};
+// Creases that wind part of the way round a limb.
+const folds=(C,b,a,e,r0,r1,n,c,rand,big=1)=>{const d=[0,1,2].map(i=>e[i]-a[i]),l=Math.hypot(...d),u=d.map(v=>v/l);let p=Math.abs(u[2])<.8?[0,0,1]:[0,1,0];const k=p[0]*u[0]+p[1]*u[1]+p[2]*u[2];p=p.map((v,i)=>v-u[i]*k);const m=Math.hypot(...p);p=p.map(v=>v/m);const q=[u[1]*p[2]-u[2]*p[1],u[2]*p[0]-u[0]*p[2],u[0]*p[1]-u[1]*p[0]];
+  for(let i=0;i<n;i++){const t=(i+.2+rand()*.6)/n,th=rand()*TAU,sw=1.1+rand()*1.5,sl=(rand()-.5)*.3;let o=null;for(let j=0;j<=5;j++){const w=j/5,tt=Math.min(.98,Math.max(.02,t+sl*(w-.5)*2)),R=(r0+(r1-r0)*tt)*.985,A=th+sw*(w-.5),x=[0,1,2].map(i=>a[i]+d[i]*tt+(p[i]*Math.cos(A)+q[i]*Math.sin(A))*R),f=(.0015+.0048*Math.sin(Math.PI*(.06+.88*w)))*big;if(o)C(b,o[0],x,o[1],f,c,{k:.013});o=[x,f]}}};
+const person=(o)=>(C,E,both)=>{const rand=rng(o.seed),J={k:.03},H={k:.016},w=o.w||1,g=o.limb||1;
+  E('root',[0,.985,0],[.155*w,.115,.12*w],1,J);E('root',[0,.93,-.035],[.145*w,.09,.105*w],1,J);C('root',[0,.93,.02],[0,.88,0],.07,.06,1,J);
+  C('spine',[0,1.08,0],[0,1.22,0],.128*w,.137*w,0,J);E('spine',[0,1.36,.01],[.195*o.sh,.17,.13],0,J);if(o.belly)E('spine',[0,1.17,.05],[.185,.165,.155],0,J);
+  both(s=>{E('spine',[.085*s,1.4,.08],[.09,.07,.06],0,J);C('spine',[.05*s,1.535,-.01],[.2*s*o.sh,1.468,-.005],.045,.055,0,J)});folds(C,'spine',[0,1.1,0],[0,1.42,0],.135*w,.175*o.sh,o.belly?5:10,0,rand,1.2);
+  C('spine',[0,1.47,0],[0,1.61,.005],.066,.056,3,H);
+  both((s,L)=>{const h=s>0?[.1,1.2,.52]:[-.17,1.17,.24],e=[.33*s,1.2,.1],m=t=>[lerp(e[0],h[0],t),lerp(e[1],h[1],t),lerp(e[2],h[2],t)];
+   E('a'+L,[.25*s,1.445,0],[.077*g,.074,.074*g],0,J);C('a'+L,[.262*s,1.42,0],[.322*s,1.23,.085],.066*g,.057*g,0,J);folds(C,'a'+L,[.27*s,1.42,0],[.325*s,1.22,.085],.068*g,.06*g,7,0,rand);
+   E('f'+L,e,[.058*g,.058*g,.058*g],0,J);C('f'+L,e,m(.72),.058*g,.046*g,0,H);folds(C,'f'+L,e,m(.74),.06*g,.047*g,s>0?11:7,0,rand);C('f'+L,m(.74),m(.79),.05*g,.05*g,o.cuff??0,{k:.006});
+   const d=[h[0]-e[0],h[1]-e[1],h[2]-e[2]],l=Math.hypot(...d),u=d.map(v=>v/l),n=Math.hypot(u[0],u[2]),r=[u[2]/n*s,0,-u[0]/n*s],q=(a,b,c)=>[h[0]+u[0]*a+r[0]*b,h[1]+u[1]*a+c,h[2]+u[2]*a+r[2]*b],G={k:.007},F=o.bare?3:2;
+   C('f'+L,m(.74),q(-.03,0,0),.036,.033,2,H);E('f'+L,q(-.005,.008,0),[.034,.043,.043],2,{k:.012});C('f'+L,m(.84),m(.86),.041,.041,2,{k:.005});
+   for(let i=0;i<4;i++){const y=.034-i*.0225;E('f'+L,q(.02,.03,y),[.0125,.0115,.0125],2,{k:.006});C('f'+L,q(.02,.024,y),q(.062,.018,y),.013,.0125,2,G);C('f'+L,q(.062,.018,y),q(.066,-.022,y),.0122,.0115,F,G);C('f'+L,q(.066,-.022,y),q(.034,-.034,y),.0112,.0098,F,G)}
+   C('f'+L,q(-.01,-.012,.034),q(.03,-.034,.05),.0155,.0135,2,G);C('f'+L,q(.03,-.034,.05),q(.058,-.03,.042),.013,.011,F,G);
+   C('t'+L,[.105*s,.93,0],[.128*s,.56,.028],.102*g,.074*g,1,J);E('t'+L,[.122*s,.8,.012],[.08*g,.14,.088*g],1,J);folds(C,'t'+L,[.112*s,.9,0],[.128*s,.55,.028],.1*g,.074*g,15,1,rand,1.1);
+   E('s'+L,[.13*s,.52,.03],[.074*g,.07,.074*g],1,J);C('s'+L,[.13*s,.48,.02],[.13*s,.27,-.012],.069*g,.066*g,1,J);folds(C,'s'+L,[.13*s,.52,.02],[.13*s,.27,-.012],.072*g,.067*g,9,1,rand,1.1);E('s'+L,[.13*s,.262,-.014],[.074*g,.03,.076*g],1,{k:.012});
+   C('s'+L,[.13*s,.25,-.018],[.13*s,.12,-.022],.056,.05,2,{k:.006});C('s'+L,[.13*s,.238,-.018],[.13*s,.228,-.018],.0605,.0605,2,{k:.004});folds(C,'s'+L,[.13*s,.2,-.02],[.13*s,.12,-.02],.055,.05,4,2,rand,.8);
+   C('k'+L,[.13*s,.14,-.022],[.13*s,.075,-.02],.05,.054,2,H);C('k'+L,[.13*s,.06,-.045],[.135*s,.052,.1],.047,.043,2,H);E('k'+L,[.136*s,.056,.125],[.05,.042,.052],2,H);folds(C,'k'+L,[.132*s,.075,.0],[.135*s,.06,.075],.05,.046,4,2,rand,.7)});
+ };
+creature('medic',BODY,[[.33,.35,.35,.1],[.045,.055,.075,.12],[.028,.03,.034,.5],[.36,.19,.12,.42]],person({seed:11,w:.9,sh:.93,limb:.93}),SHAPE);
+creature('engineer',BODY,[[.5,.13,.012,.1],[.5,.13,.012,.1],[.075,.036,.014,.5],[.2,.1,.055,.42]],person({seed:23,w:.96,sh:.97,limb:1}),SHAPE);
+creature('quarter',BODY,[[.085,.055,.032,.1],[.04,.036,.032,.1],[.055,.026,.012,.5],[.34,.2,.14,.42]],person({seed:37,w:1.08,sh:1.02,limb:1.05,belly:1,bare:1}),SHAPE);
+creature('guard',BODY,[[.06,.07,.035,.1],[.05,.058,.032,.1],[.02,.02,.018,.5],[.27,.155,.095,.42]],person({seed:41,w:1.05,sh:1.1,limb:1.14}),SHAPE);
+creature('scout',BODY,[[.07,.062,.042,.1],[.045,.042,.036,.1],[.04,.026,.016,.5],[.38,.24,.17,.42]],person({seed:59,w:.88,sh:.95,limb:.9,bare:1}),SHAPE);
+// Faces: sculpted three times finer than anything else. Colours: 0 skin, 1 lips, 2 hair, 3 second hair, 4 inside of the mouth.
+const HC=[0,1.735,-.005],HR=[.078,.088,.098];
+const over=(f,lat,k=1)=>[HC[0]+Math.sin(lat)*HR[0]*k,HC[1]+Math.cos(lat)*Math.sin(f)*HR[1]*k,HC[2]+Math.cos(lat)*Math.cos(f)*HR[2]*k]; // f: 0 brow, pi/2 crown, pi nape
+function head(name,cols,o,extra){creature('face_'+name,[['head',null,0,1.56,.02]],cols,(c,e,both)=>{
+  const C=(a,b,r0,r1,q=0,x={})=>c('head',a,b,r0,r1,q,{k:.01,...x}),E=(a,r,q=0,x={})=>e('head',a,r,q,{k:.012,...x}),rand=rng(o.seed),S=both,j=o.jaw||1,ag=o.age||0,ch=o.cheek||1;
+  E(HC,HR,0,{k:.03});E([0,1.68,.03],[.06*j,.074,.066],0,{k:.035});E([0,1.755,.055],[.058,.04,.042],0,{k:.03});
+  S(s=>{C([.052*s*j,1.645,.005],[.012*s*j,1.6,.084],.021,.019,0,{k:.028});E([.043*s,1.679,.075],[.022*ch,.016,.0185],0,{k:.024});E([.04*s,1.652,.066],[.022*(o.full??1),.024,.022],0,{k:.03});C([.046*s,1.726,.084],[.013*s,1.719,.102],.0095,.0085+.002*(o.brow||0),0,{k:.014});
+   E([.032*s,1.7055,.114],[.018,.0105,.0125],0,{sub:1,k:.011});E([.032*s,1.702,.088],[.0142,.0142,.0142],0,{k:.004});E([.032*s,1.702,.104],[.0145,.0062-.001*(o.squint||0),.012],0,{sub:1,k:.0025});
+   // lids, with a crease above and a bag below
+   let u=null,d=null;for(let i=0;i<=8;i++){const a=(i/8-.5)*2.5,x=(.032+Math.sin(a)*.0152)*s,z=.088+Math.cos(a)*.0158,t=Math.cos(a*1.15),U=[x,1.7025+.0062*t-.0008*(o.squint||0)*t,z],D=[x,1.701-.0056*t,z-.0004];if(u){C(u,U,.0024,.0024,0,{k:.0035});C(d,D,.0021,.0021,0,{k:.0035})}u=U;d=D}
+   C([.045*s,1.6905,.096],[.022*s,1.689,.1],.0022+.0018*ag,.0022,0,{k:.006});
+   C([.0205*s,1.674,.111],[(.036+.004*ag)*s,1.643,.094],.0016+.0022*ag,.001,0,{sub:1,k:.012});if(ag)for(let i=0;i<3;i++)C([.05*s,1.7+i*.005-.004,.089],[.062*s,1.705+i*.009-.009,.074],.0012,.0005,0,{sub:1,k:.005});
+   const W=(o.nose||1);E([.0118*s*W,1.6655,.1155],[.0072*W,.0066,.0098],0,{k:.008});E([.0068*s*W,1.6598,.121],[.0034,.0034,.0054],0,{sub:1,k:.0035});
+   E([.0785*s,1.69,-.004],[.0085,.03,.0185],0,{k:.008,rx:-.18});E([.086*s,1.693,.0],[.006,.018,.0095],0,{sub:1,k:.006});C([.0845*s,1.714,.004],[.0875*s,1.712,-.014],.0036,.004,0,{k:.004});C([.0875*s,1.712,-.014],[.085*s,1.68,-.015],.004,.0036,0,{k:.004});E([.081*s,1.667,.0],[.006,.0085,.007],0,{k:.006})});
+  const nb=o.bent||0;C([0,1.712,.1],[nb,1.69,.1135],.0078,.0092*(o.bump||1),0,{k:.012});C([nb,1.69,.1135],[nb*.4,1.669,.125],.0086,.0098,0,{k:.01});E([nb*.4,1.6675,.127],[.0105*(o.nose||1),.0092,.0098],0,{k:.009});C([0,1.66,.114],[0,1.6635,.123],.0042,.0045,0,{k:.006});
+  if(ag)for(let i=0;i<3;i++){let p=null;for(let q=-4;q<=4;q++){const x=q*.0095,Y=1.75+i*.0105+.002*Math.cos(q*.8+i),P=[x,Y,.0005+.098*Math.sqrt(1-(x/.078)**2-((Y-1.735)/.088)**2)];if(p)C(p,P,.001,.001,0,{sub:1,k:.007});p=P}}
+  // mouth: lips over a shaped muzzle, corners pulled in
+  E([0,1.638,.09],[.031,.022,.022],0,{k:.02});E([0,1.602,.094],[.018*j,.0135,.0135],0,{k:.018});C([-.013,1.616,.111],[.013,1.616,.111],.003,.003,0,{sub:1,k:.01});
+  const lp=o.lips||1,sm=o.smile||0;S(s=>{C([.0045*s,1.6432,.1125],[.023*s,1.638+sm,.1005],.0042*lp,.0015,1,{k:.005});C([0,1.632,.1115],[.021*s,1.6352+sm,.1005],.0052*lp,.0016,1,{k:.005});C([0,1.6375,.119],[.026*s,1.6368+sm,.101],.0011,.0009,4,{sub:1,k:.003});E([.0275*s,1.636+sm,.0975],[.0035,.004,.0035],0,{sub:1,k:.008})});C([0,1.6485,.114],[0,1.655,.1155],.002,.0025,0,{sub:1,k:.006});
+  C([0,1.6,-.012],[0,1.5,-.015],.056*(o.neck||1),.06*(o.neck||1),0,{k:.03});S(s=>C([.05*s,1.63,-.03],[.014*s,1.505,.045],.012,.01,0,{k:.02}));E([0,1.553,.043],[.009,.012,.009],0,{k:.014});
+  // eyebrows, hair by hair
+  const bc=o.browc??2;S(s=>{for(let i=0;i<26;i++){const t=i/25,x=(.0125+.036*t)*s,y=1.7195+.0075*Math.sin(t*2.3)-.004*t+(rand()-.5)*.0035,z=.1115-.0205*t*t-.001*t;C([x,y,z],[x+(.0055+.002*rand())*s,y+.0035-.005*t,z-.0035*t],.0013*(o.bush||1),.0005,bc,{k:.0015})}});
+  extra(C,E,S,rand)},{h:.34,s:.02,big:.28,freq:26,ep:.0016,flat:1})}
+// Hair combed from the brow over the crown: n locks, from f0 to f1.
+const comb=(C,rand,n,wide,f0,f1,k,r,c,wave=0)=>{for(let i=0;i<n;i++){const lat=(i/(n-1)-.5)*2*wide,a=f0+(rand()-.5)*.16+.25*Math.abs(lat)**3*.3,q=wave*(rand()-.5);let p=null;for(let j=0;j<=9;j++){const t=j/9,P=over(a+(f1-a)*t,lat*(1-.0*t)+q*Math.sin(t*5+i),k+.012*Math.sin(i*2.4)+.02*Math.sin(t*3.1));if(p)C(p,P,r*(j===1?.55:1),r,c+(i%5===0?1:0),{k:.003});p=P}}};
+// Short hair laid all over the scalp. y0: how high it starts; top: how high it goes; back: how far it is swept.
+const scalp=(C,rand,n,len,r,c,top=1.01,front=.5,back=.5)=>{for(let i=0;i<n;i++){const y=-.62+rand()*(top+.62),az=(rand()*2-1)*Math.PI,A=Math.abs(az);if(y>1)continue;if(A<1.2&&y<front+.12*Math.cos(A*3))continue;if(A>=1.2&&A<2.0&&y<-.02+.1*Math.abs(A-1.6))continue;if(A<1.45&&y<.1)continue;if(y<-.55+.1*Math.cos(A))continue;
+  const q=(y,a,k)=>{const c=Math.sqrt(Math.max(0,1-y*y));return[HC[0]+Math.sin(a)*c*HR[0]*k,HC[1]+y*HR[1]*k,HC[2]+Math.cos(a)*c*HR[2]*k]};const g=Math.sign(az)*len*back/Math.max(.35,Math.sqrt(1-y*y));C(q(y,az,1.0),q(Math.max(-.7,y-len*.55),Math.max(-3.1,Math.min(3.1,az+g)),1.045),r,r*.45,c+(i%4===0?1:0),{k:.0025})}};
+head('medic',[[.42,.225,.145,.45],[.36,.1,.085,.6],[.075,.02,.01,.25],[.12,.034,.014,.25],[.05,.008,.006,.5]],{seed:5,jaw:.9,cheek:1,nose:.84,lips:1.2,neck:.84,squint:.2},(C,E,S,rand)=>{scalp(C,rand,420,.42,.0046,2,.3,.9,1.1);
+  comb(C,rand,33,1.42,.72,3.0,1.035,.0058,2,.05);E([0,1.735,-.02],[.0795,.0885,.0885],2,{k:.008});
+  for(let i=0;i<15;i++){const a=i/15*TAU;let p=null;for(let j=0;j<=6;j++){const t=j/6,b=a+t*2.4,r=.034*Math.sin(.35+t*2.5),P=[Math.cos(b)*r,1.782+Math.sin(b)*r,-.108-.034*t];if(p)C(p,P,.0072,.0066,2+(i%4===0),{k:.004});p=P}}
+  S(s=>{let p=[.071*s,1.752,.046];for(const P of[[.081*s,1.725,.045],[.083*s,1.69,.041],[.078*s,1.655,.045],[.08*s,1.632,.04]]){C(p,P,.0036,.0028,2,{k:.003});C([p[0]*1.02,p[1],p[2]-.006],[P[0]*1.03,P[1]+.004,P[2]-.008],.003,.002,3,{k:.003});p=P}})});
+head('engineer',[[.21,.105,.06,.45],[.2,.07,.055,.6],[.012,.009,.008,.25],[.02,.014,.011,.25],[.03,.006,.005,.5]],{seed:9,jaw:.98,cheek:1.12,nose:1.12,lips:1.4,neck:.9,smile:.003},(C,E,S,rand)=>{
+  E([0,1.74,-.014],[.0798,.0885,.0935],2,{k:.006});scalp(C,rand,1500,.17,.0042,2);S(s=>{for(let i=0;i<5;i++){let p=[(.03+i*.011)*s,1.66-i*.004,-.088+i*.012];for(let j=1;j<9;j++){const P=[p[0]+Math.sin(j*1.9+i)*.0022,p[1]-.0125,p[2]-.0015+Math.cos(j*1.9)*.002];C(p,P,.0062-.0003*j,.0074-.0004*j,2+(j%4===0),{k:.002});p=P}}})});
+head('quarter',[[.43,.235,.165,.45],[.3,.1,.085,.6],[.42,.4,.37,.2],[.56,.54,.5,.2],[.05,.01,.008,.5]],{seed:13,jaw:1.1,cheek:1.12,nose:1.35,age:1,bump:1.15,brow:1,bush:1.6,lips:.8,neck:1.12,browc:3},(C,E,S,rand)=>{
+  scalp(C,rand,900,.3,.0044,2,.42,2,.5);
+  // a proper beard: combed locks from cheek and chin, gathered to a point
+  for(let i=0;i<330;i++){const a=(rand()-.5)*2.75,row=rand(),y0=1.652-.05*row-.012*Math.cos(a*1.2)+.03*Math.abs(a)/1.4*(1-row),rr=.066+.004*row,x=Math.sin(a)*rr*1.03,z=.022+Math.cos(a)*(.076-.006*row)+.013*Math.exp(-((a/.45)**2));if(Math.abs(a)<.4&&row<.36)continue;
+   const len=.05+.075*(1-Math.abs(a)/1.6)*(.6+.6*rand());let p=[x,y0,z];for(let j=1;j<=5;j++){const t=j/5,P=[x*(1-.34*t)+Math.sin(t*4+i)*.004,y0-len*t,z+.014*Math.sin(t*2)-.02*t*Math.abs(a)+Math.cos(t*5+i*2)*.003];C(p,P,.0039*(1.05-t*.45),.0039*(1.0-t*.72),2+(i%3===0),{k:.0045});p=P}}
+  S(s=>{for(let i=0;i<13;i++){const t=i/12;let p=[(.002+.012*t)*s,1.6525-.002*t,.1165-.003*t];for(let j=1;j<=4;j++){const q=j/4,P=[p[0]+(.0085+.0025*t)*s,p[1]-.0015-.0058*q+.002*(t-.5),p[2]-.0032-.0045*q];C(p,P,.0036,.0032-.0015*q,2+(i%2),{k:.002});p=P}}})});
+head('guard',[[.33,.18,.115,.45],[.27,.1,.08,.6],[.022,.014,.009,.25],[.035,.022,.014,.25],[.04,.008,.006,.5]],{seed:17,jaw:1.2,cheek:1.15,nose:1.25,bent:.0035,bump:1.35,age:.45,brow:1.6,bush:1.5,squint:1,lips:.85,neck:1.24},(C,E,S,rand)=>{
+  scalp(C,rand,1500,.1,.0028,2);for(let i=0;i<1100;i++){const a=(rand()-.5)*2.9,row=rand(),y=1.655-.058*row+.022*Math.abs(a)/1.4*(1-row);if(Math.abs(a)<.36&&y>1.619)continue;const x=Math.sin(a)*(.0685+.006*(1-row)),z=.012+Math.cos(a)*(.0885-.004*row)+.01*Math.exp(-((a/.4)**2));C([x,y,z],[x*1.03,y-.006,z+.002],.0021,.001,2+(i%5===0),{k:.0018})}
+  S(s=>{for(let i=0;i<16;i++){const t=i/15,p=[(.0015+.023*t)*s,1.653-.004*t,.1165-.0075*t],m=[p[0]+.0035*s,p[1]-.0065,p[2]+.0015];C(p,m,.0032,.003,2+(i%3===0),{k:.002});C(m,[m[0]+.002*s,m[1]-.0055-.006*t*t,m[2]-.002],.003,.0014,2,{k:.002})}});C([.05,1.735,.09],[.041,1.712,.1],.0016,.0014,1,{k:.003});C([.04,1.692,.1],[.047,1.668,.091],.0014,.0012,1,{k:.003})});
+head('scout',[[.45,.27,.195,.45],[.33,.13,.11,.6],[.16,.1,.045,.25],[.24,.155,.075,.25],[.05,.01,.008,.5]],{seed:29,full:.7,jaw:.86,cheek:1.2,nose:.95,bump:1.1,age:.6,squint:1.2,lips:.75,neck:.9},(C,E,S,rand)=>{
+  comb(C,rand,29,1.35,.62,2.9,1.03,.0055,2,.16);scalp(C,rand,500,.34,.0044,2,.3,.9,.9);E([0,1.737,-.016],[.079,.0885,.091],2,{k:.006});
+  for(let i=0;i<7;i++){const x=-.03+i*.01+rand()*.006;let p=[x,1.8,.072];for(const P of[[x*1.1,1.782,.094],[x*1.25+.004,1.757,.1005],[x*1.3+.009,1.738,.0995]]){C(p,P,.0042,P[1]<1.74?.001:.0036,2+(i%2),{k:.003});p=P}}
+  for(let i=0;i<260;i++){const a=(rand()-.5)*2.4,row=rand(),y=1.64-.045*row,x=Math.sin(a)*.06,z=.018+Math.cos(a)*.079;if(Math.abs(a)<.34&&y>1.62)continue;C([x,y,z],[x*1.02,y-.004,z+.001],.0012,.0006,2,{k:.001})}});
 
 /* ---------- the store that never ends ---------- */
 const UNI=[[.62,.5,.42,.35],[.78,.52,.02,.3],[.015,.045,.22,.3],[.85,.85,.82,.5],[.02,.02,.022,.75],[.5,.36,.29,.35]];
@@ -390,7 +427,7 @@ creature('grin',[['root',null,0,.9,0],['spine','root',0,1.1,0],['head','spine',0
 /* ---------- animation clips, baked to a bone texture ---------- */
 const CL={idle:[0,40],walk:[40,40],atk:[80,24],die:[104,24]},FR=128;
 const ease=t=>t*t*(3-2*t);
-const quad=n=>n==='gnawer'||n==='hound',crew=n=>['marine','medic','engineer','quarter','guard'].includes(n);
+const quad=n=>n==='gnawer'||n==='hound',crew=n=>['marine','medic','engineer','quarter','guard','scout'].includes(n);
 function pose(sp,clip,t){
   const R={},O=[0,0,0],n=sp.name,ph=t*TAU,s=Math.sin,c=Math.cos,set=(b,x=0,y=0,z=0)=>R[b]=[x,y,z];let S=null;
   if(n==='nest'){const b=.04*s(ph);S={spine:[1+b,1-b*1.2,1+b]};if(clip==='die'){S={spine:[1+t*.5,1-t*.8,1+t*.5]}}return{R,O,S}}
@@ -435,7 +472,7 @@ function boneTexture(sp,rows=FR){
 }
 
 // Triangle targets per level of detail: hi is what you fight, lo is shadows and far crowds.
-const CELLS={husk:[.0135,.034],reaver:[.016,.042],spitter:[.0145,.038],brute:[.022,.058],gnawer:[.0095,.024],skitter:[.0115,.029],matriarch:[.034,.09],nest:[.024,.06],marrow:[.0125,.034],marine:[.0082,.03],medic:[.0115,.03],engineer:[.0115,.03],quarter:[.0115,.03],guard:[.0115,.03],clerk:[.0125,.034],stocker:[.0135,.036],hound:[.0095,.022],lurk:[.0095,.02],grin:[.0125,.034]};
+const CELLS={husk:[.0135,.034],reaver:[.016,.042],spitter:[.0145,.038],brute:[.022,.058],gnawer:[.0095,.024],skitter:[.0115,.029],matriarch:[.034,.09],nest:[.024,.06],marrow:[.0125,.034],marine:[.0082,.03],medic:[.0064,.03],engineer:[.0064,.03],quarter:[.0064,.03],guard:[.0064,.03],scout:[.0064,.03],face_medic:[.0021,.006],face_engineer:[.0021,.006],face_quarter:[.0021,.006],face_guard:[.0021,.006],face_scout:[.0021,.006],clerk:[.0125,.034],stocker:[.0135,.036],hound:[.0095,.022],lurk:[.0095,.02],grin:[.0125,.034]};
 const log=m=>{document.body.append(m,document.createElement('br'))};
 const src='const TAU=Math.PI*2;'+sculpt.toString()+';onmessage=e=>{const r=sculpt(e.data.spec,e.data.cell);postMessage({...r,k:e.data.k},[r.pos.buffer,r.nor.buffer,r.bon.buffer,r.col.buffer,r.idx.buffer])}';
 const url=URL.createObjectURL(new Blob([src]));
@@ -443,7 +480,7 @@ const put=(n,parts)=>fetch('/put/'+n,{method:'POST',body:new Blob(parts)});
 const jobs=[],only=new URLSearchParams(location.search).get('only');
 for(const n in CELLS)if(!only||only.split(',').includes(n))CELLS[n].forEach((c,l)=>jobs.push({k:n+'_'+l,spec:SPECS[n],cell:c}));
 const meta={};
-for(const n in SPECS){const s=SPECS[n];
+for(const n in SPECS){const s=SPECS[n];if(n.startsWith('face_'))continue;
   const cen=s.names.map((_,b)=>{const p=s.prims.filter(p=>p.b===b&&!p.sub);if(!p.length)return s.piv[b];const c=[0,0,0];let w=0;for(const q of p){const v=q.t?q.r[0]*q.r[1]*q.r[2]:((q.r0+q.r1)/2)**3;w+=v;for(let i=0;i<3;i++)c[i]+=v*(q.t?q.a[i]:(q.a[i]+q.e[i])/2)}return c.map(x=>x/w)});
   meta[n]={names:s.names,parents:s.parents,piv:s.piv,cen,h:s.h,frames:FR,clips:CL};
   const t=boneTexture(s);await put(n+'.tex',[t.image.data.buffer]);}

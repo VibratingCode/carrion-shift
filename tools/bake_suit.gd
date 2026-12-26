@@ -1,5 +1,6 @@
 extends SceneTree
-## Presses the marine's armour into one mesh per bone, with levels of detail. godot -s tools/bake_suit.gd (needs a window for lettering)
+## Presses the marine's armour, or a crew member's kit, into one mesh per bone, with levels of detail.
+## godot -s tools/bake_suit.gd [-- medic|engineer|quarter|guard|scout] (needs a window for lettering)
 func _initialize() -> void: run()
 func gather(n: Node3D, x: Transform3D, by: Dictionary, names: Dictionary) -> void:
 	for c: Node3D in n.get_children():
@@ -10,11 +11,14 @@ func gather(n: Node3D, x: Transform3D, by: Dictionary, names: Dictionary) -> voi
 		gather(c, t, by, names)
 func run() -> void:
 	await process_frame
-	var n := Node3D.new(); Suit.build(n); var names := {}; for k: String in Smith.fins: names[Smith.fins[k]] = k
+	var who := "" if OS.get_cmdline_user_args().is_empty() else OS.get_cmdline_user_args()[0]; var n := Node3D.new(); if who == "": Suit.build(n)
+	else: Folk.build(n, who)
+	var names := {}; for k: String in Smith.fins: names[Smith.fins[k]] = k
 	for k: String in Forge.mats: names[Forge.mats[k]] = k
 	var out := Node3D.new(); out.name = "Suit"; var total := 0
 	for b: Node3D in n.get_children():
 		var by := {}; gather(b, Transform3D(), by, names); var im := ImporterMesh.new()
+		if by.is_empty(): continue
 		for id: String in by:
 			var V := PackedVector3Array(); var N := PackedVector3Array(); var C := PackedColorArray(); var I := PackedInt32Array()
 			for q: Array in by[id]:
@@ -37,5 +41,4 @@ func run() -> void:
 			I2.append(re[i])
 		A = []; A.resize(Mesh.ARRAY_MAX); A[0] = V2; A[Mesh.ARRAY_INDEX] = I2; var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, A)
 		var sh := MeshInstance3D.new(); sh.name = "Shade"; sh.mesh = am; sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; h.add_child(sh); sh.owner = out; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		print(b.name, " shade ", I2.size() / 3, " surfaces ", m.mesh.get_surface_count())
-	var p := PackedScene.new(); p.pack(out); print("suit tris ", total, " saved ", ResourceSaver.save(p, "res://models/marine_suit.scn", ResourceSaver.FLAG_COMPRESS)); quit()
+	var p := PackedScene.new(); p.pack(out); print("suit tris ", who, " ", total, " saved ", ResourceSaver.save(p, "res://models/%s.scn" % ("marine_suit" if who == "" else who + "_kit"), ResourceSaver.FLAG_COMPRESS)); quit()

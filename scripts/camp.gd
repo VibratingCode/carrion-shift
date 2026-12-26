@@ -7,7 +7,7 @@ const CREW := [
 	{kind = "medic", name = "Tamsin", job = "heal", ask = "Patch me up", at = Vector2(.4, -4.6), lines = ["Hold still. Most of this is not yours.", "Drink some water. The clear one.", "You are doing better than the last four."], fight = ["Stay on your feet!", "I can see bone, keep moving!"], ups = [["patch", "Field dressing", "You heal slowly while she is near, even in a fight", 400], ["salts", "Smelling salts", "She runs to fallen crew and gets them up again", 900], ["adrenaline", "Adrenaline", "Once per wave, dying does not take", 1800]]},
 	{kind = "engineer", name = "Brill", job = "fix", ask = "Repair everything", at = Vector2(4.4, -.6), lines = ["She purrs if you kick her on the left.", "Barricades go in front of the guns. In front.", "I can fix that. I can fix nearly all of that."], fight = ["Keep them off my generator!", "She is taking hits!"], ups = [["weld", "Hot welding", "She mends damaged walls and guns near her during a wave", 450], ["over", "Overclock", "Your turrets fire a third faster", 1000], ["arc", "Live casing", "The generator electrocutes whatever touches it", 1700]]},
 	{kind = "guard", name = "Dov", job = "talk", ask = "Talk", at = Vector2(-2.6, 5.0), lines = ["Quiet. I hate quiet.", "I had a cat. Has a cat. Has.", "You take the big ones."], fight = ["Contact!", "Reloading, hang on!"], ups = [["pump", "Trench gun", "Trades his carbine for a shotgun that throws them back", 500], ["taunt", "Loud mouth", "Monsters near him go for him, and he takes half the harm", 900], ["frag", "Pineapples", "Throws a grenade into any crowd", 1600]]},
-	{kind = "guard", name = "Marl", job = "talk", ask = "Talk", at = Vector2(3.2, 4.4), lines = ["When this is over I am going to sit down.", "Nine waves is the record. Do not ask.", "Nice shooting. I saw all of it. From here."], fight = ["On your left!", "Eat it!"], ups = [["scope", "Long barrel", "Slow, heavy shots from much further away", 500], ["fire", "Incendiaries", "Whatever Marl hits keeps burning", 1000], ["cripple", "Kneecaps", "Leaves them staggered, ready for your glory kill", 1600]]}]
+	{kind = "scout", name = "Marl", job = "talk", ask = "Talk", at = Vector2(3.2, 4.4), lines = ["When this is over I am going to sit down.", "Nine waves is the record. Do not ask.", "Nice shooting. I saw all of it. From here."], fight = ["On your left!", "Eat it!"], ups = [["scope", "Long barrel", "Slow, heavy shots from much further away", 500], ["fire", "Incendiaries", "Whatever Marl hits keeps burning", 1000], ["cripple", "Kneecaps", "Leaves them staggered, ready for your glory kill", 1600]]}]
 const WORKS := [
 	{id = "wall", name = "Barricade", cost = 60, hp = 460.0, r = .92},
 	{id = "spike", name = "Spike strip", cost = 90, hp = 420.0, r = 0.0},
@@ -47,7 +47,8 @@ func start(old: Dictionary) -> void:
 	for w: Dictionary in CREW:
 		var n := {w = w, kind = g.lib.kinds[w.kind], p = c + w.at, home = c + w.at, yaw = atan2(w.at.x, w.at.y), hp = 220.0, t = randf(), moving = 0.0, line = "", line_t = 0.0, cd = randf(), gun = null, since = 9.0, n = randi() % 9, lvl = 0, order = 0, up_t = 0.0}
 		for a: Array in old.get("crew", []): if a[0] == w.name: n.lvl = clampi(a[1], 0, w.ups.size()); n.order = clampi(a[2], 0, 2); n.home = Vector2(a[3], a[4]); n.p = n.home
-		arm(n); crew.append(n)
+		arm(n); n.kit = Folk.wear(w.kind, .3, false); add_child(n.kit); n.plates = n.kit.find_children("*", "MeshInstance3D", true, false).filter(func(m: Node) -> bool: return m.name != &"Shade"); for m: MeshInstance3D in n.plates: m.set_instance_shader_parameter("lift", 1.0)
+		n.pose = (load("res://models/%s_bones.res" % w.kind) as Texture2D).get_image(); n.gore = -1.0; crew.append(n)
 	for q: Array in old.get("works", []): put(q[0], Vector2(q[1], q[2]), q[4], q[3])
 func v3(p: Vector2, y := 0.0) -> Vector3: return Vector3(p.x, y, p.y)
 func keep() -> Array: return works.map(func(w: Dictionary) -> Array: return [w.k, w.p.x, w.p.y, w.hp, w.turn])
@@ -59,7 +60,7 @@ func owner_of(id: String) -> Dictionary:
 ## Is this upgrade bought, and is the one who does it on their feet?
 func has(id: String) -> bool: var q := owner_of(id); return on and not q.is_empty() and q.hp > 0
 func arm(q: Dictionary) -> void:
-	if q.w.kind != "guard": return
+	if q.w.job != "talk": return
 	if q.gun: q.gun.queue_free()
 	var ids: Array = q.w.ups.slice(0, q.lvl).map(func(u: Array) -> String: return u[0])
 	q.gun = Arms.build(Arms.find("shotgun" if "pump" in ids else "carbine")); if "scope" in ids: q.gun.scale.z *= 1.45
@@ -283,5 +284,7 @@ func peek(eye: Vector3, d: float) -> void:
 func render(lib: Lib) -> void:
 	if not on: return
 	for q: Dictionary in crew:
-		var x := Transform3D(Basis(Vector3.UP, q.yaw), v3(q.p)); lib.put(q.kind, true, x, Lib.frame("die", .99) if q.hp <= 0 else Lib.frame("walk" if q.moving > 0 else "idle", q.t), 0, 0, 0, clampf(1 - q.hp / 220.0, 0, 1) * .6, 0)
+		var x := Transform3D(Basis(Vector3.UP, q.yaw), v3(q.p)); var f := int(Lib.frame("die", .99) if q.hp <= 0 else Lib.frame("walk" if q.moving > 0 else "idle", q.t)); var hurt := clampf(1 - q.hp / 220.0, 0, 1) * .6; lib.put(q.kind, true, x, f, 0, 0, 0, hurt, 0); lib.put(q.kind, false, x, f, 0)
+		for b: Node3D in q.kit.get_children(): b.transform = x * Suit.bone(q.pose, Suit.which(b, q.kind.names), f)
+		if absf(hurt - q.gore) > .02: q.gore = hurt; for m: MeshInstance3D in q.plates: m.set_instance_shader_parameter("gore", hurt)
 		if q.gun: q.gun.visible = q.hp > 0; q.gun.transform = x * Transform3D(Basis.from_euler(Vector3(-.12 * exp(-q.since * 16), 0, 0)), Vector3(-.125, 1.22, .2 - .05 * exp(-q.since * 16))) * Transform3D(Basis.from_scale(q.gun.get_meta("s")), Vector3())

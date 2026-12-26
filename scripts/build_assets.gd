@@ -16,6 +16,8 @@ func run() -> void:
 		for l in 2: ResourceSaver.save(sculpt("%s%s_%d.bin" % [RAW, n, l]), "res://models/%s_%d.res" % [n, l], ResourceSaver.FLAG_COMPRESS)
 		var t := FileAccess.get_file_as_bytes(RAW + n + ".tex")
 		ResourceSaver.save(ImageTexture.create_from_image(Image.create_from_data(m.names.size() * 3, int(m.frames), false, Image.FORMAT_RGBAF, t)), "res://models/%s_bones.res" % n, ResourceSaver.FLAG_COMPRESS)
+	for n in only.split(",", false): # faces are plain meshes without bones of their own
+		if n.begins_with("face_"): for l in 2: ResourceSaver.save(sculpt("%s%s_%d.bin" % [RAW, n, l]), "res://models/%s_%d.res" % [n, l], ResourceSaver.FLAG_COMPRESS)
 	var f := FileAccess.open("res://models/meta.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify(meta))
 	f.close()

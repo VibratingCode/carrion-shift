@@ -1,8 +1,8 @@
 class_name Lib extends Node3D
 ## Creature library: one MultiMesh per species and detail level, refilled every frame.
 const CLIP := {idle = [0, 40], walk = [40, 40], atk = [80, 24], die = [104, 24]}
-const KINDS := ["husk", "reaver", "spitter", "brute", "gnawer", "skitter", "marrow", "matriarch", "nest", "marine", "clerk", "stocker", "hound", "lurk", "grin", "medic", "engineer", "quarter", "guard"]
-const DETAIL := {husk = 30.0, reaver = 26.0, spitter = 24.0, brute = 17.0, gnawer = 46.0, skitter = 38.0, marrow = 60.0, matriarch = 10.0, nest = 14.0, marine = 60.0, clerk = 40.0, stocker = 34.0, hound = 46.0, lurk = 60.0, grin = 20.0, medic = 60.0, engineer = 60.0, quarter = 60.0, guard = 60.0}
+const KINDS := ["husk", "reaver", "spitter", "brute", "gnawer", "skitter", "marrow", "matriarch", "nest", "marine", "clerk", "stocker", "hound", "lurk", "grin", "medic", "engineer", "quarter", "guard", "scout"]
+const DETAIL := {husk = 30.0, reaver = 26.0, spitter = 24.0, brute = 17.0, gnawer = 46.0, skitter = 38.0, marrow = 60.0, matriarch = 10.0, nest = 14.0, marine = 60.0, clerk = 40.0, stocker = 34.0, hound = 46.0, lurk = 60.0, grin = 20.0, medic = 60.0, engineer = 60.0, quarter = 60.0, guard = 60.0, scout = 60.0}
 class Batch:
 	var mm := MultiMesh.new()
 	var node := MultiMeshInstance3D.new()
@@ -41,7 +41,7 @@ func _init() -> void:
 		for b in range(o.names.size(), 64): part.append(0); piv.append(Vector3())
 		o.mat.set_shader_parameter("part", part)
 		o.mat.set_shader_parameter("piv", piv)
-		o.mat.set_shader_parameter("detail", DETAIL[k]); if k == "marine": o.mat.set_shader_parameter("cloth", 1.0)
+		o.mat.set_shader_parameter("detail", DETAIL[k]); if k == "marine" or k in Folk.WHO: o.mat.set_shader_parameter("cloth", 1.0 if k == "marine" else 2.0)
 		for b in o.names.size(): o.all |= 1 << part[b]
 		if o.meta.has("part"):
 			for q in [[1, "Head"], [2, "ForearmL"], [3, "ForearmR"], [4, "ShinL"], [5, "ShinR"]]: o.limbs.append([1 << q[0], o.cen[o.names.find(q[1])], q[1].to_lower()])
@@ -56,9 +56,10 @@ func _init() -> void:
 						if x == b: m |= 1 << c; break
 						x = o.parents[x]
 				o.limbs.append([m, o.cen[b], nm])
-		var one := k in ["marine", "matriarch", "medic", "engineer", "quarter", "guard"]
+		var one := k in ["marine", "matriarch"] or k in Folk.WHO
 		o.hi = batch("res://models/%s_0.res" % k, o.mat, 4 if one else 120)
 		o.lo = batch("res://models/%s_1.res" % k, o.mat, 60 if one else 420)
+		if k in Folk.WHO: o.hi.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; o.lo.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY # the light body throws the shadow
 		kinds[k] = o
 func batch(path: String, mat: Material, cap: int) -> Batch:
 	var b := Batch.new()

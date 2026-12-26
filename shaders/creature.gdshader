@@ -7,7 +7,7 @@ uniform sampler2D bones : filter_nearest, repeat_disable;
 uniform int part[64];
 uniform vec3 piv[64];
 uniform float detail = 30.0;
-uniform float cloth = 0.0; // woven suit with rubber joints instead of skin
+uniform float cloth = 0.0; // 1: woven suit with rubber joints instead of skin, 2: cloth and leather
 uniform vec3 blood : source_color = vec3(0.45, 0.01, 0.008);
 varying vec4 skin; varying vec4 inst; varying vec3 bind; varying vec3 stump; varying float gloss;
 mat4 bone(int b, int f) {
@@ -62,6 +62,7 @@ void fragment() {
 	if (cloth > 0.0) {
 		float rub = smoothstep(0.3, 0.45, gloss); vec3 k = bind * 330.0; float near = clamp(1.5 - length(fwidth(k)) * 0.5, 0.0, 1.0);
 		float weave = sin(k.x + k.z + k.y) * sin(k.y - k.x + k.z); float rib = pow(abs(sin(bind.y * 230.0)), 0.6); float far = clamp(1.5 - length(fwidth(bind)) * 200.0, 0.0, 1.0);
+		if (cloth > 1.5) { rub = smoothstep(0.3, 0.45, gloss); rib = 0.55 + 0.45 * n3(bind * 260.0); k = bind * 1500.0; near = clamp(1.3 - length(fwidth(k)) * 0.6, 0.0, 1.0); weave = (sin(k.x + k.z + k.y) * sin(k.y - k.x + k.z)) * 0.7 + (n3(bind * 420.0) - 0.5) * 0.6; } // the crew wear leather, not rubber
 		h = mix(weave * 0.0006 * near + n3(bind * vec3(9.0, 26.0, 9.0)) * 0.012, rib * 0.0035 * far, rub);
 		ALBEDO *= mix(0.86 + 0.24 * weave * near, 0.45 + 0.75 * rib * far, rub);
 	}

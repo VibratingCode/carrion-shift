@@ -181,6 +181,8 @@ var cview := SubViewport.new()
 var cbody := MultiMeshInstance3D.new()
 var cgun: Node3D
 var cwho := -1
+var ckit: Node3D
+var ckits := {}
 func make_crew() -> void:
 	var r := plate(crewp, 1420, 800, .97); head(r, "The crew").position = Vector2(62, 30); label("crewc", r, "", 46, 0, Vector2(1000, 44), big).modulate = GOLD; l.crewc.size.x = 356; l.crewc.horizontal_alignment = 2
 	var v := box(r, 9); v.position = Vector2(62, 140); v.custom_minimum_size.x = 920; crewp.set_meta("box", v)
@@ -207,6 +209,8 @@ func portrait(i: int) -> void:
 	var q: Dictionary = g.camp.crew[i]; l.crewt.text = "“%s”" % q.w.lines[q.lvl % q.w.lines.size()]; cwho = i
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = q.kind.hi.mm.mesh; mm.instance_count = 1; mm.set_instance_transform(0, Transform3D()); mm.set_instance_color(0, Color(0, 0, 0, 1)); mm.set_instance_custom_data(0, Color(0, 0, 0, 0)); cbody.multimesh = mm; cbody.material_override = q.kind.mat
 	if cgun: cgun.queue_free(); cgun = null
+	if not ckits.has(q.w.kind): ckits[q.w.kind] = Folk.wear(q.w.kind); cbody.add_child(ckits[q.w.kind])
+	ckit = ckits[q.w.kind]; for h: Node3D in ckits.values(): h.visible = h == ckit
 	if q.gun: cgun = q.gun.duplicate(); cgun.visible = true; cgun.transform = Transform3D(Basis.from_scale(q.gun.get_meta("s")), Vector3(-.125, 1.22, .2)); cbody.add_child(cgun)
 func list_crew() -> void:
 	l.crewc.text = "$%d" % g.player.cash; l.crewk.text = "A  buy or change order     B  back" if g.pad else "Click a name to train, or an order to change it"
@@ -514,7 +518,7 @@ func tick(d: float) -> void:
 	var b: Horde.Mon = g.boss; l.boss.visible = b != null or g.camp.on; bars.boss[2].visible = l.boss.visible; l.boss.text = "The generator" if g.camp.on else "The Matriarch"
 	if g.camp.on: bars.boss[0].size.x = 600 * maxf(0, g.camp.hp / Camp.FULL)
 	if b: bars.boss[0].size.x = 600 * maxf(0, b.hp / b.top)
-	if crewp.visible and cbody.multimesh: vt += d; cbody.rotation.y = .35 + sin(vt * .7) * .5; cbody.multimesh.set_instance_custom_data(0, Color(Lib.frame("idle", vt * .3), 0, 0, 0))
+	if crewp.visible and cbody.multimesh: vt += d; cbody.rotation.y = .35 + sin(vt * .7) * .5; var cf := Lib.frame("idle", vt * .3); cbody.multimesh.set_instance_custom_data(0, Color(cf, 0, 0, 0)); var cq: Dictionary = g.camp.crew[cwho]; for h: Node3D in ckit.get_children(): h.transform = Suit.bone(cq.pose, Suit.which(h, cq.kind.names), int(cf))
 	run_toast(d); marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: map.rotation = PI / 4 if g.seen() == 0 else g.look.x - PI; cross.position = cross.get_viewport().get_visible_rect().size / 2 if g.seen() > 0 else cross.get_viewport().get_mouse_position() if not g.pad else spot_of(Vector3(p.target.x, 1.05, p.target.y))
 	cross.queue_redraw(); map.queue_redraw()
 	post.material.set_shader_parameter("hurt", p.hurt_t); post.material.set_shader_parameter("low", clampf(1 - p.hp / 35, 0, 1) if g.state == "play" else 0.0)

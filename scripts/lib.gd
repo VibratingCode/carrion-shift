@@ -106,21 +106,21 @@ func begin() -> void:
 		k.hi.n = 0; k.lo.n = 0
 		if k.mid: k.mid.n = 0
 		if k.sh: k.sh.n = 0
-func put(k: Kind, hi: bool, x: Transform3D, frame: float, mask: int, flash := 0.0, tint := 0.0, wound := 0.0, hue := 0.0) -> void:
+func put(k: Kind, hi: bool, x: Transform3D, frame: float, mask: int, flash := 0.0, tint := 0.0, wound := 0.0, hue := 0.0, gone := 0.0) -> void:
 	var b := k.hi if hi and k.hi.n < k.hi.cap else k.lo
 	if b == k.hi and k.mid and (stars >= 6 or eye.distance_to(x.origin) > near) and k.mid.n < k.mid.cap: b = k.mid
 	elif b == k.hi: stars += 1
 	if b.n >= b.cap: return
-	if b != k.lo and k.sh: fill(k.sh, x, frame, mask, flash, tint, wound, hue)
-	fill(b, x, frame, mask, flash, tint, wound, hue)
-func fill(b: Batch, x: Transform3D, frame: float, mask: int, flash: float, tint: float, wound: float, hue: float) -> void:
+	if b != k.lo and k.sh: fill(k.sh, x, frame, mask, flash, tint, wound, hue, gone)
+	fill(b, x, frame, mask, flash, tint, wound, hue, gone)
+func fill(b: Batch, x: Transform3D, frame: float, mask: int, flash: float, tint: float, wound: float, hue: float, gone: float) -> void:
 	var o := b.n * 20
 	var f := b.buf
 	var B := x.basis
 	f[o] = B.x.x; f[o + 1] = B.y.x; f[o + 2] = B.z.x; f[o + 3] = x.origin.x
 	f[o + 4] = B.x.y; f[o + 5] = B.y.y; f[o + 6] = B.z.y; f[o + 7] = x.origin.y
 	f[o + 8] = B.x.z; f[o + 9] = B.y.z; f[o + 10] = B.z.z; f[o + 11] = x.origin.z
-	f[o + 12] = wound; f[o + 13] = hue; f[o + 14] = 0; f[o + 15] = 1
+	f[o + 12] = wound; f[o + 13] = hue; f[o + 14] = gone; f[o + 15] = 1
 	f[o + 16] = frame; f[o + 17] = mask; f[o + 18] = flash; f[o + 19] = tint
 	b.n += 1
 func finish() -> void:

@@ -12,6 +12,7 @@ class Bits:
 	var tag := {} # index -> [bleeds, shade], so a new blood colour reaches old meat too
 	var live := {} # index -> [pos, vel, basis, axis, spin, size, bleeds]
 class Limb:
+	var age := 0.0
 	var kind: Lib.Kind
 	var mask := 0
 	var cen := Vector3()
@@ -64,6 +65,7 @@ var now := 0.0
 var mix: Pool
 var glow: Pool
 var smoke: Pool
+var fire: Pool # what the flamethrower throws
 var meat: Bits
 var guts: Bits
 var brass: Bits
@@ -82,6 +84,7 @@ func _init() -> void:
 	smoke = pool("fx_mix", 900, -1)
 	mix = pool("fx_mix", 5000, 0)
 	glow = pool("fx_add", 3500, 1)
+	fire = pool("fire", 900, 0)
 	meat = bits(chunk_mesh(), wet(), 520)
 	guts = bits(gut_mesh(), wet(), 130)
 	var cyl := CylinderMesh.new(); cyl.top_radius = .011; cyl.bottom_radius = .013; cyl.height = .075; cyl.radial_segments = 8; cyl.rings = 1
@@ -153,6 +156,7 @@ func gut_mesh() -> ArrayMesh:
 	st.generate_normals()
 	return st.commit()
 func reset(l: Level) -> void:
+	for i in fire.cap: fire.mm.set_instance_transform(i, Transform3D(Vector3(), Vector3(), Vector3(), Vector3(-99, 1, 0)))
 	level = l; wind = 0; limbs.clear(); land.clear(); painter.q.clear()
 	for b: Bits in [meat, guts, brass]:
 		b.live.clear()
@@ -166,6 +170,11 @@ func spawn(p: Pool, pos: Vector3, vel: Vector3, size: float, life: float, col: C
 	p.mm.set_instance_transform(p.at, Transform3D(pos, vel, Vector3(size, stretch, grav), Vector3(now, life, drag)))
 	p.mm.set_instance_color(p.at, col)
 	p.mm.set_instance_custom_data(p.at, Color(shape, randf(), grow, power))
+## A gob of burning fuel, let go of a moment ago. It strikes something after `hit` seconds and carries on along `then`.
+func gob(kind: int, pos: Vector3, vel: Vector3, size: float, grow: float, life: float, grav: float, drag: float, hit: float, then: Vector3, heat := 1.0, ago := 0.0) -> void:
+	fire.at = (fire.at + 1) % fire.cap
+	fire.mm.set_instance_transform(fire.at, Transform3D(pos, vel, Vector3(size, grow, grav), Vector3(now - ago, life, drag)))
+	fire.mm.set_instance_color(fire.at, Color(then.x, then.y, then.z, 1)); fire.mm.set_instance_custom_data(fire.at, Color(hit, randf(), kind, heat))
 ## ---------- blood ----------
 func splat(x: float, z: float, r: float, ichor := false, a := .55, big := true) -> void:
 	if wind > 0: return
@@ -244,7 +253,7 @@ func boom(pos: Vector3, r: float, col := Color(1, .5, .16)) -> void:
 func tick(d: float, lib: Lib, cam: Vector3) -> void:
 	now += d
 	if rain: var c := wetness(Color.from_hsv(fmod(now * .12, 1), .9, 1), .42); for q in [["bloodc", 1.0], ["bloodd", .3]]: RenderingServer.global_shader_parameter_set(q[0], Vector3(c.r, c.g, c.b) * q[1])
-	for p: Pool in [mix, glow, smoke]: p.mat.set_shader_parameter("now", now)
+	for p: Pool in [mix, glow, smoke, fire]: p.mat.set_shader_parameter("now", now)
 	var b := int(now * 20)
 	while bucket < b:
 		bucket += 1
@@ -270,7 +279,9 @@ func tick(d: float, lib: Lib, cam: Vector3) -> void:
 			s[0] = np; s[1] = v
 			if q.live.has(i): s[2] = (Basis(s[3], s[4] * d) * (s[2] as Basis)).orthonormalized()
 			q.mm.set_instance_transform(i, Transform3D((s[2] as Basis) * Basis.from_scale(Vector3.ONE * s[5]), np))
+	if limbs.any(func(l: Limb) -> bool: return l.age >= Horde.STAY + Horde.GOES): limbs.assign(limbs.filter(func(l: Limb) -> bool: return l.age < Horde.STAY + Horde.GOES))
 	for l in limbs:
+		l.age += d
 		if wind > 0: l.pos.z -= wind * d
 		if not l.rest:
 			l.vel.y -= 14 * d
@@ -287,7 +298,7 @@ func tick(d: float, lib: Lib, cam: Vector3) -> void:
 			l.pos = np
 		if absf(l.pos.x - cam.x) + absf(l.pos.z - cam.z) < (34 if wind <= 0 else 70):
 			var B := l.basis * Basis.from_scale(Vector3.ONE * l.size)
-			lib.put(l.kind, false, Transform3D(B, l.pos - B * l.cen), 0, l.mask, 0, l.tint, .5)
+			lib.put(l.kind, false, Transform3D(B, l.pos - B * l.cen), 0, l.mask, 0, l.tint, .5, 0, clampf((l.age - Horde.STAY) / Horde.GOES, 0, 1))
 	for e: Array in lights:
 		if e[1] > 0:
 			e[1] -= d; (e[0] as OmniLight3D).light_energy = e[3] * maxf(0, e[1] / e[2])

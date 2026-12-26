@@ -950,7 +950,7 @@ func script_run() -> void:
 			survival(); await wait(1); god = false; player.hurt(9999, player.p + Vector2(1, 0)); await wait(1); await snap("flow_dead"); await wait(2.4); ok.call("death ends run", state == "end"); retry(); await wait(.3); ok.call("retry", state == "play" and player.hp == player.top)
 			to_title(); await wait(.3); ok.call("title", state == "title")
 		"arms": await try_arms()
-		"misc", "speed", "out", "limbs", "climb", "legs", "ride_truck", "ride_bird", "boss_maw", "boss_forkman", "boss_drain", "boss_stoker", "boss_voice", "boss_matriarch": await Trials.go(self, part)
+		"fade", "flame", "misc", "speed", "out", "limbs", "climb", "legs", "ride_truck", "ride_bird", "boss_maw", "boss_forkman", "boss_drain", "boss_stoker", "boss_voice", "boss_matriarch": await Trials.go(self, part)
 		"w0", "w1", "w2", "w3", "w4": for i in Arms.LIST.size(): if Arms.LIST[i].group + int(Arms.LIST[i].id in ["plasma", "orb", "ion", "magma"]) == int(part[1]): await try_gun(i)
 		"gear": for e in ["clock", "heart", "eye", "nailer"]: await try_gear(e)
 		"gear2": for e in ["coil", "butcher", "bulwark", "carapace", "echo"]: await try_gear(e)

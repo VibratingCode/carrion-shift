@@ -1,0 +1,3 @@
+The flamethrower throws real fire: a stream of burning fuel that arcs, bends when you swing it, splashes along walls and burns down into black smoke
+Burning puddles and burning monsters use the same new flames
+Bodies and torn-off limbs rot away after five minutes. The blood stays

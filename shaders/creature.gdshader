@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 // Bone poses come from a baked texture, one row per animation frame, so hundreds of
 // sculpted monsters animate on the GPU. INSTANCE_CUSTOM = frame, severed-part bits, flash, tint.
-// Instance COLOR = wounds, hue, unused, unused. Tint: >0 frozen, <0 burnt.
+// Instance COLOR = wounds, hue, how far it has faded away, unused. Tint: >0 frozen, <0 burnt.
 uniform sampler2D bones : filter_nearest, repeat_disable;
 uniform int part[64];
 uniform vec3 piv[64];
@@ -17,7 +17,7 @@ uniform int pupil = 0; // 0 round, 1 slit, 2 bar, 3 facets, 4 cuttlefish W, 5 pi
 uniform vec3 iris_in : source_color = vec3(1.0, 0.8, 0.3); uniform vec3 iris_out : source_color = vec3(0.8, 0.2, 0.02); uniform vec3 white_of : source_color = vec3(0.8, 0.72, 0.6);
 uniform float iris_r = 0.66; uniform float lamp = 1.6;
 varying vec4 stuff; varying vec3 bn; varying mat3 turn; // bone, muscle, cloth, bare
-varying vec4 skin; varying vec4 inst; varying vec3 bind; varying vec3 stump; varying float gloss;
+varying vec4 skin; varying vec4 inst; varying vec3 bind; varying vec3 stump; varying float gloss; varying float gone;
 mat4 bone(int b, int f) {
 	vec4 r0 = texelFetch(bones, ivec2(b * 3, f), 0), r1 = texelFetch(bones, ivec2(b * 3 + 1, f), 0), r2 = texelFetch(bones, ivec2(b * 3 + 2, f), 0);
 	return transpose(mat4(r0, r1, r2, vec4(0.0, 0.0, 0.0, 1.0)));
@@ -42,7 +42,7 @@ void vertex() {
 	}
 	skin = vec4(CUSTOM0.rgb * CUSTOM0.rgb, CUSTOM0.a);
 	gloss = UV2.y;
-	inst = vec4(INSTANCE_CUSTOM.zw, COLOR.r, COLOR.g);
+	inst = vec4(INSTANCE_CUSTOM.zw, COLOR.r, COLOR.g); gone = COLOR.b;
 }
 float h3(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float n3(vec3 x) {
@@ -78,6 +78,8 @@ vec4 eyeball(vec2 q, float sd) {
 }
 void fragment() {
 	if (stump.x > 0.985) discard;
+	float left = 1.0; // an old body is eaten away, thin places first
+	if (gone > 0.0) { left = n3(bind * detail * 0.3 + 3.0) * 0.65 + n3(bind * detail) * 0.35 - gone * 1.05 + 0.02; if (left < 0.0) discard; }
 	float px = length(fwidth(bind)) * detail;
 	float n = n3(bind * detail), fine = n3(bind * detail * 2.7);
 	vec3 push = vec3(0.0); vec2 extra = vec2(0.0); float own = 0.0;
@@ -116,6 +118,7 @@ void fragment() {
 		}
 		float ring = smoothstep(r * 1.9, r * 1.16, l); c *= 1.0 - 0.88 * ring; shine = min(shine, 1.0 - smoothstep(r * 2.1, r * 1.7, l)); // dark wet lids so the ball stands out
 	}
+	c = mix(c, blood * 0.35, gone > 0.0 ? smoothstep(0.14, 0.0, left) : 0.0);
 	float ice = max(inst.y, 0.0), burn = max(-inst.y, 0.0);
 	c = mix(c, vec3(0.34, 0.6, 0.78) * (0.6 + 0.7 * n), ice * 0.85); rough = mix(rough, 0.08, ice);
 	c = mix(c, vec3(0.012, 0.01, 0.009), burn * 0.94); rough = mix(rough, 0.8, burn);

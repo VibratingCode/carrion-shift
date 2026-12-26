@@ -7,6 +7,8 @@ static func go(g: Node, what: String) -> void:
 	elif what == "misc": await misc(g)
 	elif what == "speed": await speed(g)
 	elif what == "legs": await legs(g)
+	elif what == "fade": await fade(g)
+	elif what == "flame": await flame(g)
 	elif what.begins_with("ride_"): await ride(g, what.substr(5))
 	else: await boss(g, what.substr(5))
 static func kit(g: Node) -> void:
@@ -66,6 +68,30 @@ static func limbs(g: Node) -> void:
 	g.horde.clear(); var got := 0; var all := []; for k in 40: var m: Horde.Mon = g.horde.add("husk", g.player.p + Vector2(3, 0), false); all.append(m); for j in 3: if not m.dead: g.horde.hurt(m, m.top * .28, Vector3(1, 0, 0), Vector3(m.p.x, .5, m.p.y), "bullet")
 	for m: Horde.Mon in all: if (m.legs + m.arms > 0): got += 1
 	print("gore ", g.horde.fx_gore(), " loss ", all[0].loss, " dead ", all.filter(func(m: Horde.Mon) -> bool: return m.dead).size()); g.tell("plain shooting maims", got > 10, "%d of 40" % got); g.bot = true
+static func fade(g: Node) -> void:
+	await g.arena(); g.fx.gore = 2; g.player.p += Vector2(0, 2.5)
+	for k in 9: var m: Horde.Mon = g.horde.add(["husk", "reaver", "gnawer"][k % 3], g.player.p + Vector2(k % 3 * 2.2 - 2.2, -1.6 - floorf(k / 3.0) * 1.5), false); g.horde.hurt(m, m.hp + 1, Vector3(randfn(0, .1), 0, .1), Vector3(m.p.x, 1, m.p.y), "slam")
+	await g.wait(1.6); var n: int = g.horde.dead.size(); var l: int = g.fx.limbs.size(); print("bodies ", n, " limbs ", l); await g.crop("fade_0")
+	for c: Horde.Corpse in g.horde.dead: c.age = Horde.STAY - 2
+	for q: Fx.Limb in g.fx.limbs: q.age = Horde.STAY - 2
+	await g.wait(1); g.tell("they lie there for five minutes", Horde.STAY == 300 and n > 4 and g.horde.dead.size() == n and g.fx.limbs.size() == l); await g.wait(2.5); await g.crop("fade_1"); await g.wait(1.7); await g.crop("fade_2"); g.tell("still going", g.horde.dead.size() == n)
+	await g.wait(3.5); g.tell("then they are gone, limbs too", g.horde.dead.is_empty() and g.fx.limbs.is_empty(), "%d %d" % [g.horde.dead.size(), g.fx.limbs.size()]); await g.crop("fade_3")
+	var a: Horde.Mon = g.horde.add("husk", g.player.p + Vector2(2, 0), false); g.horde.hurt(a, a.hp + 1, Vector3(1, 0, 0), Vector3(a.p.x, 1, a.p.y), "slam"); await g.wait(.5); g.tell("a fresh one stays", g.horde.dead.size() == 1 and g.horde.dead[0].age < 2)
+static func flame(g: Node) -> void:
+	await g.arena(); g.player.give("crematory", 9000); g.player.cur = Arms.LIST.find(Arms.find("crematory")); var c: Vector2 = g.player.p; await g.wait(.4)
+	for q: Array in [["open", Vector2(1, .15), 1.1], ["down", Vector2(-.4, 1), .9], ["up", Vector2(-1, -.6), .9]]:
+		var t := 0.0; while t < q[2]: g.player.target = c + (q[1] as Vector2).normalized() * 9; g.bot_fire = true; await g.get_tree().process_frame; t += g.get_process_delta_time()
+		await g.snap("flame_" + q[0])
+	var t := 0.0; while t < .7: g.player.target = c + Vector2.from_angle(t * 4.5) * 9; g.bot_fire = true; await g.get_tree().process_frame; t += g.get_process_delta_time()
+	await g.snap("flame_sweep"); g.bot_fire = false; await g.wait(1.0); await g.snap("flame_after")
+	var u := Vector2(1, 0); var w: Array = g.level.ray(c, u, 60); if not w.is_empty(): g.player.p = c + u * (w[0] - 4.0)
+	t = 0; while t < 1.2: g.player.target = g.player.p + u * 9; g.bot_fire = true; await g.get_tree().process_frame; t += g.get_process_delta_time()
+	await g.snap("flame_wall"); g.player.p = c; await g.wait(1)
+	for q: int in [1, 2]:
+		g.set_opt("view", q); g.look = Vector2(0, -.12); g.bot_fire = false; await g.wait(.5); t = 0
+		while t < 1.0: g.player.target = g.player.p + g.ahead() * 9; g.bot_fire = true; await g.get_tree().process_frame; t += g.get_process_delta_time()
+		await g.snap("flame_view%d" % q)
+	g.set_opt("view", 0); await g.wait(.3); g.ring(["husk", "gnawer", "reaver", "husk", "husk", "brute", "gnawer", "husk"], 5, 2.2); var h: float = g.health(); var n := Engine.get_frames_drawn(); await g.hold(1.6, "flame_horde", 1.0); print("fps with it on ", (Engine.get_frames_drawn() - n) / 1.6); g.tell("it still burns them", g.health() < h, "%d to %d" % [h, g.health()])
 static func climb(g: Node) -> void:
 	g.campaign(0); g.god = true; g.bot = false; var walls: PackedByteArray = g.level.open.duplicate(); g.leg = 1
 	for i in [0, 3, 2, 1, 0]:

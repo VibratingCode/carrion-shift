@@ -105,8 +105,11 @@ class Corpse:
 	var used := false
 	var claim := 0 # somebody is on their way, until this frame
 	var busy := 0.0 # being worked on right now
+	var age := 0.0
 var g: Node # Game
 var mons: Array[Mon] = []
+const STAY := 300.0 # seconds a body lies there, and then how long it takes to go
+const GOES := 6.0
 var dead: Array[Corpse] = []
 var shots: Array = [] # [pos, vel, kind, dmg, trail]
 var puddles: Array = [] # [pos, radius, life]
@@ -395,7 +398,7 @@ func fetch(m: Mon, far: float) -> bool:
 	if m.rush > 0 or m.rest > 0 or far < 3.2: m.job = null; return false
 	if m.job == null:
 		if (tick + m.get_instance_id()) % 12 != 0: return false
-		for c in dead: if c.lib.name in ["clerk", "stocker"] and not c.used and c.tint >= 0 and c.t >= 1 and c.claim < tick and c.p.distance_to(m.p) < 7 and g.level.sees(m.p, c.p): m.job = c; break
+		for c in dead: if c.lib.name in ["clerk", "stocker"] and not c.used and c.age < STAY and c.tint >= 0 and c.t >= 1 and c.claim < tick and c.p.distance_to(m.p) < 7 and g.level.sees(m.p, c.p): m.job = c; break
 		if m.job == null: return false
 	if not m.job in dead: m.job = null; return false
 	m.job.claim = tick + 30; var u := m.job.p - m.p; m.go = u.normalized(); m.gait = 1.2
@@ -523,6 +526,7 @@ func clear() -> void:
 	mons.clear(); dead.clear(); shots.clear(); puddles.clear()
 func run_dead(d: float, lv: Level) -> void:
 	for c in dead:
+		if c.age < STAY or c.busy <= 0 and c.claim < tick: c.age += d # not while a colleague is on it
 		if c.busy > 0: c.busy -= d; continue
 		if c.t < 1: c.t = minf(1, c.t + d / c.len)
 		if c.v.length_squared() > .05:
@@ -531,6 +535,7 @@ func run_dead(d: float, lv: Level) -> void:
 		elif c.pool > 0 and c.t >= 1:
 			c.pool -= d
 			if randf() < d * 7 and c.tint <= 0: g.fx.splat(c.p.x + randfn(0, .16), c.p.y + randfn(0, .16), c.r * (2.3 - c.pool * .5) * randf_range(.6, 1), c.ichor, .14)
+	if dead.any(func(c: Corpse) -> bool: return c.age >= STAY + GOES): dead.assign(dead.filter(func(c: Corpse) -> bool: return c.age < STAY + GOES))
 	while dead.size() > 260: dead.pop_front()
 ## how: bullet, blast, fire, ice, beam
 func hurt(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how := "bullet") -> void:
@@ -673,4 +678,4 @@ func render(lib: Lib, cam: Vector3) -> void:
 		lib.put(m.lib, m.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range, xf(m), f, m.mask, m.flash * .5 + (.2 + .2 * sin(m.t * 15) if m.state == "reel" else 0.0), m.ice if m.ice > 0 else (-.5 if m.burn > 0 else 0.0), clampf(1 - m.hp / m.top, 0, 1) * .75, m.hue)
 	for c in dead:
 		if absf(c.p.x - cam.x) + absf(c.p.y - cam.z) > 38: continue
-		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0, c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue)
+		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0, c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue, clampf((c.age - STAY) / GOES, 0, 1))

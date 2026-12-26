@@ -1,0 +1,5 @@
+Every gun remodelled from scratch.
+Experimental third-person and first-person views. Press V, or click the left stick.
+Monsters find their way properly: no more hugging walls, queueing in one line or sticking on crates.
+Fast ones cut you off, packs spread round you, and some take the way you are not watching.
+Store staff and yellow room things stay on their own levels, in new game plus too.

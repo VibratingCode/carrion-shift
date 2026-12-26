@@ -219,7 +219,7 @@ func enter(i: int) -> void:
 	var sd := randi(); level = Level.new(); add_child(level); level.build(Level.THEMES[i], arena, sd, fx.vp.get_texture()); fx.reset(level); level.last_cell = -1
 	player.p = level.start; player.v = Vector2(); player.push = Vector2(); player.fall = 0; player.hurt_t = 0; player.relic_cd = 0; want_dash = false; player.hp = maxf(player.hp, player.top * .5); focus = Vector3(player.p.x, 0, player.p.y)
 	nests = 0
-	if i == 7: level.flow(level.centre(0)); level.core = level.dist.duplicate(); level.last_cell = -1; player.p = level.centre(0) + Vector2(1.2, 3.0); focus = Vector3(player.p.x, 0, player.p.y)
+	if i == 7: level.nav.core = level.centre(0); player.p = level.centre(0) + Vector2(1.2, 3.0); focus = Vector3(player.p.x, 0, player.p.y)
 	if maze: furnish()
 	elif not arena:
 		level.seen[0] = true; var o := range(1, 9); o.shuffle(); o.erase(8); o.push_front(8)
@@ -246,7 +246,7 @@ func next_wave() -> void:
 	for k in (wave / 3 if camp.on else wave / 4): later(9 + k * 6, "brute")
 func later(t: float, kind: String, p := Vector2(-1, 0), room := -1) -> void: queue.append([clock + t, kind, p, room])
 func brood() -> String:
-	if loop > 0 and randf() < .1 + .05 * loop: return ["clerk", "hound", "stocker", "lurk", "reaver", "marrow"].pick_random() # the second time round, other places leak in
+	if loop > 0 and idx < 5 and randf() < .1 + .05 * loop: return ["reaver", "marrow", "spitter"].pick_random() # the second time round, the worst ones come early
 	return BROOD[mini(3, idx + loop) if idx < 4 else idx].pick_random()
 ## ---------- the store and the yellow rooms ----------
 func furnish() -> void:
@@ -406,7 +406,7 @@ func goal_text() -> String:
 	return "Get to the lift" if exit_open else "Destroy %d nest%s" % [nests, "" if nests == 1 else "s"]
 ## ---------- save and settings ----------
 ## Everything the options menu can change, with its defaults.
-var opt := {quality = 2, gore = 2, blood = "red", ink = Color(1, .25, .62), full = true, vsync = true, shake = 1.0, rumble = true, assist = 1.0, hard = .9, master = 1.0, music = .8, effects = 1.0}
+var opt := {quality = 2, gore = 2, blood = "red", ink = Color(1, .25, .62), full = true, vsync = true, shake = 1.0, rumble = true, assist = 1.0, hard = .9, master = 1.0, music = .8, effects = 1.0, view = 0, wide = .4, look = .5, flip = false}
 func load_save() -> void:
 	var c := ConfigFile.new()
 	if c.load("user://carrion.cfg") == OK:
@@ -417,6 +417,7 @@ func load_save() -> void:
 	if r.load(RUNS) == OK: var L: Array = r.get_value("runs", "slots", []); slot = clampi(r.get_value("runs", "last", 0), 0, SLOTS - 1); for i in SLOTS: runs[i] = L[i] if i < L.size() and L[i] is Dictionary else {}
 	saved = runs[slot]
 	if part != "": opt.hard = .9
+	if part != "" or bot: opt.view = 0; opt.wide = .4
 	if part == "" and not bot: apply_opt()
 	else: opt.erase("full"); apply_opt()
 const RUNS := "user://carrion_runs.cfg" # separate, so older versions of the game keep their own save
@@ -458,6 +459,15 @@ func prop(kind: String, p: Vector2, hp: float) -> void:
 	var c := Vector2i(floori(p.x / 2), floori(p.y / 2))
 	if prop_hash.has(c): return
 	var n: Node3D = meshes[kind].duplicate(); n.position = Vector3(p.x, 0, p.y); n.rotation.y = randf() * TAU; add_child(n); var a := [kind, p, hp, n, .5]; props.append(a); prop_hash[c] = a
+## Keeps the horde's map up to date with whatever is standing about.
+var clutter := -1
+func find_way() -> void:
+	var n := props.size() * 1000 + camp.works.size(); if camp.on: for w: Dictionary in camp.works: n += int(w.p.x * 7 + w.p.y * 13)
+	if n != clutter or level.nav.at < 0:
+		clutter = n; var a := []; for q: Array in props: a.append([q[1], q[4], 60])
+		if camp.on: for w: Dictionary in camp.works: if w.k != "spike": a.append([w.p, .95 if w.k == "wall" else .45, 45])
+		level.nav.clutter(a)
+	level.nav.now(player.p, player.aim) if level.nav.at < 0 else level.nav.track(player.p, player.aim)
 func props_push(p: Vector2, r: float) -> Vector2:
 	var c := Vector2i(floori(p.x / 2), floori(p.y / 2))
 	for j in range(-1, 2): for i in range(-1, 2):
@@ -601,6 +611,7 @@ func _unhandled_input(e: InputEvent) -> void:
 					if not camp.use(): player.use_glory()
 				KEY_SHIFT: player.use_slam()
 				KEY_C: player.use_rage()
+				KEY_V: next_view()
 		elif state == "shop" and e.keycode in [KEY_Q, KEY_E]: ui.turn(-1 if e.keycode == KEY_Q else 1)
 	if e is InputEventJoypadButton and e.pressed: pad_id = e.device; pad_press(e.button_index)
 	if e is InputEventMouseButton and e.pressed and state == "play":
@@ -612,6 +623,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and e.relative.length() > 2 or e is InputEventKey and e.pressed or e is InputEventMouseButton: set_pad(false)
 	if e is InputEventJoypadButton or e is InputEventJoypadMotion and absf(e.axis_value) > .5: pad_id = e.device; set_pad(true)
 func _input(e: InputEvent) -> void: # menus swallow events, so device changes are noticed here
+	if grabbed and e is InputEventMouseMotion: turn_to(e.relative * lerpf(.0006, .0044, opt.look))
 	if e is InputEventJoypadButton or e is InputEventJoypadMotion and absf(e.axis_value) > .5: pad_id = e.device; set_pad(true)
 	elif e is InputEventMouseMotion and e.relative.length() > 2: set_pad(false)
 func set_pad(on: bool) -> void:
@@ -643,6 +655,7 @@ func pad_press(b: int) -> void:
 	if ui.crewp.visible:
 		if b in [JOY_BUTTON_B, JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_START]: ui.close_crew()
 		return
+	if state == "play" and b == JOY_BUTTON_LEFT_STICK and not camp.building: next_view(); return
 	if state == "play" and camp.on:
 		if b == JOY_BUTTON_RIGHT_STICK: camp.shout(); return
 		if b == JOY_BUTTON_BACK: camp.toggle(); return
@@ -685,6 +698,12 @@ static func stick(x: float, y: float, dead: float) -> Vector2:
 ## Left stick moves, right stick aims. Leave the right stick alone and he looks where he walks.
 func pad_read(d: float) -> Array:
 	var a := stick(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_X), Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_Y), .18); var b := stick(Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_Y), .22)
+	if seen() > 0:
+		var f := ahead(); mark = aim_help(f, .2 * opt.assist); var off := f.angle_to(mark.p - player.p) if mark else 9.0; var easy := lerpf(1.0, .5, opt.assist) if absf(off) < .12 else 1.0
+		turn_to(Vector2(b.x * absf(b.x) * 4.4, b.y * absf(b.y) * 2.4) * lerpf(.4, 1.6, opt.look) * easy * d)
+		if mark and absf(off) < .2 and (b.length() > .05 or a.length() > .2): look.x -= off * minf(1, d * 2.6 * opt.assist) # leans towards what you are nearly pointing at
+		pad_aim = f; var q := point_at(); player.target = mark.p if mark and absf(off) < .09 * opt.assist else q; var go := want_dash; want_dash = false
+		return [f * -a.y + Vector2(-f.y, f.x) * a.x, Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT) > .25, Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_LEFT) > .4, go]
 	var turn := func(v: Vector2) -> Vector2: return (Vector2(1, -1) * v.x + Vector2(1, 1) * v.y) / sqrt(2)
 	var mv: Vector2 = turn.call(a); var am: Vector2 = turn.call(b); var fire := Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT) > .25; var free := am.length() < .05
 	if not free: pad_aim = am.normalized()
@@ -706,7 +725,7 @@ func aim_help(u: Vector2, wide: float) -> Horde.Mon:
 func bye() -> void:
 	set_process(false); sfx.hush(); items.reset(); Arms.drop_cache(); await get_tree().process_frame
 	# shared resources must go before the renderer does, or the exported game crashes on the way out
-	Studio.pano = null; Slab.shaders.clear(); Camp.tint_ = null; Arms.cache.clear(); Forge.mats.clear(); Vfx.mats.clear(); Vfx.strip = null; Vfx.quad = null; Vfx.plane = null
+	Studio.pano = null; Slab.shaders.clear(); Camp.tint_ = null; Arms.cache.clear(); Smith.fins.clear(); Smith.parts.clear(); Smith.shader = null; Forge.mats.clear(); Vfx.mats.clear(); Vfx.strip = null; Vfx.quad = null; Vfx.plane = null
 	for k: String in meshes: if is_instance_valid(meshes[k]) and not meshes[k].is_inside_tree(): meshes[k].free()
 	for a: AudioStreamPlayer in [sfx.calm, sfx.hot, sfx.flame]: if not a.is_inside_tree(): a.free()
 	meshes.clear(); get_tree().quit()
@@ -722,7 +741,8 @@ func _process(real: float) -> void:
 	if state == "title" : show_title(real)
 	elif level:
 		if state in ["play", "end"]: step(d)
-		horde.render(lib, focus); player.render(); camp.render(lib); items.streams(d); camera(d if state in ["play", "end"] else 0.0)
+		camera(d if state in ["play", "end"] else 0.0); horde.render(lib, focus); player.render(); camp.render(lib); items.streams(d)
+	hold_mouse()
 	fx.tick(d if state in ["play", "end", "title"] else 0.0, lib, focus)
 	lib.finish(); ui.tick(real)
 func show_title(d: float) -> void:
@@ -731,7 +751,7 @@ func show_title(d: float) -> void:
 	var w: Vector3 = {gnawer = Vector3(1.0, 0, 0), skitter = Vector3(.8, 0, 0), reaver = Vector3(.55, 0, 0), matriarch = Vector3(.55, 0, 0)}.get(n, Vector3(.85, 0, 0)) 
 	focus = Vector3(c.x, 0, c.y); var a := .55 + sin(clock * .25) * .45
 	lib.put(k, true, Transform3D(Basis(Vector3.UP, a) * Basis.from_scale(Vector3.ONE * s * 1.0), focus), Lib.frame("idle", clock * .32), 0, 0, 0, .22, 0)
-	cam.position = focus + Vector3(-w.x, 1.25, 4.6); cam.look_at(focus + Vector3(-w.x, 1.0, 0)); cam.fov = 38
+	cam.position = focus + Vector3(-w.x, 1.25, 4.6); cam.look_at(focus + Vector3(-w.x, 1.0, 0)); cam.fov = 38; cam.near = .3
 	RenderingServer.global_shader_parameter_set("eye", cam.position); RenderingServer.global_shader_parameter_set("hero", cam.position + Vector3(0, -.01, 0))
 	if not has_node("Key"):
 		for q in [["Key", Vector3(2.2, 2.6, 2.6), Color(1, .86, .74), 7.5], ["Rim", Vector3(-1.4, 2.4, -2.4), Color(1, .12, .06), 15.0], ["Fill", Vector3(-3, 1, 2), Color(.35, .5, .8), 2.0]]:
@@ -743,8 +763,54 @@ func covered() -> bool:
 	var side := Vector3(1, 0, -1).normalized() * .28
 	for y: float in [.35, 1.0, 1.7]: for s: float in [-1.0, 0.0, 1.0]: if level.hides(Vector3(player.p.x, y, player.p.y) + side * s, cam.position): return true
 	return false
+## ---------- the other two views (experimental) ----------
+## 0: from above, as always. 1: over his shoulder. 2: through his eyes.
+var look := Vector2() # which way, and how far up
+var was_seen := 0
+var back := 2.6
+var grabbed := false
+func seen() -> int:
+	if camp.building or level == null or not state in ["play", "pause", "end", "crew"]: return 0
+	return 1 if opt.view == 2 and player.hp <= 0 else int(opt.view)
+func ahead() -> Vector2: return Vector2(sin(look.x), cos(look.x))
+func next_view() -> void: set_opt("view", (int(opt.view) + 1) % 3); ui.say(["From above", "Over the shoulder", "First person"][opt.view], 1.6)
+## The mouse belongs to the game only while you are looking around with it.
+func hold_mouse() -> void:
+	var want := seen() > 0 and state == "play" and not pad and part == "" and not bot and get_window().has_focus()
+	if want and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif not want and grabbed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if state == "play" else Input.MOUSE_MODE_VISIBLE
+	grabbed = want
+func turn_to(v: Vector2) -> void: look.x = wrapf(look.x - v.x, -PI, PI); look.y = clampf(look.y - v.y * (-1 if opt.flip else 1), -1.2, 1.2)
+## What the middle of the screen is pointing at, on the floor plan.
+func point_at() -> Vector2:
+	var f := ahead(); var o := player.p if seen() == 2 else Vector2(cam.position.x, cam.position.z); var least := 1.5 if seen() == 2 else (player.p - o).dot(f) + 2.0; var far := 16.0 + least
+	var w := level.ray(o + f * (0.0 if seen() == 2 else maxf(0, least - 2.0)), f, far); if not w.is_empty(): far = minf(far, w[0] + (0.0 if seen() == 2 else maxf(0, least - 2.0)))
+	if look.y < -.05: far = minf(far, cam.position.y / tan(-look.y))
+	for m in horde.mons:
+		var v := m.p - o; var t := v.dot(f); if not m.dead and t > least - .5 and t < far and absf(v.cross(f)) < m.k.r + .12: far = t
+	return o + f * maxf(least, far)
+func view_cam(d: float) -> void:
+	var n := seen(); var f := ahead(); var r := Vector2(-f.y, f.x); var j := shaken * shaken; var t := elapsed * 34; var p := player.p
+	if not player.exe.is_empty(): look.x = lerp_angle(look.x, player.yaw, minf(1, d * 9)); look.y = lerpf(look.y, 0.0, minf(1, d * 6))
+	focus = Vector3(p.x + f.x * 7, 0, p.y + f.y * 7); shaken = maxf(0, shaken - d * 2.2)
+	if n == 2:
+		cam.near = .03; cam.fov = lerpf(60, 100, opt.wide)
+		cam.position = Vector3(p.x, 1.64 + player.rise() - player.squat() + .035 * absf(cos(player.step)) * minf(1, player.v.length() / player.speed), p.y)
+	else:
+		cam.near = .1; cam.fov = lerpf(52, 82, opt.wide); var w := level.ray(p, r, .95); var side := minf(.62, (w[0] as float) - .3) if not w.is_empty() else .62
+		var a := p + r * side; var far := 2.7 if boss == null else 4.2; w = level.ray(a, -f, far + .3); var most := maxf(.35, minf(far, (w[0] as float) - .3)) if not w.is_empty() else far; back = most if most < back else lerpf(back, most, minf(1, d * 5))
+		var c := a - f * back * cos(look.y * .7); cam.position = Vector3(c.x, clampf(1.92 + player.rise() * .7 - sin(look.y) * back, .35, level.top() - .3), c.y)
+	cam.position += Vector3(sin(t) * .16, sin(t * 1.3 + 2) * .12, cos(t * .9) * .16) * j * (1.0 if n == 1 else .3); cam.rotation = Vector3(look.y + sin(t * 1.7) * j * .02 + player.kick * .006, look.x + PI, sin(t * 1.1) * j * .025)
+	RenderingServer.global_shader_parameter_set("eye", cam.position); RenderingServer.global_shader_parameter_set("hero", Vector3(p.x, 1.0, p.y)); veil = 0; RenderingServer.global_shader_parameter_set("veil", 0.0)
 func camera(d: float) -> void:
 	for l: SpotLight3D in get_tree().get_nodes_in_group("showlights"): l.visible = false
+	if seen() != was_seen:
+		if was_seen == 0: look = Vector2(atan2(player.aim.x, player.aim.y), -.06)
+		if seen() == 0: focus = Vector3(player.p.x, 0, player.p.y)
+		was_seen = seen()
+	level.indoors(seen() > 0); env.volumetric_fog_length = 50 if seen() == 0 else 34
+	if seen() > 0: view_cam(d); return
+	cam.near = .3
 	var lead := (player.target - player.p).limit_length(9) * .24
 	focus = focus.lerp(Vector3(player.p.x + lead.x, 0, player.p.y + lead.y), minf(1, d * 6)); shaken = maxf(0, shaken - d * 2.2)
 	var j := shaken * shaken; var t := elapsed * 34
@@ -754,17 +820,20 @@ func step(d: float) -> void:
 	clock += d; combo_t -= d
 	if combo_t <= 0: combo = 0
 	var mv := Vector2(); var fire := false; var nade := false; var evade := false
-	if bot: var b := think(d); mv = b[0]; fire = b[1]; nade = b[2]
+	if bot:
+		var b := think(d); mv = b[0]; fire = b[1]; nade = b[2]; if seen() > 0: look.x = lerp_angle(look.x, atan2(player.target.x - player.p.x, player.target.y - player.p.y), minf(1, d * 9))
 	elif state == "play":
 		var x := float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)); var y := float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))
 		if pad: var b := pad_read(d); mv = b[0]; fire = b[1]; nade = b[2]; evade = b[3]
 		if not pad: mv = (Vector2(1, -1) * x + Vector2(-1, -1) * y).normalized(); fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or bot_fire; nade = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_G); evade = Input.is_key_pressed(KEY_SPACE)
-		if not pad and part == "": var m := get_viewport().get_mouse_position(); var o := cam.project_ray_origin(m); var u := cam.project_ray_normal(m); var h := o + u * ((1.05 - o.y) / u.y); player.target = Vector2(h.x, h.z)
+		if not pad and seen() > 0: var f := ahead(); mv = (f * y + Vector2(-f.y, f.x) * x).normalized()
+		if seen() > 0 and not pad and (part == "" or free_look): player.target = point_at()
+		if not pad and part == "" and seen() == 0: var m := get_viewport().get_mouse_position(); var o := cam.project_ray_origin(m); var u := cam.project_ray_normal(m); var h := o + u * ((1.05 - o.y) / u.y); player.target = Vector2(h.x, h.z)
 	if camp.building:
 		if fire and not camp.held: camp.build()
 		camp.held = fire; fire = false; nade = false
 	noise = maxf(0, noise - d); player.run(d, mv, fire, nade, evade); camp.run(d)
-	level.flow(player.p); horde.run(d * items.pace); items.run(d); run_bombs(d); run_drops(d); run_boosts(d); deeds.run(d)
+	find_way(); horde.run(d * items.pace); items.run(d); run_bombs(d); run_drops(d); run_boosts(d); deeds.run(d)
 	if player.hp <= 0 or state != "play": return
 	if idx in [5, 6]: hours(d)
 	for q: Array in queue.duplicate():
@@ -867,6 +936,10 @@ func script_run() -> void:
 			saved = {idx = 1, own = {pistols = 0, rifle = 50, raygun = 9}, cash = 100, nades = 2, armour = 0, kills = 3, ups = {top = 1}}; resume(); await wait(1)
 			print("PASS " if player.cash == 3100 and not player.own.has("rifle") else "ERROR FAIL ", "first version saves load, cash ", player.cash)
 		"tactics": await try_tactics()
+		"view": await try_view()
+		"view5", "view6", "view0": await try_scene(int(part[4]))
+		"guns0", "guns1", "guns2", "guns3": await try_hands(int(part[4]))
+		"nav0", "nav5", "nav6", "nav4": await try_nav(int(part[3]))
 		"store": await try_store()
 		"back", "back2", "back3", "back4": await try_back()
 		"hold": await try_hold()
@@ -931,6 +1004,7 @@ func hold(t: float, n := "", at := 0.0, f := Callable()) -> void:
 		if not took and c > at: took = true; await crop(n)
 	bot_fire = false
 var bot_fire := false
+var free_look := false
 func try_gun(i: int) -> void:
 	var w: Dictionary = Arms.LIST[i]; await arena(); player.give(w.id, 900); player.cur = i; ring(["husk", "gnawer", "reaver", "husk", "husk", "gnawer", "skitter", "husk", "spitter", "husk", "gnawer", "husk"], 4.5, 1.7); await wait(.3); var h := health(); var k := kills
 	var at: float = {rainmaker = 1.25, limpet = 1.5, sinkhole = 2.4, judge = .16, leech = .55, grinder = 1.3, crematory = 1.2, winter = 1.4, sunline = .8, ripsaw = .7}.get(w.id, .5)
@@ -1100,7 +1174,11 @@ func try_files() -> void:
 	to_title(); player.cash = 0; ui.want = "load"; ui.open_sub(ui.files); await wait(.4); await snap("files_load"); ui.use_slot(0); tell("empty slot refuses", state == "title"); ui.use_slot(3); await wait(.4); tell("load brings it back", state == "play" and player.cash == 4321 and slot == 3)
 	begin("story", 4); god = true; await wait(.3); player.cash = 777; player.give("judge", 30); horde.hurt(boss, 999999, Vector3(1, 0, 0), Vector3(boss.p.x, 1, boss.p.y), "bullet"); await wait(5.2); tell("win offers new game plus", state == "end" and saved.loop == 1 and saved.idx == 0); await wait(.8); await snap("files_won"); retry(); await wait(.5)
 	tell("new game plus keeps your things", loop == 1 and idx == 0 and player.cash >= 777 and player.own.has("judge") and horde.hard > 2.5, "hard %.2f" % horde.hard); var k := {}; for i in 400: k[brood()] = 1
-	tell("other places leak in", k.has("clerk") and k.has("hound")); to_title(); await wait(.4); tell("title says so", ui.l.cont.val.text.contains("+1"), ui.l.cont.val.text); await snap("files_title")
+	var lost := []; var odd := ["clerk", "stocker", "hound", "lurk", "grin"]; var was_i := idx; var was_l := loop
+	for l in 4: for i in 8:
+		loop = l; idx = i; var ok_: Array = [] if i < 5 or i == 7 else odd.slice(0, 2) if i == 5 else odd.slice(2)
+		for q in 400: var b := brood(); if b in odd and not b in ok_ or i in [5, 6] and not b in ok_: lost.append([i, l, b])
+	loop = was_l; idx = was_i; tell("store staff and yellow room things stay home", lost.is_empty(), str(lost.slice(0, 5))); to_title(); await wait(.4); tell("title says so", ui.l.cont.val.text.contains("+1"), ui.l.cont.val.text); await snap("files_title")
 ## Plays Holdout with a modest camp and a mediocre shot, three times as fast.
 func try_siege(trained := false) -> void:
 	bot = false; begin("hold"); god = true; player.give("rattler", 3000); player.select(Arms.LIST.find(Arms.find("rattler"))); var c := camp.c
@@ -1172,7 +1250,7 @@ func try_feats() -> void:
 	pen.call(); for i in 10: var m := horde.add("husk", player.p + Vector2(1.2 + .1 * i, 0), false); m.state = "reel"; m.t = 0; player.exe = {}; player.use_glory(); await wait(.75); horde.clear(); player.hp = player.top
 	tell("ten glory kills", deeds.open("pistols"), str(deeds.n.get("pistols")))
 	pen.call(); var b := horde.add("brute", player.p + Vector2(4, 0), false); b.state = "stun"; b.t = 0; horde.hurt(b, 99999, Vector3(1, 0, 0), Vector3(b.p.x, 1, b.p.y), "bullet"); tell("stunned Brute", deeds.open("judge"))
-	pen.call(); player.hp = 9; await wait(.15); tell("not yet", not deeds.open("leech")); player.hp = player.top; await wait(.15); tell("back from the brink", deeds.open("leech"))
+	pen.call(); player.hp = 9; await wait(.4); tell("not yet", not deeds.open("leech")); player.hp = player.top; await wait(.15); tell("back from the brink", deeds.open("leech"))
 	pen.call(); player.fury = 1; player.use_rage(); for i in 26: var m := horde.add("gnawer", player.p + Vector2(1.2, 0), false); if i == 0: m.y = 1.0
 	await wait(.05); for m: Horde.Mon in horde.mons.duplicate(): horde.hurt(m, 9999, Vector3(1, 0, 0), Vector3(m.p.x, .5, m.p.y), "fist")
 	tell("rage and fists", deeds.open("grinder") and deeds.open("butcher"), str(deeds.n)); await wait(.6); await snap("feat_toast")
@@ -1272,3 +1350,53 @@ func try_loot() -> void:
 	var p0 := player.power; var s0 := player.speed; var c0 := player.cash; take(["duck", player.p, null, 1, 0.0]); take(["hot", player.p, null, 1, 0.0]); take(["hot", player.p, null, 1, 0.0]); take(["tin", player.p, null, 1, 0.0]); tell("they do something", player.cash == c0 + 300 and is_equal_approx(player.power, p0 * 2) and is_equal_approx(player.speed, s0 * 1.45)); await wait(.5); await crop("loot_boost")
 	for k: String in boosts: boosts[k] = .1
 	await wait(.4); tell("and wear off", boosts.is_empty() and is_equal_approx(player.power, p0) and is_equal_approx(player.speed, s0)); boost("hot"); to_shop(); tell("not kept through the shop", is_equal_approx(player.power, p0))
+## Lets forty monsters find their own way across a map, draws every path, and scores how sane they look.
+func try_nav(i: int) -> void:
+	bot = false; god = true; fresh(); surv = false; Level.fixed = true; seed(11); enter(i); Level.fixed = false; queue.clear(); horde.clear(); shift = 99; await wait(.3); shift = 99; seed(5); boss = null
+	var home := level.slide(level.centre(0), .6); player.p = home; player.target = home + Vector2(0, 5); var kinds: Array = {5: ["clerk", "clerk", "clerk", "stocker"], 6: ["hound", "hound", "grin", "lurk"]}.get(i, ["husk", "gnawer", "skitter", "reaver", "husk", "brute", "marrow", "spitter"]); var log := {}; var spots := []
+	for r in range(1, 9): for q in 5: spots.append(level.slide(level.spot(r, 1.0), 1.0))
+	for k in spots.size(): var m := horde.add(kinds[k % kinds.size()], spots[k], false); m.mad = true; log[m] = {path = [m.p], turn = 0.0, stall = 0.0, went = 0.0, head = Vector2(), at = -1.0, wait = 0.0, was = m.p, kind = m.kind}
+	var c := 0.0; var n := 0; var why := {}; var where := []; print("props ", props.map(func(a: Array) -> Array: return [a[1].snapped(Vector2(.1, .1)), a[4]]))
+	while c < 24:
+		await get_tree().process_frame; var d := minf(get_process_delta_time(), .04); c += d; n += 1; queue.clear(); shift = 99
+		for m: Horde.Mon in log:
+			var q: Dictionary = log[m]; if q.at >= 0: continue
+			if m.p.distance_to(home) < 7 or m.dead: q.at = c; continue
+			q.wait += d
+			if q.wait >= .25:
+				var u: Vector2 = m.p - q.was; q.went += u.length(); q.path.append(m.p)
+				if u.length() < m.k.speed * .25 * .25: q.stall += .25; var w := "%s %s sees=%s clear=%s" % [m.kind, m.state, m.sees, m.clear]; why[w] = why.get(w, 0.0) + .25; if m.state == "walk": where.append([m.kind, m.p.snapped(Vector2(.1, .1)), m.way.snapped(Vector2(.1, .1)), snappedf(m.bend, .01), snappedf(m.gait, .1)])
+				elif q.head != Vector2(): q.turn += absf(q.head.angle_to(u))
+				q.head = u if u.length() > .05 else q.head; q.was = m.p; q.wait = 0.0
+	var home_ := 0; var turn := 0.0; var went := 0.0; var stall := 0.0; var late := 0.0; var im := Image.create(800, 800, false, Image.FORMAT_RGB8)
+	for y in 800: for x in 800: im.set_pixel(x, y, Color(.16, .16, .19) if level.at(x / 20, y / 20) else Color(.42, .4, .38))
+	for a: Array in props: for y in range(-4, 5): for x in range(-4, 5): im.set_pixelv(Vector2i(a[1] * 10).clamp(Vector2i(4, 4), Vector2i(795, 795)) + Vector2i(x, y), Color(.6, .35, .1))
+	for m: Horde.Mon in log:
+		var q: Dictionary = log[m]; home_ += int(q.at >= 0); late += q.at if q.at >= 0 else 24.0; turn += q.turn; went += q.went; stall += q.stall; var col := Color.from_hsv(randf(), .8, 1)
+		for k in q.path.size() - 1: for j in 24: var o := Vector2i((q.path[k] as Vector2).lerp(q.path[k + 1], j / 24.0) * 10); if Rect2i(1, 1, 797, 797).has_point(o): im.set_pixelv(o, col); im.set_pixelv(o + Vector2i(1, 0), col)
+		if q.at < 0: print("  never arrived: ", q.kind, " at ", m.p, " state ", m.state)
+	im.save_png(shot_dir + "/nav_%d.png" % i); print("why ", why); for k in range(0, where.size(), maxi(1, where.size() / 14)): print("where ", where[k])
+	print("NAV map %d: arrived %d of 40, average %.1f s, turning %.0f degrees a metre, stuck %.1f s in all, fps %d" % [i, home_, late / 40, rad_to_deg(turn) / maxf(1, went), stall, Engine.get_frames_per_second()])
+## First person and over the shoulder.
+func try_scene(i: int) -> void:
+	bot = false; god = true; fresh(); player.give("carbine", 900); player.give("shotgun", 90)
+	if i == 5: begin("store")
+	elif i == 6: begin("back")
+	else: surv = false; enter(i)
+	god = true; player.give("carbine", 900); player.select(8); await wait(1.0); bot = true
+	for v in [1, 2]: opt.view = v; look.y = -.05; for k in 3: await wait(2.2); await snap("view_%d_%d_%d" % [i, v, k])
+	report("view%d" % i); bot = false
+func try_hands(g_: int) -> void:
+	await arena(); opt.view = 2; free_look = true
+	for i in Arms.LIST.size():
+		if Arms.LIST[i].group != g_: continue
+		player.give(Arms.LIST[i].id, 900); player.cur = i; look = Vector2(.8, -.03); await wait(.9); await snap("hand_" + Arms.LIST[i].id); bot_fire = true; await wait(.55); await snap("fire_" + Arms.LIST[i].id); bot_fire = false; await wait(.2)
+func try_view() -> void:
+	await arena(); free_look = true; opt.view = 0; await wait(.3); var iso := cam.position; next_view(); await wait(.2); tell("over the shoulder", seen() == 1 and cam.position.y < 3 and cam.position.distance_to(iso) > 5); await snap("view_tps")
+	for n in [1, 2]:
+		opt.view = n; look = Vector2(1.1, 0); await wait(.3); var f := ahead(); horde.clear(); var m := horde.add("brute", player.p + f * 5, false); m.pin = 9; await wait(.1); var h := m.hp; bot_fire = true; await wait(.6); bot_fire = false; tell("what you point at gets hit, view %d" % n, m.hp < h, "%.0f to %.0f" % [h, m.hp]); await snap("view_hit_%d" % n)
+		horde.clear(); turn_to(Vector2(.4, 0)); tell("mouse right turns right", (Vector2(-f.y, f.x)).dot(ahead()) > .3); tell("the picture agrees", Vector2(-cam.basis.z.x, -cam.basis.z.z).normalized().dot(f) > .99)
+	var at := cam.unproject_position(Vector3(player.p.x + ahead().x * 5, 1.4, player.p.y + ahead().y * 5)); await wait(.1); tell("crosshair in the middle", ui.cross.position.distance_to(ui.cross.get_viewport().get_visible_rect().size / 2) < 2, str(at))
+	pad = true; look = Vector2(0, 0); var p0 := player.p; joy(JOY_AXIS_LEFT_Y, -1); await wait(.5); joy(JOY_AXIS_LEFT_Y, 0); tell("stick forward walks forward", (player.p - p0).normalized().dot(Vector2(0, 1)) > .95); var x0 := look.x; joy(JOY_AXIS_RIGHT_X, 1); await wait(.3); joy(JOY_AXIS_RIGHT_X, 0); tell("right stick turns", look.x < x0 - .4, "%.2f" % (look.x - x0)); pad = false
+	ring(["husk"], 2.2); horde.mons[0].state = "reel"; horde.mons[0].t = 0; player.use_glory(); await wait(.3); await snap("view_glory"); await wait(1.0); player.fury = 1; player.use_rage(); await wait(.5); bot_fire = true; await wait(.5); await snap("view_rage"); bot_fire = false; player.rage = .01; await wait(.2); player.slam_cd = 0; player.use_slam(); await wait(.3); await snap("view_slam"); await wait(.6); for k in 60: if player.air > 0 or player.land > 0 or not player.exe.is_empty(): await wait(.05)
+	god = false; player.hurt(20, player.p + Vector2(3, 0)); await wait(.05); await snap("view_hurt"); player.hp = 1; player.armour = 0; player.hurt(9, player.p + Vector2(3, 0)); await wait(.2); tell("you see him fall", seen() == 1); await wait(.7); await snap("view_dead"); opt.view = 0; await wait(.1); tell("and back to above", cam.position.y > 8 and not level.roof.visible)

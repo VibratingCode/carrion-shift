@@ -70,7 +70,9 @@ func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
 				2: for k in 3: open[r.position.x + 3 + (r.position.y + 3 + k) * N] = 0
 	for r in rooms: seen.append(false)
 	start = centre(0) + (Vector2(0, 23) if arena else Vector2()); goal = centre(rooms.size() - 1) - (Vector2(0, 12) if arena else Vector2())
-	randomize()
+	if fixed: seed(77)
+	else: randomize()
+	nav.setup(open, N)
 	draw(th, gore)
 ## One huge floor instead of rooms: aisles and showrooms, or walls with no reason behind them.
 func sprawl() -> void:
@@ -176,7 +178,7 @@ func draw(th: Dictionary, gore: Texture2D) -> void:
 	else: box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .14, .06), Vector3(T, .28, .14)); box(st, Vector3(0, 2.38, .07), Vector3(T, .24, .18)); box(st, Vector3(-.92, 1.25, .05), Vector3(.16, 2.5, .13)); box(st, Vector3(.92, 1.25, .05), Vector3(.16, 2.5, .13))
 	if style == 0: box(st, Vector3(0, .82, .02), Vector3(1.5, .92, .07)); box(st, Vector3(0, 1.78, .02), Vector3(1.5, .72, .07))
 	if style == 0: for x in [-.66, .66]: for y in [.45, 1.18, 1.5, 2.06]: box(st, Vector3(x, y, .06), Vector3(.05, .05, .03))
-	many(st.commit(), wmat(wall, th.flesh * .8), faces)
+	var skin := st.commit(); many(skin, wmat(wall, th.flesh * .8), faces); upper = [skin, faces, th]
 	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for p in [[-.45, .06], [-.25, .045], [.42, .075]]:
 		var c := CylinderMesh.new(); c.top_radius = p[1]; c.bottom_radius = p[1]; c.height = 2.3; c.radial_segments = 12; st.append_from(c, 0, Transform3D(Basis(), Vector3(p[0], 1.2, .14)))
@@ -285,6 +287,63 @@ func flow(p: Vector2) -> void:
 			if o < 0 or o >= M * M or dist[o] <= e: continue
 			if open[(o % M) / 2 + (o / M) / 2 * N] == 0: continue
 			dist[o] = e; q.append(o)
+static var fixed := false # the self-test wants the same crates every time
+## The other views look up, so the walls carry on and there is a ceiling. Built the first time it is wanted.
+var upper: Array = []
+var roof: Node3D
+func top() -> float: return 3.0 if style == 2 else 7.5 if rooms.size() == 1 or style == 1 else 5.0
+func indoors(on: bool) -> void:
+	if roof: roof.visible = on
+	if roof or not on or upper.is_empty(): return
+	roof = Node3D.new(); var th: Dictionary = upper[2]; var h := top(); var n0 := get_child_count(); var xs := []
+	var y := 2.5
+	while y < h - .01:
+		for f: Transform3D in upper[1]: xs.append(Transform3D(f.basis * Basis.from_scale(Vector3(1, minf(2.5, h - y) / 2.5, 1)), f.origin + Vector3.UP * y))
+		y += 2.5
+	many(upper[0], wmat(th.wall * .8, th.flesh * .4), xs, false)
+	var pm := PlaneMesh.new(); pm.size = Vector2(SIZE, SIZE); pm.flip_faces = true; var m := ShaderMaterial.new(); m.shader = load("res://shaders/ceiling.gdshader")
+	for q in [["tint", [th.wall * .55, Color(.5, .5, .5), Color(.8, .74, .52)][style]], ["lamp", th.lamp], ["style", style]]: m.set_shader_parameter(q[0], q[1])
+	var c := MeshInstance3D.new(); c.mesh = pm; c.material_override = m; c.position = Vector3(SIZE / 2, h, SIZE / 2); c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(c)
+	if style > 0: # the tubes the light comes from
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); box(st, Vector3(), Vector3(1.7, .05, .55)); var at_ := []
+		for p: Vector3 in lamps: at_.append(Transform3D(Basis(), Vector3(p.x, minf(h - .04, 4.2), p.z)))
+		many(st.commit(), wmat(th.lamp, 0, 0, th.lamp, 3.0), at_, false)
+	elif h > 0: # girders
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); box(st, Vector3(0, -.05, 0), Vector3(.34, .1, SIZE)); box(st, Vector3(0, -.3, 0), Vector3(.08, .5, SIZE)); box(st, Vector3(0, -.55, 0), Vector3(.34, .08, SIZE)); var at_ := []
+		for i in range(3, N, 3): at_.append(Transform3D(Basis(), Vector3(i * T, h, SIZE / 2)))
+		many(st.commit(), wmat(th.wall * .6, th.flesh * .3, .7), at_, false)
+	for n in get_children().slice(n0): remove_child(n); roof.add_child(n)
+	add_child(roof)
+var nav := Nav.new()
+func _exit_tree() -> void: nav.stop()
+## Can a body this wide walk straight from a to b?
+func lane(a: Vector2, b: Vector2, r: float) -> bool:
+	var u := b - a; var l := u.length()
+	if l < .05: return true
+	u /= l; var s := Vector2(-u.y, u.x) * r
+	return ray(a + s, u, l).is_empty() and ray(a - s, u, l).is_empty() and not solid(a.x + s.x, a.y + s.y) and not solid(a.x - s.x, a.y - s.y)
+## Is there furniture in the way?
+func messy(a: Vector2, b: Vector2) -> bool:
+	var n := int(a.distance_to(b) * 2)
+	for i in range(2, n + 1): if nav.extra[Nav.cell(a.lerp(b, i / float(n)))] > 0: return true
+	return false
+## Where to head right now to follow the route: the farthest point along it that can be walked to in a straight line.
+## bias spreads a crowd over the width of the corridor.
+func way(p: Vector2, r: float, f: Nav.Field, end: Vector2, bias := 0.0) -> Vector2:
+	if f.next.is_empty(): return end
+	var k := Nav.cell(p)
+	if f.next[k] < 0: return end
+	var a := PackedInt32Array(); for i in 10:
+		if f.next[k] < 0: break
+		k = f.next[k]; a.append(k)
+	var w := minf(r * .9, .85); var last := a.size() - 1
+	for i: int in [last, 6, 4, 2, 1]:
+		if i > last or i < 0: continue
+		var q := end if f.dist[a[i]] == 0 else Nav.mid(a[i])
+		if not lane(p, q, w) or i > 1 and r < .8 and messy(p, q): continue
+		if bias != 0 and i > 1: var u := (q - p).normalized(); var side := q + Vector2(-u.y, u.x) * bias; if lane(p, side, w) and not messy(p, side): return side
+		return q
+	return Nav.mid(a[0])
 func steer(p: Vector2, field := PackedInt32Array()) -> Vector2:
 	var dist := field if not field.is_empty() else self.dist
 	var x := clampi(int(p.x), 1, M - 2); var y := clampi(int(p.y), 1, M - 2); var best := dist[x + y * M]; var g := Vector2()

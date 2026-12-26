@@ -256,7 +256,7 @@ func person(q: Dictionary, d: float) -> void:
 		elif g.player.p.distance_to(q.p) < 4 and rest > 0: var u: Vector2 = g.player.p - q.p; look = atan2(u.x, u.y)
 		if to.length() > near and (not foe or tail and to.length() > near + 2.5):
 			q.moving = 1.0; var u := to.normalized()
-			if tail and not g.level.sees(q.p, goal): u = g.level.steer(q.p)
+			if tail and not g.level.sees(q.p, goal): u = (g.level.way(q.p, .4, g.level.nav.small, g.player.p) - q.p).normalized()
 			q.p = block(g.level.slide(q.p + u * d * pace, .4), .4); if not foe: look = atan2(u.x, u.y)
 	q.yaw = lerp_angle(q.yaw, look, minf(1, d * 8)); q.t = fposmod(q.t + d * (.95 if q.moving > 0 else .3), 1.0)
 ## What the two guards do once they have been trained.

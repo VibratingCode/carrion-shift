@@ -44,6 +44,7 @@ func setup(game: Node) -> void:
 	baked = load("res://models/marine_bones.res")
 	row.resize(lib.names.size() * 12)
 	img = Image.create_from_data(lib.names.size() * 3, 1, false, Image.FORMAT_RGBAF, row.to_byte_array()); tex = ImageTexture.create_from_image(img)
+	var t0 := Time.get_ticks_msec()
 	for w: Dictionary in Arms.LIST:
 		var a := [Arms.build(w)]
 		if w.id == "pistols": a.append(Arms.build(w, true))
@@ -51,6 +52,7 @@ func setup(game: Node) -> void:
 		for n: Node3D in a: n.set_meta("k", n.scale.x)
 		for n: Node3D in a: add_child(n); n.visible = false
 		guns.append(a)
+	print("guns ready in ", Time.get_ticks_msec() - t0, " ms")
 	for r: Dictionary in Arms.RELICS: relics[r.id] = Arms.build(r); add_child(relics[r.id]); relics[r.id].visible = false
 	for r: Dictionary in Arms.WEAR: wears[r.id] = Arms.build(r); add_child(wears[r.id]); wears[r.id].visible = false
 	torch.spot_range = 24; torch.spot_angle = 31; torch.spot_angle_attenuation = .7; torch.light_energy = 4.2; torch.light_color = Color(1, .95, .85); torch.shadow_enabled = true; torch.shadow_blur = 1.4; torch.light_volumetric_fog_energy = .5; torch.spot_attenuation = .7
@@ -71,16 +73,17 @@ func give(id: String, n: int) -> void:
 ## Attrition: left alone for a while you patch yourself up, slowly, and never past MEND of your health.
 const MEND := .45
 var calm := 0.0
+var hurt_from := Vector2()
 func hurt(d: float, from: Vector2, soft := false) -> void:
 	if hp > 0 and dash > 0 and not soft and d > 0: g.deeds.add("echo")
 	if hp <= 0 or dash > 0 or not exe.is_empty() or air > 0 or g.god: return
-	calm = 0
+	calm = 0; hurt_from = from
 	if rage > 0: d *= .35
 	d = g.items.guard(d * g.pain * g.opt.hard, from, soft)
 	var a := minf(armour, d * .65); armour -= a; hp -= d - a; g.deeds.clean = false; if a > 0: g.deeds.add("bulwark", a)
 	flash = 1; hurt_t = minf(1, hurt_t + d * .035 + .03)
 	if not soft:
-		var u := (p - from).normalized(); g.fx.spray(Vector3(p.x, 1.2, p.y), Vector3(u.x, .3, u.y), clampi(int(d * .7), 3, 14), 4, false, .4, .04); Sfx.play("hurt", -6, 1, .2); g.shake(minf(.4, d * .02))
+		var u := (p - from).normalized(); if g.seen() != 2: g.fx.spray(Vector3(p.x, 1.2, p.y), Vector3(u.x, .3, u.y), clampi(int(d * .7), 3, 14), 4, false, .4, .04); Sfx.play("hurt", -6, 1, .2); g.shake(minf(.4, d * .02))
 	if hp <= 0 and g.camp.revive(): return
 	if hp <= 0: hp = 0; fall = .001; Sfx.play("die", 2, .7); g.fx.spray(Vector3(p.x, 1.2, p.y), Vector3.UP, 60, 6, false, .7, .06); g.fx.splat(p.x, p.y, 1.4, false, .9); g.died()
 func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
@@ -297,15 +300,49 @@ func squat() -> float:
 	if land > 0: return .34 * smoothstep(0, .2, land)
 	if exe.is_empty(): return 0.0
 	return .16 * smoothstep(.05, .3, exe.t) * (1 - smoothstep(.42, .55, exe.t)) if exe.kind == 1 else 0.0
+func rise() -> float:
+	if not exe.is_empty() and exe.kind == 3: return (exe.m.lib.meta.h as float) * exe.m.size * .5 * smoothstep(.08, .32, exe.t) * (1 - smoothstep(.82, 1.0, exe.t))
+	return 1.7 * sin((1 - air) * PI) if air > 0 else 0.0
+## Where his eyes sit in his own space when you look through them; the arms and the gun hang from the camera.
+var hands: Array = [] # two of [fist, forearm], only seen from inside
+func show_hands(x: Transform3D, on: bool, free: bool) -> void:
+	if hands.is_empty():
+		if not on: return
+		for i in 2: hands.append([Guns.fist(), Guns.forearm()]); add_child(hands[i][0]); add_child(hands[i][1])
+		for h: Array in hands: for q in h[0].find_children("*", "GeometryInstance3D", true, false) + h[1].find_children("*", "GeometryInstance3D", true, false): q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for h: Array in hands: h[0].visible = on; h[1].visible = on
+	if not on: return
+	var id: String = w().id; var k: float = guns[cur][0].get_meta("k"); var F := []
+	if free: # knuckles forward, backs up
+		var f := fists(); for i in 2: var u := Basis.from_euler(Vector3(.12, .12 if i else -.12, 0)); F.append(Transform3D(u * Basis(Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1)), (f[1 - i] as Vector3) + Vector3(0, .04, .06)))
+	else:
+		var a := hold(0); F.append(Transform3D(a.basis.orthonormalized() * Basis(Vector3.RIGHT, -.3), a * ((Arms.right_hand(id) + Vector3(0, .04 if id != "grinder" else 0.0, 0)) * k)))
+		if guns[cur].size() > 1: var c := hold(1); F.append(Transform3D(c.basis.orthonormalized() * Basis(Vector3.RIGHT, -.3), c * (Vector3(.005, -.06, -.06) * k)))
+		else: var at := Arms.left_hand(id, st()) * k; F.append(Transform3D(a.basis.orthonormalized() * Basis(Vector3(0, 1, 0), Vector3(0, 0, -1), Vector3(-1, 0, 0)), a * at))
+	for i in 2:
+		var f: Transform3D = F[i]; var mirror: bool = i == 1 and (free or guns[cur].size() > 1)
+		f.basis = f.basis * Basis.from_scale(Vector3(-1 if mirror and not free else 1, 1, 1) * (1.5 if free else 1.25))
+		var wrist: Vector3 = f * Vector3(-.03, 0, -.06)
+		var elbow := Vector3(-.3 if i == 0 else .34, 1.0, -.14); var u := (wrist - elbow).normalized(); var up := (Vector3(-.5 if i == 0 else .5, 1, 0)).normalized()
+		hands[i][0].transform = x * f; hands[i][1].transform = x * Transform3D(Basis.looking_at(-u, up), wrist)
+const EYE := Vector3(0, 1.5, -.04)
+const NUDGE := {nine = Vector3(0, .05, .1), judge = Vector3(0, .05, .1), pistols = Vector3(0, .05, .06), rattler = Vector3(0, .06, .1), carbine = Vector3(0, .03, .12), shotgun = Vector3(0, .03, .1), grinder = Vector3(-.05, -.12, .22), ripsaw = Vector3(-.03, -.04, .16), limpet = Vector3(-.02, -.03, .1), hornet = Vector3(0, -.02, .1), crematory = Vector3(0, 0, .12)}
+var sway := Vector2()
+var saw := Vector2()
+func eyes(near_wall: float) -> Transform3D:
+	var turned: Vector2 = Vector2(wrapf(g.look.x - saw.x, -PI, PI), g.look.y - saw.y); saw = g.look; sway = sway.lerp((turned / maxf(dt, .004) * .012).limit_length(.07), minf(1, dt * 10)); var a := minf(1, v.length() / speed)
+	var bob := Vector3(sin(step) * .012, -absf(cos(step)) * .014, 0) * a
+	return Transform3D(g.cam.basis * Basis(Vector3.UP, PI), g.cam.position) * Transform3D(Basis.from_euler(Vector3(near_wall * .7 + sway.y, -sway.x, 0)), bob - Vector3(0, near_wall * .12, near_wall * .22)) * Transform3D(Basis(), -EYE + (NUDGE.get(w().id, Vector3(0, .015, .03)) if not bare() else Vector3()))
 func render() -> void:
-	var high := 1.7 * sin((1 - air) * PI) if air > 0 else 0.0
-	if not exe.is_empty() and exe.kind == 3: high = (exe.m.lib.meta.h as float) * exe.m.size * .5 * smoothstep(.08, .32, exe.t) * (1 - smoothstep(.82, 1.0, exe.t))
-	var x := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, high, p.y))
+	var fps: bool = g.seen() == 2; var high := rise(); var wall := 0.0
+	if fps: var hit: Array = g.level.ray(p, g.ahead(), 1.3); if not hit.is_empty(): wall = clampf((1.3 - float(hit[0])) / .9, 0, 1)
+	var x := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, high, p.y)) if not fps else eyes(wall)
 	var o := pose(); W.clear()
+	if fps: o = {spine = Vector3(-kick * .02, 0, 0)}
 	for b in lib.names.size():
 		var e: Vector3 = o.get(lib.names[b], Vector3()); var c := lib.piv[b]
 		var t := Transform3D(Basis.from_euler(e), c) * Transform3D(Basis(), -c)
-		if b == 0: t.origin.y -= .035 - .05 * absf(cos(step)) * minf(1, v.length() / speed) + squat()
+		if b == 0: t.origin.y -= .035 - .05 * absf(cos(step)) * minf(1, v.length() / speed) + squat() if not fps else 0.0
 		else: t = W[lib.parents[b]] * t
 		W.append(t)
 	var chest := W[lib.names.find("spine")]; var free := bare()
@@ -322,13 +359,16 @@ func render() -> void:
 	var dead := fall > 0
 	if not dead: img.set_data(lib.names.size() * 3, 1, false, Image.FORMAT_RGBAF, row.to_byte_array()); tex.update(img)
 	lib.mat.set_shader_parameter("bones", baked if dead else tex)
-	g.lib.put(lib, true, x, Lib.frame("die", fall) if dead else 0.0, 0, flash * .4, 0, clampf(1 - hp / top, 0, 1) * .7, 0)
+	show_hands(x, fps and not dead, free)
+	if not fps: g.lib.put(lib, true, x, Lib.frame("die", fall) if dead else 0.0, 0, flash * .4, 0, clampf(1 - hp / top, 0, 1) * .7, 0)
 	for i in guns.size(): for n: Node3D in guns[i]: n.visible = i == cur and not dead and not free
-	var sp := x * W[1]
+	var sp := x * chest
 	for i in guns[cur].size():
 		var n: Node3D = guns[cur][i]
 		var s := st(); var was: float = s.since
 		if guns[cur].size() > 1: s.since = s.sides[i]
 		n.transform = sp * hold(i) * Transform3D(Basis.from_scale(Vector3.ONE * n.get_meta("k")), Vector3()); Arms.move(n, w().id, s, dt); s.since = was
-	show_gear(x, dead); dt = 0
+	show_gear(x, dead or fps); dt = 0
 	torch.position = Vector3(p.x + aim.x * .35, 1.75, p.y + aim.y * .35); torch.rotation = Vector3(-.13, yaw + PI, 0); torch.visible = not dead
+	if g.seen() > 0: torch.rotation = Vector3(g.look.y - .04, g.look.x + PI, 0)
+	if fps: var f: Vector2 = g.ahead() * (.95 - wall * .7); torch.position = g.cam.position + Vector3(f.x, .12, f.y)

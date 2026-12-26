@@ -4,4 +4,4 @@ G=$1; shift
 E=$(timeout 40 sh "$G" --headless --path . --import 2>&1 | grep -A3 -E "SCRIPT ERROR|SHADER ERROR|Parse")
 if [ -n "$E" ]; then echo "$E" | head -40; exit 1; fi
 D=$(cygpath -m "$PWD/shots")
-for p in "$@"; do (timeout 55 sh "$G" --audio-driver Dummy --path . -- --shots="$D" --part=$p > shots/$p.log 2>&1; echo "== $p exit $?"; grep -E "fps|PART|PASS|FAIL" shots/$p.log; grep -A3 -E "SCRIPT ERROR|SHADER ERROR" shots/$p.log | sort | uniq -c | sort -rn | head -${LINES_MAX:-14}) & done; wait
+for p in "$@"; do (timeout 55 sh "$G" --audio-driver Dummy --path . -- --shots="$D" --part=$p > shots/$p.log 2>&1; echo "== $p exit $?"; grep -E "fps|PART|PASS|FAIL|never" shots/$p.log; grep -A3 -E "SCRIPT ERROR|SHADER ERROR" shots/$p.log | sort | uniq -c | sort -rn | head -${LINES_MAX:-14}) & done; wait

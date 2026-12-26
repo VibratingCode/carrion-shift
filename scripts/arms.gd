@@ -57,31 +57,58 @@ static func block(x: float, y: float, z: float) -> BoxMesh:
 static func build(w: Dictionary, twin := false) -> Node3D:
 	var key: String = w.id + ("2" if twin else "")
 	if not cache.has(key):
+		if w.group < 4: var old := shelf_get(key); if old: cache[key] = old; return old.duplicate()
 		var n := Node3D.new(); cache[key] = n
 		match w.id:
-			"pistols": sisters(n, twin)
-			"judge": judge(n)
-			"leech": leech(n)
-			"shotgun": shotgun(n)
-			"nine": nine(n)
-			"rattler": rattler(n)
-			"carbine": carbine(n)
-			"thumper": thumper(n)
-			"ripsaw": ripsaw(n)
-			"hornet": hornet(n)
-			"grinder": grinder(n)
-			"rainmaker": rainmaker(n)
-			"limpet": limpet(n)
-			"sinkhole": sinkhole(n)
-			"crematory": crematory(n)
-			"winter": winter(n)
-			"sunline": sunline(n)
-			"choir": choir(n)
+			"pistols": Guns.sisters(n, twin)
+			"judge": Guns.judge(n)
+			"leech": Guns.leech(n)
+			"shotgun": Guns.shotgun(n)
+			"nine": Guns.nine(n)
+			"rattler": Guns.rattler(n)
+			"carbine": Guns.carbine(n)
+			"thumper": Guns.thumper(n)
+			"ripsaw": Guns.ripsaw(n)
+			"hornet": Guns.hornet(n)
+			"grinder": Guns.grinder(n)
+			"rainmaker": Guns.rainmaker(n)
+			"limpet": Guns.limpet(n)
+			"sinkhole": Guns.sinkhole(n)
+			"crematory": Guns.crematory(n)
+			"winter": Guns.winter(n)
+			"sunline": Guns.sunline(n)
+			"choir": Guns.choir(n)
 			_: Relics.build(n, w.id)
+		if w.group < 4: Smith.weld(n); shelf_put(key, n)
 	var c: Node3D = cache[key].duplicate(); return c
+## Finished guns are kept on disk, so only the first start after an update has to build them.
+static var shelf_ := ""
+static func shelf() -> String:
+	if shelf_ == "":
+		var t := ""; for f: String in ["guns", "smith", "forge"]: for e: String in [".gdc", ".gd"]: if FileAccess.file_exists("res://scripts/" + f + e): t += FileAccess.get_md5("res://scripts/" + f + e); break
+		shelf_ = "user://guns/" + (t + Engine.get_version_info().string).md5_text().left(12)
+		if not DirAccess.dir_exists_absolute(shelf_): DirAccess.make_dir_recursive_absolute(shelf_)
+	return shelf_
+static func shelf_get(key: String) -> Node3D:
+	var f := shelf() + "/" + key + ".scn"
+	if not FileAccess.file_exists(f): return null
+	var p := ResourceLoader.load(f, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene; var n := p.instantiate() as Node3D if p else null
+	if n: for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false): if m.has_meta("fin"): m.material_override = Smith.fin(m.get_meta("fin"))
+	return n
+static func shelf_put(key: String, n: Node3D) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var ids := {}; for k: String in Forge.mats: ids[Forge.mats[k]] = k
+	for k: String in Smith.fins: ids[Smith.fins[k]] = k
+	var c := n.duplicate() as Node3D
+	for q: Node in c.find_children("*", "", true, false):
+		q.owner = c
+		if q is MeshInstance3D and ids.has(q.material_override): q.set_meta("fin", ids[q.material_override]); q.material_override = null
+	var p := PackedScene.new(); var tmp := "%s/%s_%d.scn" % [shelf(), key, OS.get_process_id()]
+	if p.pack(c) == OK and ResourceSaver.save(p, tmp, ResourceSaver.FLAG_COMPRESS) == OK: DirAccess.rename_absolute(tmp, shelf() + "/" + key + ".scn")
+	c.free()
 static func drop_cache() -> void:
 	for n: Node3D in cache.values(): n.free()
-	cache.clear(); Forge.mats.clear(); Vfx.mats.clear(); Vfx.strip = null; Vfx.quad = null; Vfx.plane = null
+	cache.clear(); Smith.fins.clear(); Smith.parts.clear(); Smith.shader = null; Forge.mats.clear(); Vfx.mats.clear(); Vfx.strip = null; Vfx.quad = null; Vfx.plane = null
 # ---------------------------------------------------------------- pistols
 static func sisters(n: Node3D, silver: bool) -> void:
 	var metal := "chrome" if silver else "gold"; var glow := "g_blue" if silver else "g_amber"

@@ -31,7 +31,8 @@ static func put(n: Node3D, mesh: Mesh, material: Variant, pos := Vector3(), rot 
 	var m := MeshInstance3D.new(); m.mesh = mesh; m.material_override = mat(material) if material is String else material; m.position = pos; m.rotation = rot; if name != "": m.name = name
 	n.add_child(m); return m
 static func hub(n: Node3D, name: String, pos := Vector3(), rot := Vector3()) -> Node3D:
-	var h := Node3D.new(); h.name = name; h.position = pos; h.rotation = rot; h.set_meta("home", h.transform); n.add_child(h); return h
+	var h := Node3D.new(); if name != "": h.name = name
+	h.position = pos; h.rotation = rot; h.set_meta("home", h.transform); n.add_child(h); return h
 ## Profile [[z, radius], ...] turned about +z. Corners stay crisp because each run gets its own normals.
 static func lathe(pr: Array, seg := 40, sx := 1.0, sy := 1.0) -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)

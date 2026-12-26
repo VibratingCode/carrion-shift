@@ -58,6 +58,17 @@ class Mon:
 	var line := -9 # the last frame it had one
 	var job: Corpse # the colleague it is putting back together
 	var used := false # has been put back together once already
+	var v := Vector2() # how it is really moving: nothing turns on the spot at full speed
+	var clear := false # its whole body fits straight through to you, not just its eyes
+	var way := Vector2() # the bit of the route it is walking to
+	var way_t := 0 # frames until it looks at the map again
+	var bend := 0.0 # leaning round something in the way
+	var last := Vector2()
+	var jam := 0
+	var side_t := 0.0 # squeezing out of a jam
+	var out := Vector2()
+	var bias := 0.0 # keeps to its own part of the corridor
+	var sly := false # takes the road you are not watching
 class Corpse:
 	var lib: Lib.Kind
 	var p := Vector2()
@@ -96,7 +107,7 @@ func add(kind: String, p: Vector2, rise := true) -> Mon:
 	var m := Mon.new()
 	m.kind = kind; m.k = KIND[kind]; m.lib = g.lib.kinds[kind]; m.p = p; m.yaw = randf() * TAU
 	m.top = m.k.hp * (1.0 if kind == "nest" else 1 + (hard - 1) * .55) * (1.0 if kind != "nest" else 1 + (hard - 1) * .3) * g.opt.hard; m.hp = m.top
-	m.size = m.k.size * (randf_range(.9, 1.14) if kind not in ["nest", "matriarch"] else 1.0); m.hue = maxf(0, randfn(-.1, .35)); m.t = randf(); m.cd = randf_range(.2, 1); m.pace = randf_range(.86, 1.16); m.side = 1.0 if randf() < .5 else -1.0
+	m.size = m.k.size * (randf_range(.9, 1.14) if kind not in ["nest", "matriarch"] else 1.0); m.hue = maxf(0, randfn(-.1, .35)); m.t = randf(); m.cd = randf_range(.2, 1); m.pace = randf_range(.86, 1.16); m.side = 1.0 if randf() < .5 else -1.0; m.bias = randf_range(-1.6, 1.6); m.last = p; m.way_t = randi() % 8; m.sly = kind in ["reaver", "skitter", "hound"] and randf() < .7
 	if rise and kind not in ["nest", "matriarch"]: m.state = "rise"; m.t = 0
 	else: m.state = "walk"
 	m.sees = p.distance_to(g.player.p) < 24 and g.level.sees(p, g.player.p); mons.append(m)
@@ -118,6 +129,8 @@ func run(d: float) -> void:
 		var c := floori(m.p.x / 3) + floori(m.p.y / 3) * 64
 		if hash.has(c): hash[c].append(m)
 		else: hash[c] = [m]
+	var ring := PackedInt32Array(); ring.resize(8)
+	for m in mons: if m.kind != "nest" and m.p.distance_squared_to(hero) < 49: ring[posmod(int((m.p - hero).angle() / TAU * 8), 8)] += 1
 	page = maxf(0, page - d); page_cd -= d; line_up(hero, alive, d)
 	var i := 0
 	for m: Mon in mons.duplicate():
@@ -140,7 +153,7 @@ func run(d: float) -> void:
 			if m.power > 3.5: m.ice = .5; m.power = 0
 			continue
 		var slow := 1 - m.ice * .75
-		if (tick + i) % 14 == 0: m.sees = far < 24 and lv.sees(m.p, hero)
+		if (tick + i) % 8 == 0: m.sees = far < 24 and lv.sees(m.p, hero); m.clear = m.sees and lv.lane(m.p, hero, minf(k.r * .9, .85))
 		if m.kind == "nest":
 			m.t += d * .35; m.cd -= d * (1.0 if m.hp > m.top * .5 else 1.9) # a dying nest panics
 			if m.cd <= 0 and far < 34 and alive and mons.size() < g.max_alive:
@@ -166,12 +179,19 @@ func run(d: float) -> void:
 				if alive:
 					var idle: Variant = drift(m, far, hero, d) if m.kind in ["clerk", "stocker", "lurk"] and bait == null else null; calm = idle != null
 					if calm: dir = idle
-					elif bait != null and g.camp.on and far > 6: dir = lv.steer(m.p, lv.core)
+					elif bait != null and g.camp.on and far > 6: dir = route(m, lv.nav.home_big if k.r > .8 else lv.nav.home, g.camp.c, lv)
 					elif m.kind == "clerk" and bait == null and fetch(m, far): dir = m.go
 					elif not m.sees or bait != null:
-						dir = lv.steer(m.p) if bait == null else to / maxf(far, .01)
+						dir = route(m, lv.nav.big if k.r > .8 else lv.nav.sly if m.sly else lv.nav.small, hero, lv) if bait == null else to / maxf(far, .01)
 						if m.kind in ["clerk", "stocker"] and bait == null: m.gait = 1.6 if page > 0 else .6 # nobody has told them yet
-					else: think(m, to, far, pl, d); dir = m.go
+					else:
+						think(m, to, far, pl, d); dir = m.go; var u := to / maxf(far, .01)
+						if m.kind != "nest" and not m.clear and m.line != tick and dir.dot(u) > .5: dir = route(m, lv.nav.big if k.r > .8 else lv.nav.small, hero, lv) # it can see you, but it would not fit
+						elif not m.stare and dir.dot(u) > .85 and far > 2.4:
+							if k.speed > 4 and far > 3.5 and pl.v.length() > 2: dir = (to + pl.v * clampf(far / float(k.speed), 0, .9) * .75).normalized() # cuts you off instead of trailing behind
+							if far < 7 and k.mass < 3 and m.line != tick: # this side is full, take the next one
+								var s := posmod(int((-to).angle() / TAU * 8), 8); var l := ring[posmod(s - 1, 8)]; var r := ring[(s + 1) % 8]
+								if ring[s] > mini(l, r) + 2: note("flank"); dir = dir.rotated(.85 if r > l else -.85) if l != r else dir.rotated(.85 * m.side)
 					if m.dead: continue
 				for o: Mon in near(m.p, 1.2 + k.r):
 					if o == m or o.y > 1.5: continue
@@ -181,10 +201,19 @@ func run(d: float) -> void:
 						m.p += v / l * (need - l) * minf(.5, o.k.mass / (o.k.mass + k.mass))
 				if m.pin > 0: dir = Vector2()
 				var sp: float = k.speed * m.pace * slow * (1 + (hard - 1) * .05) * m.gait
-				m.p += dir * sp * d
+				# nothing stands still beside a live grenade if it has the wits to run
+				if (m.kind in ["reaver", "skitter", "hound", "clerk", "marrow", "husk"]) and not g.bombs.is_empty() and not (m.kind == "husk" and m.mad):
+					for b: Array in g.bombs: var v := m.p - Vector2(b[0].x, b[0].z); if v.length() < 3.4 and b[0].y < 1.6: dir = v.normalized(); m.gait = maxf(m.gait, 1.3); sp = k.speed * m.pace * slow * 1.4; note("scatter"); break
+				dir = feel(m, dir, lv, i, d)
+				if dir != Vector2() and (tick + i) % 30 == 0:
+					if m.p.distance_to(m.last) < sp * .07 and far > float(k.reach) + 1.2: m.jam += 1; if m.jam >= 2: m.jam = 0; m.side_t = .7; m.out = gap(m, lv); m.side = -m.side; m.way_t = 0; note("unstuck")
+					else: m.jam = 0
+					m.last = m.p
+				if m.pin > 0: m.v = Vector2()
+				m.v = m.v.lerp(dir * sp, 1 - exp(-d * (45.0 if m.kind == "grin" else 13.0 if k.mass < 1 else 9.0 if k.mass < 3 else 5.0))); m.p += m.v * d
 				if m.stare and (tick + i) % 20 == 0 and dir != Vector2() and lv.slide(m.p + dir * .4, minf(k.r, .95)).distance_to(m.p) < .15: m.side = -m.side # hit a wall, go round the other way
-				m.t += d * sp * (.0 if dir == Vector2() else 1.0) * {gnawer = .42, skitter = .36, husk = .42, reaver = .26, spitter = .42, brute = .22, marrow = .42, matriarch = .13, clerk = .34, stocker = .3, hound = .34, lurk = .3, grin = .2}[m.kind]
-				var face := to if (m.stare or dir == Vector2()) else dir
+				m.t += d * sp * clampf(m.v.length() / maxf(sp, .1), 0, 1) * {gnawer = .42, skitter = .36, husk = .42, reaver = .26, spitter = .42, brute = .22, marrow = .42, matriarch = .13, clerk = .34, stocker = .3, hound = .34, lurk = .3, grin = .2}[m.kind]
+				var face := to if (m.stare or m.v.length() < .3) else m.v
 				m.yaw = lerp_angle(m.yaw, atan2(face.x, face.y), minf(1, d * (9 if k.mass < 5 else 3.5)))
 				m.cd -= d * slow
 				if alive and not calm and m.cd <= 0 and (m.sees or far < 2):
@@ -194,7 +223,7 @@ func run(d: float) -> void:
 					elif bait != null: pass
 					elif m.kind == "stocker" and m.rest <= 0 and far > 4.5 and far < 12: m.state = "atk"; m.t = 0; m.struck = false; Sfx.hit("roar", m.p, -3, 1.3)
 					elif m.kind == "reaver" and m.rest <= 0 and far > 3.6 and far < 9 and (m.mind > 2.6 or pl.aim.dot(-to / far) < .25 and m.mind > .5): note("ambush" if m.mind <= 2.6 else "leap"); m.mind = 0; m.state = "leap"; m.t = 0; m.dash = to / far * (far + .5) / .62; m.vy = 5; m.y = .01; m.struck = false; Sfx.hit("screech", m.p, -2, .8)
-					elif m.kind == "brute" and far > 4.5 and far < 14 and randf() < d * 1.3 and lv.sees(m.p, hero + to / far * .5): m.state = "charge"; m.t = -.55; m.dash = to / far; m.struck = false; Sfx.hit("roar", m.p, 0, .9)
+					elif m.kind == "brute" and m.clear and far > 4.5 and far < 14 and randf() < d * 1.3 and lv.sees(m.p, hero + to / far * .5): m.state = "charge"; m.t = -.55; m.dash = to / far; m.struck = false; Sfx.hit("roar", m.p, 0, .9)
 					elif m.kind == "matriarch" and far > 6 and randf() < d * (1.1 if m.hp > m.top * .4 else 2.0): m.rest = 4.5; m.state = "brood"; m.t = 0; m.struck = false; Sfx.hit("roar", m.p, 2, .65)
 			"atk":
 				m.t += d * slow * (.85 if m.kind == "marrow" else 1.9 if k.mass < 1.5 else 1.35 if k.mass < 5 else 1.0)
@@ -274,6 +303,41 @@ func run(d: float) -> void:
 	mons.assign(mons.filter(func(m: Mon) -> bool: return not m.dead))
 	run_shots(d, pl, lv)
 	run_dead(d, lv)
+## Follows the map. Looks at it a few times a second, not every frame.
+func route(m: Mon, f: Nav.Field, end: Vector2, lv: Level) -> Vector2:
+	m.way_t -= 1
+	if m.way_t <= 0 or m.p.distance_squared_to(m.way) < .3: m.way_t = 7; m.way = lv.way(m.p, m.k.r, f, end, m.bias if m.k.r < .7 else 0.0)
+	return (m.way - m.p).normalized()
+## The last look before stepping: round a crate, along a wall, or out of a jam.
+func feel(m: Mon, dir: Vector2, lv: Level, i: int, d: float) -> Vector2:
+	if dir == Vector2(): return dir
+	if m.side_t > 0: m.side_t -= d; return m.out
+	if (tick + i) % 4 == 0:
+		var r: float = minf(m.k.r, .85); var far := r + .9; var bend := 0.0
+		if not fits(m.p, dir, far, r, lv, m.k.mass):
+			var s := signf(m.bend) if m.bend != 0 else m.side
+			for a: float in [.45, -.45, .9, -.9, 1.35, -1.35]: if fits(m.p, dir.rotated(a * s), far, r, lv, m.k.mass): bend = a * s; break
+		m.bend = bend
+	return dir.rotated(m.bend)
+## The roomiest way out from here, whichever way that is.
+func gap(m: Mon, lv: Level) -> Vector2:
+	var a0 := randf() * TAU; var best := Vector2(); var most := -1.0; var r: float = minf(m.k.r, .85)
+	for i in 12:
+		var u := Vector2.from_angle(a0 + i * TAU / 12); var q := m.p + u * .5; q = lv.slide(q, r)
+		if m.k.mass < 5: q = g.props_push(q, minf(r, .5))
+		if g.camp.on: q = g.camp.block(q, minf(r, .6))
+		var l := (q - m.p).dot(u) + (.4 if fits(m.p, u, 1.6, r, lv, m.k.mass) else 0.0)
+		if l > most: most = l; best = u
+	return best
+func fits(p: Vector2, u: Vector2, far: float, r: float, lv: Level, mass: float) -> bool:
+	if not lv.lane(p, p + u * far, r * .8): return false
+	if mass < 5:
+		var c := Vector2i(floori(p.x / 2), floori(p.y / 2))
+		for y in range(-1, 2): for x in range(-1, 2):
+			var a: Variant = g.prop_hash.get(c + Vector2i(x, y))
+			if a == null: continue
+			var v: Vector2 = a[1] - p; var t := v.dot(u); if t > 0 and t < far + a[4] and absf(v.cross(u)) < r + a[4]: return false
+	return true
 ## Closing time. Clerks who can see you link up shoulder to shoulder and sweep the aisle towards the tills, with you in front of them.
 func line_up(hero: Vector2, alive: bool, d: float) -> void:
 	beat = fposmod(beat + d * .95, 1.0); if not alive: return

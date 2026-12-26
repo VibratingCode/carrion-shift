@@ -13,7 +13,8 @@ void vertex() {
 	vec3 c = (VIEW_MATRIX * vec4(pos, 1.0)).xyz, vv = (VIEW_MATRIX * vec4(vel, 0.0)).xyz;
 	float size = s.x * (1.0 + cu.z * age); if (age < 0.0 || age > 1.0) size = 0.0;
 	vec2 dir = length(vv.xy) > 0.001 && s.y > 0.0 ? normalize(vv.xy) : vec2(cos(cu.y * 6.283), sin(cu.y * 6.283));
-	float len = size + (size > 0.0 ? length(vv.xy) * s.y : 0.0);
+	if (cu.x < 0.5) size *= smoothstep(0.25, 1.8, -c.z);
+	float len = size + (size > 0.0 ? length(vv.xy) * s.y * smoothstep(0.2, 2.2, -c.z) : 0.0);
 	if (cu.x > 0.5) c -= normalize(c) * size * 0.8;
 	VERTEX = c + vec3(dir * q.x * len + vec2(-dir.y, dir.x) * q.y * size, 0.0);
 }

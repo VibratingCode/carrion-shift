@@ -291,7 +291,7 @@ func make_opts() -> void:
 	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 14); a.add_child(h); var hl := Label.new(); hl.text = "Or type it"; hl.modulate = DIM; h.add_child(hl); ink_in.custom_minimum_size = Vector2(220, 46); ink_in.placeholder_text = "0,0,0"; ink_in.text_submitted.connect(ink_text); h.add_child(ink_in)
 	sets.append(func() -> void: var c: Color = g.ink(); if not ink_in.has_focus(): ink_in.text = "%d,%d,%d" % [c.r8, c.g8, c.b8])
 	preview = Slab.pane(Slab.SPLAT); preview.position = Vector2(756, 150); preview.size = Vector2(484, 484); r.add_child(preview); sets.append(func() -> void: preview.material.set_shader_parameter("level", float(g.opt.gore)))
-	var p := leaves[1]; pick(p, "Graphics", "quality", ["Low", "Medium", "High", "Ultra"]); flip(p, "Fullscreen", "full"); flip(p, "Vertical sync", "vsync"); level(p, "Screen shake", "shake")
+	var p := leaves[1]; pick(p, "Graphics", "quality", ["Low", "Medium", "High", "Ultra"]); flip(p, "Fullscreen", "full"); flip(p, "Vertical sync", "vsync"); level(p, "Screen shake", "shake"); pick(p, "View (experimental)", "view", ["From above", "Shoulder", "First person"]); level(p, "Field of view", "wide"); level(p, "Look speed", "look"); flip(p, "Invert look", "flip")
 	var s := leaves[2]; level(s, "Everything", "master"); level(s, "Music", "music"); level(s, "Effects", "effects")
 	var c := leaves[3]; level(c, "Aim assist", "assist"); flip(c, "Vibration", "rumble"); c.custom_minimum_size.x = 1176; help.custom_minimum_size = Vector2(1176, 400); help.draw.connect(draw_help); c.add_child(help)
 	var hd := leaves[4]; hd.custom_minimum_size.x = 1176; var hb := slab(hd, "Monsters", Callable(), 26, 64); hb.slide = true; hb.step = func(x: Variant) -> void: g.set_opt("hard", tough(x))
@@ -299,8 +299,8 @@ func make_opts() -> void:
 	var ht := Label.new(); ht.add_theme_font_size_override("font_size", 22); ht.modulate = Color(BONE, .85); hd.add_child(ht); sets.append(func() -> void: ht.text = "%s\nHow hard they hit you, your crew and your walls changes at once. How much they can take\nchanges for the ones that have not arrived yet. 90%% is where the game starts." % mood_of(g.opt.hard))
 	l.back = slab(r, "Back", func() -> void: close_opts(), 28, 56, 240); l.back.position = Vector2(62, 712); l.back.size = Vector2(240, 56); l.back.tone = "ui_back"; label("optk", r, "", 19, 0, Vector2(330, 727)).modulate = DIM
 var help := Control.new()
-const KEYS := [["WASD", "Move"], ["Mouse", "Aim"], ["Left click", "Fire"], ["Right click", "Grenade"], ["Space", "Dash"], ["Shift", "Ground slam"], ["F", "Glory kill, beside a staggered monster"], ["C", "Rage, when the meter is full"], ["Q", "Use artifact"], ["E", "Place turret"], ["R", "Change turret"], ["1 to 4, wheel", "Choose a weapon"], ["B and T", "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
-const PADS := [["Left stick", "Move"], ["Right stick", "Aim"], ["RT", "Fire"], ["LT", "Grenade"], ["LB", "Dash"], ["RB", "Next weapon"], ["A", "Ground slam, or glory kill when one is staggered"], ["Y", "Rage, when the meter is full"], ["B", "Use artifact"], ["X", "Place turret"], ["View", "Change turret"], ["D-pad", "Weapon class"], ["View, click R stick", "Build, and crew orders, in Holdout"], ["Start", "Pause"]]
+const KEYS := [["WASD", "Move"], ["Mouse", "Aim"], ["Left click", "Fire"], ["Right click", "Grenade"], ["Space", "Dash"], ["Shift", "Ground slam"], ["F", "Glory kill, beside a staggered monster"], ["C", "Rage, when the meter is full"], ["Q", "Use artifact"], ["E, R", "Place turret, change turret"], ["V", "Change view"], ["1 to 4, wheel", "Choose a weapon"], ["B and T", "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
+const PADS := [["Left stick", "Move"], ["Right stick", "Aim"], ["RT", "Fire"], ["LT", "Grenade"], ["LB", "Dash"], ["RB", "Next weapon"], ["A", "Ground slam, or glory kill when one is staggered"], ["Y", "Rage, when the meter is full"], ["B", "Use artifact"], ["X, View", "Place turret, change turret"], ["Click L stick", "Change view"], ["D-pad", "Weapon class"], ["View, click R stick", "Build, and crew orders, in Holdout"], ["Start", "Pause"]]
 func draw_help() -> void:
 	var L: Array = PADS if g.pad else KEYS
 	for i in L.size():
@@ -452,9 +452,10 @@ func draw_kit() -> void:
 		if i == 4: kit.draw_colored_polygon(PackedVector2Array([o + Vector2(-2, -26), o + Vector2(8, -10), o + Vector2(13, -16), o + Vector2(19, 4), o + Vector2(12, 18), o + Vector2(0, 22), o + Vector2(-13, 18), o + Vector2(-19, 3), o + Vector2(-12, -9), o + Vector2(-8, -4)]), c)
 		kit.draw_rect(Rect2(r.position + Vector2(0, 80), Vector2(108 * clampf(q[2], 0, 1), 4)), GOLD if full else BLOOD); kit.draw_string(body, r.position + Vector2(6, 19), q[0], 0, -1, 16, BONE if full else DIM)
 var marks := Control.new()
+func spot_of(v: Vector3) -> Vector2: return Vector2(-9999, -9999) if g.cam.is_position_behind(v) else g.cam.unproject_position(v)
 ## Anything staggered wears a closing ring; the one in reach also shows which button finishes it.
 func bubble(at: Vector3, t: String, name_ := "") -> void:
-	var o: Vector2 = g.cam.unproject_position(at); var w := body.get_string_size(t, 0, -1, 19).x + 24 if t != "" else 0.0
+	var o: Vector2 = spot_of(at); var w := body.get_string_size(t, 0, -1, 19).x + 24 if t != "" else 0.0
 	if t != "": var s := StyleBoxFlat.new(); s.bg_color = Color(INK, .82); s.set_corner_radius_all(5); marks.draw_style_box(s, Rect2(o - Vector2(w / 2, 34), Vector2(w, 30))); marks.draw_string(body, o + Vector2(-w / 2, -13), t, 1, w, 19, BONE)
 	if name_ != "": marks.draw_string(body, o + Vector2(-80, 14), name_, 1, 160, 17, GOLD)
 func draw_camp() -> void:
@@ -462,10 +463,10 @@ func draw_camp() -> void:
 	for q: Dictionary in c.crew: if far.call(q.p) < 15: bubble(Vector3(q.p.x, 2.25 if q.hp > 0 else .8, q.p.y), q.line if q.line_t > 0 else "", q.w.name + "  " + "I".repeat(q.lvl) if q.hp > 0 else q.w.name + ", down")
 	for w: Dictionary in c.works:
 		var k: float = w.hp / w.w.hp; if k > .99: continue
-		var o: Vector2 = g.cam.unproject_position(Vector3(w.p.x, 1.5, w.p.y)); marks.draw_rect(Rect2(o - Vector2(23, 3), Vector2(46, 6)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o - Vector2(22, 2), Vector2(44 * maxf(0, k), 4)), GOLD if k > .4 else BLOOD)
+		var o: Vector2 = spot_of(Vector3(w.p.x, 1.5, w.p.y)); marks.draw_rect(Rect2(o - Vector2(23, 3), Vector2(46, 6)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o - Vector2(22, 2), Vector2(44 * maxf(0, k), 4)), GOLD if k > .4 else BLOOD)
 	var S := marks.size; var u := c.offer()
 	if not u.is_empty():
-		var o: Vector2 = g.cam.unproject_position(Vector3(u.p.x, 1.2 if u.who == null else .2, u.p.y)); var t: String = ("A   " if g.pad else "F   ") + u.ask; var w := body.get_string_size(t, 0, -1, 23).x + 30; marks.draw_rect(Rect2(o + Vector2(-w / 2, 14), Vector2(w, 36)), Color(INK, .88)); marks.draw_rect(Rect2(o + Vector2(-w / 2, 46), Vector2(w, 4)), GOLD); marks.draw_string(body, o + Vector2(-w / 2, 39), t, 1, w, 23, BONE)
+		var o: Vector2 = spot_of(Vector3(u.p.x, 1.2 if u.who == null else .2, u.p.y)); var t: String = ("A   " if g.pad else "F   ") + u.ask; var w := body.get_string_size(t, 0, -1, 23).x + 30; marks.draw_rect(Rect2(o + Vector2(-w / 2, 14), Vector2(w, 36)), Color(INK, .88)); marks.draw_rect(Rect2(o + Vector2(-w / 2, 46), Vector2(w, 4)), GOLD); marks.draw_string(body, o + Vector2(-w / 2, 39), t, 1, w, 23, BONE)
 	if c.building:
 		var n := c.WORKS.size(); var W := 176.0; var x0 := S.x / 2 - n * W / 2
 		for i in n:
@@ -476,15 +477,17 @@ func draw_camp() -> void:
 	else: marks.draw_string(body, Vector2(0, S.y - 134), ("Click right stick" if g.pad else "T") + "  order: " + c.ORDERS[c.crew[0].order].to_lower(), 1, S.x, 19, DIM)
 func draw_marks() -> void:
 	if g.level == null or g.state != "play": return
-	var by := 0; for k: String in g.boosts: var o: Vector2 = g.cam.unproject_position(Vector3(g.player.p.x, 0, g.player.p.y)) + Vector2(0, 34 + by); by += 26; marks.draw_string(body, o + Vector2(-60, 0), g.BOOST[k][0], 1, 120, 16, GOLD); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(80, 4)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(8 * g.boosts[k], 4)), GOLD)
+	var by := 0; for k: String in g.boosts: var o: Vector2 = (spot_of(Vector3(g.player.p.x, 0, g.player.p.y)) if g.seen() == 0 else Vector2(marks.size.x / 2, marks.size.y * .68)) + Vector2(0, 34 + by); by += 26; marks.draw_string(body, o + Vector2(-60, 0), g.BOOST[k][0], 1, 120, 16, GOLD); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(80, 4)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(8 * g.boosts[k], 4)), GOLD)
 	for m: Horde.Mon in g.horde.mons: if m.state == "call" and not m.dead: bubble(Vector3(m.p.x, 2.35, m.p.y), "Staff to this aisle, please" if m.t > .2 else "...")
 	if g.camp.on: draw_camp()
+	if g.seen() > 0 and g.player.hurt_t > .02: # where that came from
+		var f: Vector2 = g.ahead(); var u: Vector2 = (g.player.hurt_from - g.player.p).normalized(); var a := f.angle_to(u) - PI / 2; marks.draw_arc(marks.size / 2, 150, a - .32, a + .32, 20, Color(.95, .08, .04, clampf(g.player.hurt_t * 2.2, 0, .9)), 9, true)
 	var near_: Horde.Mon = g.player.prey()
 	if g.idx == 5 and not g.night:
 		for m: Horde.Mon in g.horde.mons: if m.stare and not m.mad and m.p.distance_to(g.player.p) < 4: bubble(Vector3(m.p.x, 2.7, m.p.y), ["May I help you?", "Did you find everything?", "Have a lovely day.", "Follow the arrows."][m.get_instance_id() % 4])
 	for m: Horde.Mon in g.horde.mons:
 		if m.dead or m.state != "reel": continue
-		var h: float = m.lib.meta.h * m.size; var o: Vector2 = g.cam.unproject_position(Vector3(m.p.x, h + .45, m.p.y)); var on := m == near_; var c := Color(1, .62, .12) if on else Color(1, .62, .12, .6); var R := 17.0
+		var h: float = m.lib.meta.h * m.size; var o: Vector2 = spot_of(Vector3(m.p.x, h + .45, m.p.y)); var on := m == near_; var c := Color(1, .62, .12) if on else Color(1, .62, .12, .6); var R := 17.0
 		marks.draw_circle(o, R + 3, Color(0, 0, 0, .65)); marks.draw_arc(o, R, -PI / 2, -PI / 2 + TAU * clampf(1 - m.t / 3.2, 0, 1), 28, c, 4.5, true)
 		if on: marks.draw_string(big, o + Vector2(-20, 8), "A" if g.pad else "F", 1, 40, 21, BONE)
 var kit := Control.new()
@@ -510,7 +513,7 @@ func tick(d: float) -> void:
 	if g.camp.on: bars.boss[0].size.x = 600 * maxf(0, g.camp.hp / Camp.FULL)
 	if b: bars.boss[0].size.x = 600 * maxf(0, b.hp / b.top)
 	if crewp.visible and cbody.multimesh: vt += d; cbody.rotation.y = .35 + sin(vt * .7) * .5; cbody.multimesh.set_instance_custom_data(0, Color(Lib.frame("idle", vt * .3), 0, 0, 0))
-	run_toast(d); marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: cross.position = cross.get_viewport().get_mouse_position() if not g.pad else g.cam.unproject_position(Vector3(p.target.x, 1.05, p.target.y))
+	run_toast(d); marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: map.rotation = PI / 4 if g.seen() == 0 else g.look.x - PI; cross.position = cross.get_viewport().get_visible_rect().size / 2 if g.seen() > 0 else cross.get_viewport().get_mouse_position() if not g.pad else spot_of(Vector3(p.target.x, 1.05, p.target.y))
 	cross.queue_redraw(); map.queue_redraw()
 	post.material.set_shader_parameter("hurt", p.hurt_t); post.material.set_shader_parameter("low", clampf(1 - p.hp / 35, 0, 1) if g.state == "play" else 0.0)
 func draw_map() -> void:

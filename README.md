@@ -8,7 +8,7 @@ An isometric horde shooter in the spirit of the old Alien Shooter games: high-po
 
 ## Launcher and updates
 
-`Carrion Shift.exe` is a launcher. Pick a version, or leave it on "Always the newest", and press play. Each version is a data file, and an update only holds what changed since the one before, usually under 1 MB. All versions share one engine file and your saves. Before a different version starts, your saves are copied to `backups`.
+`Carrion Shift.exe` is a launcher. Pick a version, or leave it on "Always the newest", and press play. Each version is a data file, and an update only holds what changed since the one before. All versions share one engine file and your saves. Before a different version starts, your saves are copied to `backups`.
 
 To make a version, export the data, write its notes and run the release tool:
 

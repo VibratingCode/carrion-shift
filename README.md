@@ -17,7 +17,7 @@ godot --headless --path . --export-pack Windows build/CarrionShift.pck
 python tools/release.py build/CarrionShift.pck v8 "Title" tools/notes/v8.txt
 ```
 
-The new files land in `dist/`. `python tools/install.py v14` puts a version into the launcher on this computer, with its picture from `launcher/pics` (`tools/launcher_pic.py` cuts one out of a screenshot). `python tools/public.py v8 v5 v6 v7` then gathers everything one GitHub release needs in `dist/public`. The launcher reads `versions.json` from the latest release, so every release needs one. Only a change to the launcher itself needs `tools/launcher_build.sh`: raise `BUILD` in `launcher/main.gd` first, or nobody gets it. `tools/launcher_update_test.py` tries the update in every good and bad way.
+The new files land in `dist/`. `python tools/install.py v15` puts a version into the launcher on this computer, with its picture from `launcher/pics` (`tools/launcher_pic.py` cuts one out of a screenshot). `python tools/public.py v8 v5 v6 v7` then gathers everything one GitHub release needs in `dist/public`. The launcher reads `versions.json` from the latest release, so every release needs one. Only a change to the launcher itself needs `tools/launcher_build.sh`: raise `BUILD` in `launcher/main.gd` first, or nobody gets it. `tools/launcher_update_test.py` tries the update in every good and bad way.
 
 ## Play it
 
@@ -28,12 +28,13 @@ Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/lat
 - **Campaign**: five sectors down to the thing that lays the eggs. Win it for new game plus, where you keep everything you own.
 - **Holdout**: five people and one generator. Build walls and turrets, train the crew, give them orders, and rest between waves.
 - **Ändlös**: a furniture store that never ends. Staff are helpful until closing time. After that they call each other over the speakers, sweep the aisles in a line and put their dead back together, unless you burn or blow up the pieces.
-- **The yellow rooms**: one thing hunts by ear, one hates being stared at, and one only moves when you look away.
+- **The Backrooms**: a campaign of eight levels, from the yellow rooms through the car park, the pipe tunnels, the pool rooms, the hotel and the party rooms to whoever owns them. Every level has its own creatures and its own rule.
 - **Survival**: one arena, endless waves.
 
 | | |
 |---|---|
 | ![The store after closing time](docs/store.jpg) | ![The yellow rooms](docs/yellow-rooms.jpg) |
+| ![The pool rooms](docs/pool-rooms.jpg) | ![The Landlord](docs/landlord.jpg) |
 | ![The crew screen](docs/crew.jpg) | ![The campaign](docs/campaign.jpg) |
 
 ## Loadouts

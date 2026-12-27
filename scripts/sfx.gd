@@ -11,6 +11,9 @@ var flame := AudioStreamPlayer.new()
 var shop := AudioStreamPlayer.new() # muzak, while the store is open
 var hum := AudioStreamPlayer.new() # the lights in the yellow rooms
 var tune := 0.0
+var place := AudioStreamPlayer.new() # what a level further in sounds like
+var room := ""
+var amb := 0.0
 var buzz := 0.0
 var heat := 0.0
 var want := 0.0
@@ -31,11 +34,11 @@ func _init() -> void:
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_end = int(s.get_length() * s.mix_rate)
 		q[0].stream = s; q[0].volume_db = -60; q[0].bus = "Music"; add_child(q[0])
 func _ready() -> void:
-	calm.play(); hot.play(); hum.bus = "Effects"
+	place.volume_db = -60; add_child(place); calm.play(); hot.play(); hum.bus = "Effects"
 static func loud(bus: String, k: float) -> void: var i := AudioServer.get_bus_index(bus); AudioServer.set_bus_volume_db(i, linear_to_db(maxf(.0001, k * k))); AudioServer.set_bus_mute(i, k <= 0)
 func hush() -> void:
 	set_process(false)
-	for p in pool + [calm, hot, flame, shop, hum]: p.stop(); p.stream = null
+	for p in pool + [calm, hot, flame, shop, hum, place]: p.stop(); p.stream = null
 	takes.clear()
 func _process(d: float) -> void:
 	heat = move_toward(heat, want, d * (.8 if want > heat else .15))
@@ -43,9 +46,15 @@ func _process(d: float) -> void:
 		if q[1] > 0 and not q[0].playing: q[0].play()
 		elif q[1] <= 0 and q[0].playing: q[0].stop()
 		q[0].volume_db = linear_to_db(maxf(.001, q[1])) + q[2]
+	if room == "" and place.playing: place.stop()
+	elif room != "": place.volume_db = linear_to_db(clampf(move_toward(db_to_linear(place.volume_db + 9), amb, d * (9 if room == "party" else 1)), .001, 1)) - 9
 	shop.pitch_scale = clampf(tune, .35, 1.0)
-	calm.volume_db = linear_to_db(maxf(.001, (1 - heat * .8) * (1 - maxf(tune, buzz * .6)))) - 9
+	calm.volume_db = linear_to_db(maxf(.001, (1 - heat * .8) * (1 - maxf(maxf(tune, buzz * .6), amb * .75 * float(room != ""))))) - 9
 	hot.volume_db = linear_to_db(maxf(.001, heat)) - 7
+## Each place has its own loop.
+func enter(k: String) -> void:
+	room = k; amb = 0; place.stop(); if k == "": return
+	var s: AudioStreamWAV = load("res://music/%s.wav" % k); s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_end = int(s.get_length() * s.mix_rate); place.stream = s; place.bus = "Music" if k in ["party", "waltz"] else "Effects"; place.volume_db = -60; place.play()
 static func play(k: String, db := 0.0, pitch := 1.0, gap := .035) -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	if not me.takes.has(k) or t - me.last.get(k, -9.0) < gap: return

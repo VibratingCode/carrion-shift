@@ -14,7 +14,14 @@ const THEMES := [
 	{name = "The yellow rooms", floor = Color(.86, .86, .84), wall = Color(.8, .69, .3), lamp = Color(1, .88, .5), flesh = 0.0, style = 2, tex = "floor_back"},
 	{name = "The last generator", floor = Color(.7, .66, .6), wall = Color(.4, .36, .32), lamp = Color(1, .74, .42), flesh = .12},
 	{name = "The front gate", floor = Color(.78, .76, .72), wall = Color(.27, .3, .33), lamp = Color(1, .87, .66), flesh = 0.0, style = 3, tex = "floor_out"},
-	{name = "The long road", floor = Color(.8, .84, .9), wall = Color(.3, .3, .3), lamp = Color(1, .8, .5), flesh = 0.0, style = 4, tex = "floor_out"}]
+	{name = "The long road", floor = Color(.8, .84, .9), wall = Color(.3, .3, .3), lamp = Color(1, .8, .5), flesh = 0.0, style = 4, tex = "floor_out"},
+	{name = "The car park", floor = Color(.8, .84, .9), wall = Color(.42, .44, .46), lamp = Color(.78, .92, 1), flesh = 0.0, style = 5, tex = "floor_park"},
+	{name = "The pipe tunnels", floor = Color(.95, .85, .75), wall = Color(.3, .19, .13), lamp = Color(1, .5, .18), flesh = 0.0, style = 6, tex = "floor_pipe"},
+	{name = "The pool rooms", floor = Color(1, 1, 1), wall = Color(.78, .83, .82), lamp = Color(.82, 1, .97), flesh = 0.0, style = 7, tex = "floor_park"},
+	{name = "The hotel", floor = Color(1, .95, .9), wall = Color(.2, .035, .03), lamp = Color(1, .62, .28), flesh = 0.0, style = 8, tex = "floor_hotel"},
+	{name = "The party rooms", floor = Color(.9, .9, .9), wall = Color(.92, .9, .86), lamp = Color(1, .85, .7), flesh = 0.0, style = 9, tex = "floor_party"},
+	{name = "Run", floor = Color(.95, .8, .75), wall = Color(.5, .46, .38), lamp = Color(1, .09, .04), flesh = 0.0, style = 10, tex = "floor_run"},
+	{name = "The Landlord's room", floor = Color(.86, .86, .84), wall = Color(.8, .69, .3), lamp = Color(1, .84, .5), flesh = 0.0, style = 11, tex = "floor_back"}]
 var den := "" # who lives in the last room
 var flip := false # on the way back up you start at the lift
 var gates: Array = []
@@ -50,6 +57,27 @@ func open_gate(i: int) -> void:
 func sham(on: bool) -> void:
 	var m := lift.get_node("Ring").material_override as StandardMaterial3D; m.emission = Color(.2, 1, .4) if on else Color(1, .1, .05); m.emission_energy_multiplier = 6.0 if on else 1.5; lift_light.light_color = m.emission; lift_light.light_energy = 5.0 if on else 1.0
 var style := 0
+var skins: Array = [] # every wall in here, so a room can be repapered while you stand in it
+var ground: ShaderMaterial
+var wet := PackedByteArray() # tiles with a basin under them
+var full := 1.0 # how much water is left
+var surf: MeshInstance3D
+var bed: ShaderMaterial
+var rings: Array = [] # [place, age, strength]
+var cars: Array = [] # [tiles, middle, way round, model]
+var doors: Array = [] # [place, which way it opens]
+var path: Array[Vector2] = [] # the way down the red corridor
+var nooks: Array = []
+func sky() -> bool: return style in [3, 4]
+func pool(p: Vector2) -> bool: return not wet.is_empty() and wet[clampi(floori(p.x / T), 0, N - 1) + clampi(floori(p.y / T), 0, N - 1) * N] == 1
+func low(p: Vector2) -> float: return Rooms.DEEP if pool(p) else 0.0
+func wade(p: Vector2) -> bool: return full > .3 and pool(p)
+func ripple(p: Vector2, k := 1.0) -> void: if pool(p) and full > .1: rings.append([p, 0.0, k]); if rings.size() > 12: rings.pop_front()
+## New paper on every wall, new carpet on the floor.
+func repaper(to: int, th: Dictionary) -> void:
+	for m: ShaderMaterial in skins: m.set_shader_parameter("style", to); if m.get_shader_parameter("glow_power") <= 0: m.set_shader_parameter("tint", th.wall)
+	ground.set_shader_parameter("tiles", load("res://textures/%s.png" % th.tex)); ground.set_shader_parameter("bump", load("res://textures/%s_n.png" % th.tex)); ground.set_shader_parameter("tint", th.floor)
+	for l: OmniLight3D in get_tree().get_nodes_in_group("lamps"): l.light_color = th.lamp
 var power := 1.0 # the store and the yellow rooms can lose theirs
 var what := PackedByteArray() # 0 wall, 1 storage rack, 2 showroom partition
 var core := PackedInt32Array() # a second flow field, towards the camp generator
@@ -73,6 +101,7 @@ func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
 	open.resize(N * N); open.fill(0); dist.resize(M * M); what.resize(N * N); what.fill(0); style = th.get("style", 0)
 	if style == 3: Outside.plan(self)
 	elif style == 4: carve(Rect2i(1, 1, N - 2, N - 2)); rooms.append(Rect2i(1, 1, N - 2, N - 2))
+	elif style > 4: Rooms.plan(self)
 	elif style > 0: sprawl()
 	elif arena:
 		rooms.append(Rect2i(6, 6, 28, 28)); carve(rooms[0])
@@ -114,6 +143,8 @@ func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
 	start = centre(0) + (Vector2(0, 23) if arena else Vector2()); goal = centre(rooms.size() - 1) - (Vector2(0, 12) if arena else Vector2())
 	if style == 3: start = Vector2(40, 71); goal = Vector2(40, 12)
 	if style == 4: goal = Vector2(-50, -50)
+	if style == 10: start = path[0] + Vector2(15, 0); goal = Vector2(30, 75)
+	if style == 11: start = Vector2(40, 60); goal = Vector2(40, 40)
 	if flip: var q := start; start = goal; goal = q
 	if fixed: seed(77)
 	else: randomize()
@@ -150,6 +181,8 @@ func sprawl() -> void:
 			var across := randf() < .5
 			for q in randi_range(2, 5): wall.call(x + (q if across else 0), y + (0 if across else q), 0)
 	for r in [0, 8]: carve(Rect2i(rooms[r].position + Vector2i(3, 3), Vector2i(6, 6)))
+	join()
+func join() -> void:
 	var todo := [Vector2i(6, 6)]; var got := {Vector2i(6, 6): true}; var links := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	while true: # anything that cannot be reached is opened up, one wall at a time
 		while not todo.is_empty():
@@ -186,19 +219,21 @@ func many(mesh: Mesh, mat: Material, xs: Array, shadow := true) -> void:
 	add_child(n)
 func wmat(tint: Color, flesh: float, metal := .4, glow := Color.BLACK, power := 0.0) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/wall.gdshader")
-	for p in [["style", style if style < 3 else 0], ["tint", tint], ["flesh", flesh], ["metal", metal], ["glow", glow], ["glow_power", power]]: m.set_shader_parameter(p[0], p[1])
+	for p in [["style", 0 if sky() else 2 if style == 11 else style], ["tint", tint], ["flesh", flesh], ["metal", metal], ["glow", glow], ["glow_power", power]]: m.set_shader_parameter(p[0], p[1])
+	if style == 11: skins.append(m)
 	return m
 func draw(th: Dictionary, gore: Texture2D) -> void:
 	var pm := PlaneMesh.new(); pm.size = Vector2(SIZE, SIZE)
 	var fm := ShaderMaterial.new(); fm.shader = load("res://shaders/floor.gdshader")
 	for p in [["tiles", load("res://textures/%s.png" % th.get("tex", "floor"))], ["bump", load("res://textures/%s_n.png" % th.get("tex", "floor"))], ["gore", gore], ["tint", th.floor], ["flesh", th.flesh * .8]]: fm.set_shader_parameter(p[0], p[1])
 	var f := MeshInstance3D.new(); f.mesh = pm; f.material_override = fm; f.position = Vector3(SIZE / 2, 0, SIZE / 2); f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(f)
-	if style in [1, 2]: fm.set_shader_parameter("dry", 1.0)
+	if style in [1, 2] or style > 4: fm.set_shader_parameter("dry", {10: .35, 9: .6, 5: .8}.get(style, 1.0))
+	ground = fm
 	if style == 3: Outside.dress(self, th)
 	if style == 4: f.queue_free()
 	var racks := []; var blocks := []; var faces := []; var lit := []; var pipes := []; var tumours := []
 	for j in N: for i in N:
-		if at(i, j) or style > 2: continue
+		if at(i, j) or sky() or what[i + j * N] == 8: continue
 		if what[i + j * N] == 1:
 			var turned := (i > 0 and what[i - 1 + j * N] == 1) or (i < N - 1 and what[i + 1 + j * N] == 1)
 			racks.append(Transform3D(Basis(Vector3.UP, 0.0 if turned else PI / 2), Vector3((i + .5) * T, 0, (j + .5) * T))); continue
@@ -222,6 +257,7 @@ func draw(th: Dictionary, gore: Texture2D) -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if style > 0:
 		box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .08, .02), Vector3(T, .16, .06)); if style < 3: overhead()
+		if style > 4: Rooms.hall_lamps(self); Rooms.dress(self, th, faces, f, gore)
 	else: box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .14, .06), Vector3(T, .28, .14)); box(st, Vector3(0, 2.38, .07), Vector3(T, .24, .18)); box(st, Vector3(-.92, 1.25, .05), Vector3(.16, 2.5, .13)); box(st, Vector3(.92, 1.25, .05), Vector3(.16, 2.5, .13))
 	if style == 0: box(st, Vector3(0, .82, .02), Vector3(1.5, .92, .07)); box(st, Vector3(0, 1.78, .02), Vector3(1.5, .72, .07))
 	if style == 0: for x in [-.66, .66]: for y in [.45, 1.18, 1.5, 2.06]: box(st, Vector3(x, y, .06), Vector3(.05, .05, .03))
@@ -241,14 +277,16 @@ func draw(th: Dictionary, gore: Texture2D) -> void:
 	var ns := NoiseTexture2D.new(); ns.as_normal_map = true; ns.bump_strength = 14; var fn := FastNoiseLite.new(); fn.frequency = .03; ns.noise = fn; ns.seamless = true
 	tm.normal_enabled = true; tm.normal_texture = ns; many(sp, tm, tumours)
 	var n := 0
-	for p: Vector3 in (lamps if style < 3 else []):
+	for p: Vector3 in ([] if sky() else lamps):
 		var l := OmniLight3D.new(); l.position = p; l.light_color = th.lamp; l.light_energy = 3.4 if style == 0 else 2.3; l.omni_range = 10.0; l.omni_attenuation = 1.3; l.distance_fade_enabled = true; l.distance_fade_begin = 30; l.distance_fade_length = 8; l.light_volumetric_fog_energy = 1.4
 		l.set_meta("bad", n % 6 == 2); n += 1; add_child(l); l.add_to_group("lamps")
+		if style == 9: l.light_color = Color.from_hsv(fmod(n * .19, 1.0), .42, 1)
+		if style == 8: l.light_energy = 1.7; l.omni_range = 7.5
 	lift = Node3D.new(); lift.position = Vector3(goal.x, 0, goal.y); add_child(lift)
 	var ring := MeshInstance3D.new(); var tr := TorusMesh.new(); tr.inner_radius = 1.5; tr.outer_radius = 1.68; tr.rings = 64; ring.mesh = tr; ring.scale.y = .3
 	var rm := StandardMaterial3D.new(); rm.albedo_color = Color.BLACK; rm.emission_enabled = true; rm.emission = Color(1, .1, .05); rm.emission_energy_multiplier = 1.5; ring.material_override = rm; ring.name = "Ring"; lift.add_child(ring)
 	lift_light = OmniLight3D.new(); lift_light.position.y = 1.5; lift_light.light_color = Color(1, .1, .05); lift_light.light_energy = 1; lift_light.omni_range = 6; lift.add_child(lift_light)
-	if style in [1, 2]: way_out()
+	if style in [1, 2] or style > 4: way_out()
 	var im := Image.create(N * 4, N * 4, false, Image.FORMAT_RGBA8)
 	for y in N * 4: for x in N * 4: if at(x / 4, y / 4): im.set_pixel(x, y, Color(.62, .5, .45, .55))
 	map = ImageTexture.create_from_image(im)
@@ -312,10 +350,10 @@ func hides(p: Vector3, eye: Vector3) -> bool:
 	var u := (eye - p).normalized() * .12; var q := p
 	while q.y < 3.05:
 		q += u
-		if style > 2:
+		if sky():
 			if solid(q.x, q.z) and q.y < 2.6 and what[clampi(floori(q.x / T), 0, N - 1) + clampi(floori(q.z / T), 0, N - 1) * N] in [5, 6, 7]: return true
 			continue
-		if solid(q.x, q.z) and q.y < (3.05 if what[clampi(floori(q.x / T), 0, N - 1) + clampi(floori(q.z / T), 0, N - 1) * N] == 1 else 2.5): return true
+		if solid(q.x, q.z) and q.y < {1: 3.05, 8: 1.0}.get(what[clampi(floori(q.x / T), 0, N - 1) + clampi(floori(q.z / T), 0, N - 1) * N], 2.5): return true
 	return false
 func slide(p: Vector2, r: float) -> Vector2:
 	for j in range(floori((p.y - r) / T), floori((p.y + r) / T) + 1): for i in range(floori((p.x - r) / T), floori((p.x + r) / T) + 1):
@@ -341,10 +379,10 @@ static var fixed := false # the self-test wants the same crates every time
 ## The other views look up, so the walls carry on and there is a ceiling. Built the first time it is wanted.
 var upper: Array = []
 var roof: Node3D
-func top() -> float: return 40.0 if style > 2 else 3.0 if style == 2 else 7.5 if rooms.size() == 1 or style == 1 else 5.0
+func top() -> float: return Rooms.TOP[style] if style > 4 else 40.0 if style > 2 else 3.0 if style == 2 else 7.5 if rooms.size() == 1 or style == 1 else 5.0
 func indoors(on: bool) -> void:
 	if roof: roof.visible = on
-	if roof or not on or upper.is_empty() or style > 2: return
+	if roof or not on or upper.is_empty() or sky(): return
 	roof = Node3D.new(); var th: Dictionary = upper[2]; var h := top(); var n0 := get_child_count(); var xs := []
 	var y := 2.5
 	while y < h - .01:
@@ -352,11 +390,11 @@ func indoors(on: bool) -> void:
 		y += 2.5
 	many(upper[0], wmat(th.wall * .8, th.flesh * .4), xs, false)
 	var pm := PlaneMesh.new(); pm.size = Vector2(SIZE, SIZE); pm.flip_faces = true; var m := ShaderMaterial.new(); m.shader = load("res://shaders/ceiling.gdshader")
-	for q in [["tint", [th.wall * .55, Color(.5, .5, .5), Color(.8, .74, .52)][style]], ["lamp", th.lamp], ["style", style]]: m.set_shader_parameter(q[0], q[1])
+	for q in [["tint", th.wall * .55 if style == 0 else {1: Color(.5, .5, .5), 2: Color(.8, .74, .52), 5: Color(.2, .21, .22), 6: Color(.12, .09, .07), 7: Color(.75, .8, .8), 8: Color(.42, .34, .26), 9: Color(.62, .56, .46), 10: Color(.3, .26, .23), 11: Color(.5, .45, .3)}[style]], ["lamp", th.lamp], ["style", style]]: m.set_shader_parameter(q[0], q[1])
 	var c := MeshInstance3D.new(); c.mesh = pm; c.material_override = m; c.position = Vector3(SIZE / 2, h, SIZE / 2); c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(c)
 	if style > 0: # the tubes the light comes from
-		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); box(st, Vector3(), Vector3(1.7, .05, .55)); var at_ := []
-		for p: Vector3 in lamps: at_.append(Transform3D(Basis(), Vector3(p.x, minf(h - .04, 4.2), p.z)))
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); box(st, Vector3(), Vector3(1.7, .05, .55) if style in [1, 2, 5, 10] else Vector3(.6, .06, .6)); var at_ := []
+		for p: Vector3 in (lamps if style not in [6, 8] else []): at_.append(Transform3D(Basis(), Vector3(p.x, minf(h - .04, 4.2), p.z)))
 		many(st.commit(), wmat(th.lamp, 0, 0, th.lamp, 3.0), at_, false)
 	elif h > 0: # girders
 		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); box(st, Vector3(0, -.05, 0), Vector3(.34, .1, SIZE)); box(st, Vector3(0, -.3, 0), Vector3(.08, .5, SIZE)); box(st, Vector3(0, -.55, 0), Vector3(.34, .08, SIZE)); var at_ := []
@@ -401,12 +439,17 @@ func steer(p: Vector2, field := PackedInt32Array()) -> Vector2:
 		var d := dist[x + i + (y + j) * M]
 		if d < best and (i == 0 or j == 0 or (dist[x + i + y * M] < 9999 and dist[x + (y + j) * M] < 9999)): best = d; g = Vector2(x + i + .5, y + j + .5)
 	return (g - p).normalized() if g != Vector2() else Vector2()
-func _process(_d: float) -> void:
+func _process(d: float) -> void:
+	if surf:
+		for r: Array in rings: r[1] += d
+		rings = rings.filter(func(r: Array) -> bool: return r[1] < 3); var v := PackedVector4Array(); for r: Array in rings: v.append(Vector4(r[0].x, r[0].y, r[1], r[2]))
+		v.resize(12); var h := lerpf(-Rooms.DEEP + .02, -.14, full); surf.position.y = h; var m := surf.material_override as ShaderMaterial; m.set_shader_parameter("rings", v); m.set_shader_parameter("full", full); bed.set_shader_parameter("water", h)
 	var t := Time.get_ticks_msec() / 1000.0
 	for l: OmniLight3D in get_tree().get_nodes_in_group("lamps"):
-		if style > 2: continue
+		if sky(): continue
 		if l.has_meta("out"): l.light_energy = 2.2 * float(l.get_meta("out") == 1 and sin(t * 31 + l.position.x) * sin(t * 5.1 + l.position.z) > .2); continue
 		if style > 0:
-			var bad: bool = l.get_meta("bad") and style == 2; var on := power if power >= 1 or power <= 0 else power * float(sin(t * 47 + l.position.x * 3) > -.2)
-			l.light_energy = 2.3 * on * (1.0 if not bad or sin(t * 23 + l.position.x) * sin(t * 7.3 + l.position.z) > -.25 else .2); continue
+			var bad: bool = l.get_meta("bad") and style in [2, 5, 6, 8, 11]; var on := power if power >= 1 or power <= 0 else power * float(sin(t * 47 + l.position.x * 3) > -.2)
+			if style == 10: l.light_energy = 1.1 + 3.2 * pow(maxf(0, sin(t * 3.2 - l.position.x * .09)), 3); continue
+			l.light_energy = {5: 2.6, 6: 2.4, 8: 1.8, 9: 2.8}.get(style, 2.3) * on * (1.0 if not bad or sin(t * 23 + l.position.x) * sin(t * 7.3 + l.position.z) > -.25 else .2); continue
 		if l.get_meta("bad"): l.light_energy = 3.4 if sin(t * 23 + l.position.x) * sin(t * 7.3 + l.position.z) > -.25 else .15

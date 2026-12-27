@@ -1,5 +1,5 @@
 """Serves the bake page on localhost and stores what it posts into raw/."""
-import http.server,os,re
+import http.server,os,re,sys
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 class H(http.server.SimpleHTTPRequestHandler):
     def do_POST(s):
@@ -10,4 +10,4 @@ class H(http.server.SimpleHTTPRequestHandler):
         s.send_response(200 if ok else 400);s.end_headers()
     def end_headers(s): s.send_header("Cache-Control","no-store");super().end_headers()
     def log_message(s,*a): pass
-http.server.ThreadingHTTPServer(("127.0.0.1",8765),H).serve_forever()
+http.server.ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1]) if len(sys.argv)>1 else 8765),H).serve_forever()

@@ -8,6 +8,8 @@ const WHO := {
 	stoker = {name = "Meltdown", line = "Hide when he opens up", parts = {aL = .13, aR = .17}},
 	voice = {name = "The Understudy", line = "It has been practising people", parts = {bL = .1, bR = .1, aL = .12, aR = .12}},
 	matriarch = {name = "The Matriarch", line = "Mother of all this", parts = {fL = .1, fR = .1, u0L = .07, u0R = .07, u2L = .07, u2R = .07}},
+	crush = {name = "The Crush", line = "Everyone who stopped", parts = {}},
+	landlord = {name = "The Landlord", line = "Nobody has ever left", parts = {jaw = .1, aL = .12, aR = .12}},
 	firstborn = {name = "The Firstborn", line = "It wants its mother back", parts = {tb = .08, k0L = .1, k0R = .1}}}
 const DEN := ["forkman", "drain", "stoker", "voice"] # who lives on which floor
 var g: Node
@@ -113,6 +115,8 @@ func aimed(m: Horde.Mon, dir: Vector3, how: String) -> String:
 	return best
 func wound(m: Horde.Mon, dmg: float, dir: Vector3, how: String, part := "") -> float:
 	if m.b.is_empty() or m.b.act == "wake" or m.b.act == "asleep": return dmg * (.3 if m.b.get("act") == "wake" else 0.0)
+	if m.kind == "crush" and not m.b.has("over"): m.b.off = minf(1, m.b.off + dmg / 420.0); g.horde.note("slowed"); return .01
+	if m.kind == "landlord" and m.b.act == "sink": return 0.0
 	if m.kind == "drain" and m.b.act == "under": return dmg * .6 if how in ["blast", "slam"] and force_up(m) else 0.0
 	if m.kind == "voice" and m.b.act == "hidden": return 0.0
 	if part == "": part = hand
@@ -128,7 +132,7 @@ func lose(m: Horde.Mon, part: String, dir: Vector3) -> void:
 	match part:
 		"tank": g.horde.blast(m.p - Vector2(sin(m.yaw), cos(m.yaw)) * 1.6, 4, 40, true); m.hp -= m.top * .08; act(m, "stun"); if lorry: lorry.get_node("tank").visible = false
 		"fork": if lorry: lorry.get_node("fork").visible = false; g.fx.sparks(v3(m.p, .6), Vector3.UP, 50); Sfx.hit("crush", m.p, 4)
-	if m.kind in ["maw", "voice", "stoker"]: act(m, "stun")
+	if m.kind in ["maw", "voice", "stoker", "landlord"] and m.b.act != "sink": act(m, "stun")
 	if m.kind == "maw": for o: Horde.Mon in g.horde.mons: if o.kind == "part" and o.b.of == part: o.dead = true
 	if m.kind == "matriarch" and m.state != "reel": m.state = "stun"; m.t = .6
 func lost(m: Horde.Mon, part: String) -> bool: return m.b.part.get(part, 1.0) <= 0
@@ -136,7 +140,7 @@ func lost(m: Horde.Mon, part: String) -> bool: return m.b.part.get(part, 1.0) <=
 func drive(m: Horde.Mon, d: float, to: Vector2, far: float) -> void:
 	m.b.t += d; m.t += d; var pl: Player = g.player
 	if m.b.act == "wake":
-		m.b.f = Lib.frame("two" if m.kind in ["voice", "maw", "stoker"] else "atk", clampf(m.b.t / 1.6, 0, 1)); turn(m, to, d, 6)
+		m.b.f = Lib.frame("two" if m.kind in ["voice", "maw", "stoker", "landlord"] else "atk", clampf(m.b.t / 1.6, 0, 1)); turn(m, to, d, 6)
 		if m.b.t > 1.6: act(m, "think")
 	elif m.b.act == "stun":
 		m.b.f = Lib.frame("idle", m.t * 1.7); m.b.open = 1.5; if randf() < d * 12: g.fx.spray(v3(m.p, m.lib.meta.h * .6), Vector3.UP * .5, 2, 3, m.k.ichor, .5, .06)
@@ -386,3 +390,52 @@ func render(lib: Lib) -> void:
 	for q: Dictionary in masks:
 		var j := Vector2(sin(g.clock * 70), cos(g.clock * 53)) * .05 if q.twitch > 0 else Vector2(); var x := Transform3D(Basis(Vector3.UP, q.yaw + j.x * 6) * Basis(Vector3.RIGHT, j.y * 5), v3(q.p + j)); var f := int(Lib.frame("idle", q.t)); lib.put(q.kind, true, x, f, 0, 0, 0, .5, 0); lib.put(q.kind, false, x, f, 0)
 		for n: Node3D in q.kit.get_children(): n.transform = x * Suit.bone(q.pose, Suit.which(n, q.kind.names), f)
+## ---------- further in ----------
+## Fills the corridor. You cannot kill it here, but it does slow down when it hurts.
+func crush(m: Horde.Mon, d: float, _to: Vector2, _far: float) -> void:
+	var b: Dictionary = m.b; var pl: Player = g.player; var T: Trip = g.trip; b.off = maxf(0, b.off - d * .3); var gap: float = T.along(pl.p) - b.s
+	var sp: float = (7.8 if gap > 19 else 5.95 if gap > 9.5 else 4.9) * (1 - .72 * b.off) * (1 + .04 * g.loop); if g.clock < 3.0: sp *= .35
+	b.s = minf(b.s + sp * d, T.long); m.p = T.point(b.s); var u := (T.point(b.s + 1.8) - T.point(b.s - 1.8)).normalized(); if u != Vector2(): m.yaw = lerp_angle(m.yaw, atan2(u.x, u.y), minf(1, d * 5))
+	b.f = Lib.frame("walk", b.s * .17) if gap > 3.4 else Lib.frame("idle", m.t * 1.6); b.open = 1.0
+	for a: Array in g.props.duplicate(): if (a[1] - m.p).dot(u) < 1.9 and a[1].distance_to(m.p) < 3.9: g.prop_hurt(a, 500)
+	if int(b.s * .45) != int((b.s - sp * d) * .45): g.shake(clampf(.5 - gap * .015, .06, .4)); Sfx.hit("crush", m.p, 1, .5)
+	if randf() < d * .9: Sfx.hit(["it_boss_crush", "groan", "groan"].pick_random(), m.p, 2, randf_range(.6, 1.1))
+	if randf() < d * 9: g.fx.splat(m.p.x + randfn(0, 1.6), m.p.y + randfn(0, 1.2), randf_range(.5, 1.6), false, .6)
+	if gap < 2.5 and pl.hp > 0 and b.t > .45: b.t = 0.0; pl.hurt(15 * pw(), m.p); pl.push += u * 9; Sfx.hit("claw", m.p, 2)
+## The place is his. He has the keys to all of it, and he repapers when he is losing.
+const PAPER := [[2, 6], [8, 13], [9, 14]]
+const TENANTS := [["hound", "hound", "lurk"], ["porter", "moth", "moth"], ["guest", "guest", "tangle"]]
+func landlord(m: Horde.Mon, d: float, to: Vector2, far: float) -> void:
+	var b: Dictionary = m.b; var pl: Player = g.player; var K: int = b.phase
+	if K < 2 and m.hp < m.top * [.68, .36][K] and b.act != "sink": act(m, "sink"); g.shake(.8); Sfx.play("it_boss_landlord", 1, .7); return
+	match b.act:
+		"think":
+			hunt(m, to, 2.9 + K * .5, d); b.f = Lib.frame("walk", m.t * (.36 + .05 * K)); b.open = 1.4 if lost(m, "jaw") else .85
+			if far < 4.0 and b.t > .5 and b.last != "slam": act(m, "slam")
+			elif b.t > 1.7 - K * .3: var can := ["rip", "knock", "open"].filter(func(x: String) -> bool: return x != b.last and (x != "open" or g.horde.mons.size() < 9)); act(m, can.pick_random())
+		"slam":
+			b.f = Lib.frame("atk", b.t / 1.15); turn(m, to, d, 3)
+			if b.n == 0: b.n = 1; ring(m.p + to.normalized() * minf(far, 3.2), 2.6 if not (lost(m, "aL") or lost(m, "aR")) else 1.8, .62, 27)
+			if K > 0 and b.n == 1 and b.t > .55: b.n = 2; ring(pl.p + pl.v * .3, 2.1, .7, 22)
+			if b.t > 1.25: act(m, "think")
+		"rip": # tears the paper off the floor in strips
+			b.f = Lib.frame("atk", minf(.32, b.t * .5) if b.t < .8 else b.t - .45); turn(m, to, d, 2)
+			if b.n == 0: b.n = 1; Sfx.hit("it_rip", m.p, 3); var n := 3 + K * 2; for i in n: lane(m.p, to.normalized().rotated((i - (n - 1) * .5) * .42), 15, .75, .95, 21, "slash")
+			if b.t > 1.4: act(m, "think")
+		"knock": # three times, from underneath
+			b.f = Lib.frame("idle", m.t * .4); turn(m, to, d, 3); if b.n < 3 + K and b.t > b.n * .5: b.n += 1; ring(g.level.slide(pl.p + pl.v * .4, .3), 1.8, .85, 22); Sfx.hit("it_knock", pl.p, 0, .8)
+			if b.t > 2.2 + K * .4: act(m, "think")
+		"open": # his face is a door, and somebody always lives behind it. This is when it hurts him
+			b.f = Lib.frame("two", b.t / 3.6); turn(m, to, d, 1.5); b.open = 2.0 if b.t > .5 and b.t < 3.0 else 1.0; var q := m.p + fwd(m) * 1.3
+			if b.t < .1 and b.n == 0: b.n = 1; Sfx.hit("it_creak", m.p, 4)
+			if b.t > .5 and b.t < 2.8 and far < 15: pl.push += (q - pl.p).normalized() * 9 * d * (0 if pl.dash > 0 else 1); for k in 2: var w := q + fwd(m).rotated(randfn(0, .5)) * randf_range(2, 8); g.fx.puff(v3(w, randf_range(.5, 3)), .18, Color(.8, .7, .35, .3), .5, (v3(q, 4.0) - v3(w, 1.5)) * 1.4)
+			if b.n > 0 and b.n < 4 + K and b.t > .7 + b.n * .4: var o: Horde.Mon = g.horde.add(TENANTS[K][(b.n - 1) % 3], g.level.slide(q, .8), false); o.y = 2.6; o.vy = 2; o.push = fwd(m).rotated(randf_range(-.6, .6)) * randf_range(7, 13); o.mad = true; o.used = true; b.n += 1; g.fx.flash(v3(q, 4), Color(1, .9, .5), 4, .15, 8)
+			if b.t > 3.6: b.open = 1.0; act(m, "think")
+		"sink": # into the floor, and up again in another room that is the same room
+			if b.t < 1.0:
+				b.f = Lib.frame("idle", m.t); m.y = -6.5 * ease(b.t, 2.0); if randf() < d * 40: g.fx.puff(v3(m.p + Vector2(randfn(0, .8), randfn(0, .8)), .2), .6, Color(.5, .42, .15, .5), .9)
+			elif b.n == 0:
+				b.n = 1; m.y = -7; b.phase = K + 1; g.level.repaper(PAPER[K + 1][0], Level.THEMES[PAPER[K + 1][1]]); Sfx.play("it_rip", 4, .6); g.shake(.6); g.ui.say(["Welcome to the hotel", "It is your birthday"][K], 2.0); for o: Horde.Mon in g.horde.mons.duplicate(): if o != m and not o.dead: g.horde.hurt(o, 9999, Vector3.UP, v3(o.p, 1), "blast")
+			elif b.n == 1 and b.t > 1.9: b.n = 2; m.p = g.level.slide(pl.p + pl.v * .3, 1.3); ring(m.p, 2.9, 1.0, 30, "slam")
+			elif b.n == 2 and b.t > 2.85:
+				b.f = Lib.frame("atk", .2); m.y = -6.5 * (1 - clampf((b.t - 2.85) / .35, 0, 1)); if b.t > 3.3: m.y = 0; act(m, "think")

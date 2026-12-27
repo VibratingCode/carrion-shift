@@ -14,18 +14,18 @@ const KIT := [
 	{id = "lungs", name = "Third lung", text = "Dash comes back 10%% sooner. Level %d", cost = 400, grow = 1.6},
 	{id = "boots", name = "Lead boots", text = "Slam comes back 12%% sooner. Level %d", cost = 450, grow = 1.6},
 	{id = "temper", name = "Short fuse", text = "Rage lasts a second longer. Level %d", cost = 600, grow = 1.7}]
-const BROOD := [["gnawer", "gnawer", "gnawer", "husk"], ["gnawer", "gnawer", "husk", "skitter"], ["gnawer", "husk", "skitter", "marrow"], ["gnawer", "skitter", "husk", "reaver"], ["gnawer", "skitter", "husk"], ["clerk", "clerk", "clerk", "clerk", "clerk", "stocker"], ["hound", "hound", "hound", "grin", "lurk"], ["gnawer", "husk"], ["gnawer", "gnawer", "husk"], ["gnawer", "skitter"]]
+const BROOD := [["gnawer", "gnawer", "gnawer", "husk"], ["gnawer", "gnawer", "husk", "skitter"], ["gnawer", "husk", "skitter", "marrow"], ["gnawer", "skitter", "husk", "reaver"], ["gnawer", "skitter", "husk"], ["clerk", "clerk", "clerk", "clerk", "clerk", "stocker"], ["hound", "hound", "hound", "grin", "lurk"], ["gnawer", "husk"], ["gnawer", "gnawer", "husk"], ["gnawer", "skitter"], ["tangle"], ["moth"], ["bather"], ["porter"], ["guest"], [], []]
 const WAVES := [
-	{gnawer = 9, husk = 8}, {gnawer = 10, husk = 8, skitter = 5, spitter = 1}, {gnawer = 11, husk = 9, skitter = 6, marrow = 5, spitter = 2, reaver = 1}, {gnawer = 12, husk = 9, skitter = 8, marrow = 5, spitter = 2, reaver = 4}, {gnawer = 10}, {clerk = 6, stocker = 1}, {hound = 4, grin = 1, lurk = 1}, {}, {}, {}]
+	{gnawer = 9, husk = 8}, {gnawer = 10, husk = 8, skitter = 5, spitter = 1}, {gnawer = 11, husk = 9, skitter = 6, marrow = 5, spitter = 2, reaver = 1}, {gnawer = 12, husk = 9, skitter = 8, marrow = 5, spitter = 2, reaver = 4}, {gnawer = 10}, {clerk = 6, stocker = 1}, {hound = 4, grin = 1, lurk = 1}, {}, {}, {}, {tangle = 1}, {moth = 4}, {bather = 3}, {porter = 1}, {guest = 4}, {}, {}]
 ## Everything you can start from the title. sector: which entry of Level.THEMES it plays in.
 const MODES := [
 	{id = "story", name = "Campaign", sector = 8, text = "Fight your way in, down through every floor to the thing at the bottom, and all the way back out. Win it to unlock new game plus."},
 	{id = "hold", name = "Holdout", sector = 7, text = "Five people, one generator. Build walls and guns, rest between waves, keep the lights on."},
 	{id = "store", name = "Ändlös", sector = 5, text = "The furniture store that never ends. Staff are helpful until closing time. Find the parts of a door and build your way out."},
-	{id = "back", name = "The yellow rooms", sector = 6, text = "You fell through a wall. One thing hunts by ear, one hates being stared at, and one only moves when you look away."},
+	{id = "back", name = "The Backrooms", sector = 6, text = "You fell through a wall. Eight levels, from the yellow rooms to whoever owns them. Every one has its own rule. Learn it quickly."},
 	{id = "surv", name = "Survival", sector = -1, text = "One arena, endless waves, an armoury in between."}]
 const SLOTS := 5
-const TALES := {husk = "Husk. Used to work here.", reaver = "Reaver. Hears you breathe.", spitter = "Spitter. Do not stand close when it goes.", brute = "Brute. Knocks first.", gnawer = "Gnawer. Never just one.", skitter = "Skitter. Eight reasons to run.", marrow = "Marrow. The gun is part of him.", matriarch = "The Matriarch. Mother of all this.", maw = "The Gatekeeper. Swallowed the front door.", forkman = "Overtime. Never clocked out.", drain = "The Drain. Everything ends up down there.", stoker = "Meltdown. Hide when he opens up.", voice = "The Understudy. Has been practising people.", firstborn = "The Firstborn. Wants its mother back.", clerk = "Clerk. Burn it, or a colleague will put it back together.", stocker = "Stocker. Heavy items, aisle nine.", hound = "Hound. Do not run.", lurk = "Lurk. It heard that.", grin = "Grin. Do not look away."}
+const TALES := {husk = "Husk. Used to work here.", reaver = "Reaver. Hears you breathe.", spitter = "Spitter. Do not stand close when it goes.", brute = "Brute. Knocks first.", gnawer = "Gnawer. Never just one.", skitter = "Skitter. Eight reasons to run.", marrow = "Marrow. The gun is part of him.", matriarch = "The Matriarch. Mother of all this.", maw = "The Gatekeeper. Swallowed the front door.", forkman = "Overtime. Never clocked out.", drain = "The Drain. Everything ends up down there.", stoker = "Meltdown. Hide when he opens up.", voice = "The Understudy. Has been practising people.", firstborn = "The Firstborn. Wants its mother back.", clerk = "Clerk. Burn it, or a colleague will put it back together.", stocker = "Stocker. Heavy items, aisle nine.", hound = "Hound. Do not run.", lurk = "Lurk. It heard that.", grin = "Grin. Do not look away.", tangle = "Tangle. They all wanted out of the same car.", moth = "Moth. Turn that light off.", bather = "Bather. Never got out of the pool.", porter = "Porter. Will take that for you.", guest = "Guest. So glad you could make it.", crush = "The Crush. Everyone who stopped.", landlord = "The Landlord. The door was always him."}
 var lib := Lib.new()
 var fx := Fx.new()
 var sfx := Sfx.new()
@@ -35,6 +35,8 @@ var ui := Ui.new()
 var items := Items.new()
 var camp := Camp.new()
 var deeds := Deeds.new()
+var trip := Trip.new()
+func maze(i := -2) -> bool: var k := idx if i == -2 else i; return k in [5, 6] or k > 9 # the store and everything in the Backrooms
 var mode := "story"
 var loop := 0 # how many times this run has been through new game plus
 var deep := 1 # floor of the store or the yellow rooms
@@ -101,7 +103,7 @@ func _ready() -> void:
 	camp.g = self; runs.resize(SLOTS); runs.fill({})
 	deeds.g = self
 	for n in [lib, fx, horde, player, items, camp, deeds]: add_child(n)
-	bosses.g = self; story.g = self; chase.g = self; for n in [bosses, story, chase]: add_child(n)
+	bosses.g = self; story.g = self; chase.g = self; trip.g = self; for n in [bosses, story, chase, trip]: add_child(n)
 	horde.g = self; player.setup(self); items.setup(self); pad_ui()
 	cam.fov = 32; cam.far = 90; cam.near = .3; add_child(cam)
 	env.background_mode = Environment.BG_COLOR; env.background_color = Color(.006, .004, .004); env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(.5, .48, .55); env.ambient_light_energy = .75
@@ -136,7 +138,7 @@ func make_meshes() -> void:
 	Arms.part(crate, Arms.block(.3, .1, .88), Arms.steel(Color(.8, .6, .1), .1, .5, Color(.9, .6, .1) * .4), Vector3(0, .45, 0)); meshes.crate = crate
 	var med := Node3D.new(); Arms.part(med, Arms.block(.42, .2, .34), Arms.steel(Color(.9, .9, .88), .1, .4), Vector3(0, .1, 0)); for s in [Vector3(.22, .02, .07), Vector3(.07, .02, .22)]: Arms.part(med, Arms.block(s.x, s.y, s.z), Arms.steel(Color(.9, .03, .03), 0, .4, Color(1, .05, .03)), Vector3(0, .21, 0))
 	meshes.med = med
-	for k: String in Yard.STORE.keys() + Yard.ROOMS + ["meatballs", "almond"]: meshes[k] = Yard.make(k)
+	for k: String in Yard.STORE.keys() + Yard.ROOMS + Yard.BEYOND + ["meatballs", "almond"]: meshes[k] = Yard.make(k)
 	var am := Node3D.new(); Arms.part(am, Arms.block(.4, .24, .22), Arms.steel(Color(.22, .26, .13), .4, .5), Vector3(0, .12, 0)); Arms.part(am, Arms.block(.42, .04, .24), Arms.steel(Color(.8, .6, .1), .2, .4, Color(1, .65, .1)), Vector3(0, .2, 0)); meshes.ammo = am
 	var ca := Node3D.new(); Arms.part(ca, Arms.block(.2, .05, .12), Arms.steel(Color(.8, .6, .15), .9, .25, Color(1, .65, .1) * .5), Vector3(0, .05, 0)); meshes.cash = ca
 	var du := Node3D.new(); Forge.put(du, Forge.ball(.15, Vector3(.85, .7, 1.1)), "gold", Vector3(0, .13, 0)); Forge.put(du, Forge.ball(.095), "gold", Vector3(0, .29, .1)); Forge.put(du, Forge.horn(Vector3(0, .15, -.1), Vector3(0, .19, -.18), Vector3(0, .28, -.22), .06), "gold"); Forge.put(du, Forge.ball(.04, Vector3(1.1, .4, 1.2)), "copper", Vector3(0, .27, .2)); for x in [-1, 1]: Forge.put(du, Forge.ball(.016), "black", Vector3(x * .055, .32, .17)); Forge.put(du, Forge.ball(.09, Vector3(.35, .55, 1)), "gold", Vector3(x * .12, .15, -.02))
@@ -172,7 +174,7 @@ func clear_level() -> void:
 	for a: Array in drops: a[2].queue_free()
 	for a: Array in bombs: a[5].queue_free()
 	for a: Array in finds: a[1].queue_free()
-	finds.clear(); found = 0; need = 0; night = false; noise = 0; lost = ""; camp.stop(); bosses.clear(); story.clear(); chase.clear(); horde.clear(); sfx.tune = 0; sfx.buzz = 0; mood()
+	finds.clear(); found = 0; need = 0; night = false; noise = 0; lost = ""; camp.stop(); bosses.clear(); story.clear(); chase.clear(); trip.clear(); sfx.enter(""); horde.clear(); sfx.tune = 0; sfx.buzz = 0; mood()
 	items.reset(); mark = null; props.clear(); drops.clear(); bombs.clear(); prop_hash.clear(); queue.clear(); boss = null
 	if level: level.queue_free(); level = null
 func to_title() -> void:
@@ -208,7 +210,7 @@ func snapshot(i: int) -> Dictionary:
 func keep_run() -> void: saved = snapshot(idx); write_save()
 func describe(r: Dictionary) -> String:
 	if r.is_empty(): return ""
-	var t: String = {surv = "Survival, wave %d" % (int(r.get("wave", 0)) + 1), hold = "Holdout, wave %d" % (int(r.get("wave", 0)) + 1), store = "Ändlös, floor %d" % r.get("deep", 1), back = "Yellow rooms, level %d" % r.get("deep", 1)}.get(r.get("mode", "story"), Level.THEMES[clampi(r.get("idx", 0), 0, 9)].name + (", climbing" if r.get("leg", 0) == 1 and r.get("idx", 0) < 4 else ""))
+	var t: String = {surv = "Survival, wave %d" % (int(r.get("wave", 0)) + 1), hold = "Holdout, wave %d" % (int(r.get("wave", 0)) + 1), store = "Ändlös, floor %d" % r.get("deep", 1), back = "Backrooms, " + String(Level.THEMES[clampi(r.get("idx", 6), 0, 16)].name).to_lower()}.get(r.get("mode", "story"), Level.THEMES[clampi(r.get("idx", 0), 0, 9)].name + (", climbing" if r.get("leg", 0) == 1 and r.get("idx", 0) < 4 else ""))
 	return t + ("  +%d" % r.loop if r.get("loop", 0) > 0 else "")
 func resume() -> void:
 	mode = saved.get("mode", "story"); surv = mode in ["surv", "hold"]; loop = saved.get("loop", 0); deep = saved.get("deep", 1); wave = saved.get("wave", 0); leg = saved.get("leg", 0); seeds = saved.get("seeds", {}).duplicate()
@@ -222,15 +224,16 @@ func retry() -> void:
 	else: resume()
 func enter(i: int) -> void:
 	clear_level(); deeds.entered(); idx = i; state = "play"; exit_open = false; level_kills = 0; combo = 0; clock = 0; frenzy = 0; get_tree().paused = false; Engine.time_scale = 1
-	var maze := i in [5, 6]; var tale := mode == "story"; horde.hard = (Story.hardness(i, leg) if i < 5 or i > 7 else 1 + (deep - 1) * .35 if maze else 1.0) + loop * 1.7; var arena := surv or i == 4
+	var in_ := maze(i); var tale := mode == "story"; horde.hard = (1 + (deep - 1) * (.35 if i == 5 else .15) if in_ else Story.hardness(i, leg) if i != 7 else 1.0) + loop * 1.7; var arena := surv or i == 4
 	var sd := randi(); if tale and i < 4: sd = seeds.get(i, sd); seeds[i] = sd
-	level = Level.new(); add_child(level); story.up = tale and leg == 1 and i < 4; level.flip = story.up; level.den = Bosses.DEN[i] if tale and i < 4 else ""; air(i > 7); level.build(Level.THEMES[i], arena, sd, fx.vp.get_texture()); fx.reset(level); level.last_cell = -1
-	player.p = level.start; player.v = Vector2(); player.push = Vector2(); player.fall = 0; player.hurt_t = 0; player.relic_cd = 0; want_dash = false; player.hp = maxf(player.hp, player.top * .5); focus = Vector3(player.p.x, 0, player.p.y)
+	level = Level.new(); add_child(level); story.up = tale and leg == 1 and i < 4; level.flip = story.up; level.den = Bosses.DEN[i] if tale and i < 4 else ""; air(i in [8, 9]); level.build(Level.THEMES[i], arena, sd, fx.vp.get_texture()); fx.reset(level); level.last_cell = -1
+	sfx.enter({10: "park", 11: "pipes", 12: "pools", 13: "waltz", 14: "party", 15: "siren", 16: "park"}.get(i, "")); player.p = level.start; player.sink = level.low(player.p); player.v = Vector2(); player.push = Vector2(); player.fall = 0; player.hurt_t = 0; player.relic_cd = 0; want_dash = false; player.hp = maxf(player.hp, player.top * .5); focus = Vector3(player.p.x, 0, player.p.y)
 	nests = 0
 	if i == 7: level.nav.core = level.centre(0); player.p = level.centre(0) + Vector2(1.2, 3.0); focus = Vector3(player.p.x, 0, player.p.y)
 	if i == 9: ui.l.sector.text = Level.THEMES[9].name; mood(); chase.offer(); return
 	if i == 8: story.begin(); mood()
-	elif maze: furnish()
+	elif i > 9: trip.furnish()
+	elif in_: furnish()
 	elif not arena:
 		level.seen[0] = true; var o := range(1, 9); o.shuffle(); o.erase(8); o.push_front(8)
 		if leg == 0: for k in 3 + int(i > 1) + int(i > 2): horde.add("nest", level.slide(level.spot(o[k], 2.5), 1.6)); nests += 1
@@ -246,7 +249,7 @@ func enter(i: int) -> void:
 		for k in 12: prop("barrel" if k % 3 else "crate", level.spot(0, 2), 25)
 		if not surv: boss = bosses.call_up("matriarch", level.goal); exit_open = false; Sfx.play("roar", 3, .55)
 	if surv and i != 7: next_wave()
-	ui.l.sector.text = (Level.THEMES[i].name if mode != "surv" else "Survival") + (", %s %d" % ["floor" if i == 5 else "level", deep] if maze else ", climbing" if story.up else "") + ("  +%d" % loop if loop > 0 else ""); ui.show_only(ui.hud); ui.say(ui.l.sector.text if not surv or i == 7 else "Wave %d" % wave, 2.6); Sfx.play("round", -8)
+	ui.l.sector.text = (Level.THEMES[i].name if mode != "surv" else "Survival") + (", floor %d" % deep if i == 5 else ", climbing" if story.up else "") + ("  +%d" % loop if loop > 0 else ""); ui.show_only(ui.hud); ui.say(ui.l.sector.text if not surv or i == 7 else "Wave %d" % wave, 2.6); Sfx.play("round", -8)
 func next_wave() -> void:
 	wave += 1; deeds.clean = true
 	if mode == "surv": deeds.best("eye", wave)
@@ -278,7 +281,7 @@ func furnish() -> void:
 	else: for k in 3 + deep: stray("lurk" if k % 3 == 0 else "hound")
 func stray(kind: String, clear := 13.0) -> void:
 	for k in 40:
-		var p := level.spot(randi() % 9, 1.0)
+		var p := level.spot(randi() % mini(9, level.rooms.size()), 1.0)
 		if p.distance_to(player.p) > clear: horde.add(kind, p, false).mind = randf(); return
 ## Opening hours, and power cuts.
 func hours(d: float) -> void:
@@ -308,8 +311,8 @@ func hours(d: float) -> void:
 func mood() -> void:
 	var s := level.style if level else 0; var k := level.power if level else 1.0
 	var dim := .22 if level and story.up and idx == 3 else lerpf(.25, 1, k) if s == 0 else 1.0
-	sun.light_energy = [.85 * dim, lerpf(.05, 1.0, k), lerpf(.02, .5, k), .42, .5][s]; sun.light_color = [Color(.75, .82, 1), Color(1, .97, .9), Color(1, .92, .68), Color(.62, .74, 1), Color(.62, .74, 1)][s]
-	env.ambient_light_color = [Color(.5, .48, .55), Color(.8, .8, .8).lerp(Color(.25, .35, .8), 1 - k), Color(.95, .87, .6), Color(.36, .44, .62), Color(.36, .44, .62)][s]; env.ambient_light_energy = [.75 * dim, lerpf(.35, .8, k), lerpf(.12, .7, k), .62, .6][s]; env.volumetric_fog_density = [.012, .004, .014, .009, .006][s]
+	sun.light_energy = [.85 * dim, lerpf(.05, 1.0, k), lerpf(.02, .5, k), .42, .5, .32, .16, .5, .3, lerpf(.12, .75, k), .22, .5][s]; sun.light_color = [Color(.75, .82, 1), Color(1, .97, .9), Color(1, .92, .68), Color(.62, .74, 1), Color(.62, .74, 1), Color(.7, .82, 1), Color(1, .6, .3), Color(.88, 1, .98), Color(1, .72, .45), Color(1, .5, .45).lerp(Color(1, .95, .88), k), Color(1, .3, .2), Color(1, .9, .65)][s]
+	env.ambient_light_color = [Color(.5, .48, .55), Color(.8, .8, .8).lerp(Color(.25, .35, .8), 1 - k), Color(.95, .87, .6), Color(.36, .44, .62), Color(.36, .44, .62), Color(.42, .5, .58), Color(.55, .42, .32), Color(.72, .92, .92), Color(.8, .58, .44), Color(.7, .16, .14).lerp(Color(.92, .84, .8), k), Color(.6, .2, .16), Color(.92, .82, .55)][s]; env.ambient_light_energy = [.75 * dim, lerpf(.35, .8, k), lerpf(.12, .7, k), .62, .6, .5, .5, .5, .72, lerpf(.4, .72, k), .55, .7][s]; env.volumetric_fog_density = [.012, .004, .014, .009, .006, .03, .022, .008, .009, .005, .024, .014][s]
 ## Under the sky, or under a ceiling.
 func air(on: bool) -> void:
 	env.background_mode = Environment.BG_SKY if on else Environment.BG_COLOR; env.sky = Outside.sky() if on else null; env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
@@ -318,11 +321,11 @@ func ambush(r: int) -> void:
 	var k := 0; if story.up and r % 2 == 0: return
 	for kind: String in WAVES[idx]:
 		for q in int(WAVES[idx][kind] * randf_range(.75, 1.3) * (.7 if story.up else 1.0)): later(.2 + k * .07 + (2.8 if q % 3 == 2 else 0.0), kind, Vector2(-1, 0), r); k += 1
-	if idx >= 1 and (r == 8 or randf() < .13 * idx): later(1.5, "brute", Vector2(-1, 0), r)
+	if idx >= 1 and idx < 5 and (r == 8 or randf() < .13 * idx): later(1.5, "brute", Vector2(-1, 0), r)
 	Sfx.play("squeal", -5, .6); Sfx.play("alarm", -20, .8, 6)
 func open_exit() -> void:
 	if idx < 4 and clock < 180: deeds.add("crematory")
-	exit_open = true; frenzy = 0; level.unlock(); ui.say({5: "Your door is built. Leave", 6: "The lift has power", 4: "She is dead. Get out", 8: "The way in is open"}.get(idx, "Get to the lift")); Sfx.play("alarm", -8); Sfx.play("open", -4)
+	exit_open = true; frenzy = 0; level.unlock(); ui.say({5: "Your door is built. Leave", 6: "The lift has power", 4: "She is dead. Get out", 8: "The way in is open"}.get(idx, trip.STOPS[idx].open if idx > 9 else "Get to the lift")); Sfx.play("alarm", -8); Sfx.play("open", -4)
 func killed(m: Horde.Mon, how: String) -> void:
 	items.killed(m); if player.rage <= 0 and player.hp > 0: player.fury = minf(1, player.fury + .011 * sqrt(m.k.mass) * (1.0 if m.k.mass < 90 else .2))
 	kills += 1; level_kills += 1; combo += 1; combo_t = 2.6; deeds.killed(m, how)
@@ -330,8 +333,8 @@ func killed(m: Horde.Mon, how: String) -> void:
 	if chase.on:
 		player.cash += int(m.k.cash * .8); if m.kind == "firstborn": chase.ended(m)
 		return
-	if randf() < .42 or m.k.mass > 1.5 or idx in [5, 6]: for i in clampi(int(m.k.cash / 25) + 1, 1, 12): drop("cash", m.p, int(m.k.cash * 2.1 / clampi(int(m.k.cash / 25) + 1, 1, 12)))
-	if randf() < .022 or m.kind in ["brute", "stocker"]: drop("med", m.p, 30)
+	if randf() < .42 or m.k.mass > 1.5 or maze(): for i in clampi(int(m.k.cash / 25) + 1, 1, 12): drop("cash", m.p, int(m.k.cash * 2.1 / clampi(int(m.k.cash / 25) + 1, 1, 12)))
+	if randf() < .022 or m.kind in ["brute", "stocker", "tangle", "porter"]: drop("med", m.p, 30)
 	if randf() < .05 or m.kind in ["brute", "nest"]: drop("ammo", m.p, 1)
 	if randf() < .012: drop("plate", m.p, 35)
 	if m.kind == "nest":
@@ -346,13 +349,13 @@ func killed(m: Horde.Mon, how: String) -> void:
 func died() -> void:
 	slowmo = 1.6; get_tree().create_timer(2.6, true, false, true).timeout.connect(func() -> void: if state == "play": finish(false))
 func finish(won: bool) -> void:
-	state = "end"; ui.l.endt.text = "It is quiet now" if won else lost if lost != "" else {5: "You work here now", 6: "Nobody will find you"}.get(idx, "You were eaten"); ui.l.endp.text = "%d kill%s%s" % [kills, "" if kills == 1 else "s",  ", all the way down and back out.\nEverything you own comes with you\ninto new game plus." if won else (" in %d waves" % wave if surv else "")]; ui.l.again.cap.text = "Try again" if not won else "New game plus"; ui.show_only(ui.over); Sfx.play("over", -6)
-	if won: loop += 1; leg = 0; seeds = {}; saved = snapshot(8); write_save()
+	state = "end"; ui.l.endt.text = ("It is quiet now" if mode != "back" else "You are outside") if won else lost if lost != "" else {5: "You work here now", 6: "Nobody will find you"}.get(idx, trip.STOPS[idx].lost if idx > 9 else "You were eaten"); ui.l.endp.text = "%d kill%s%s" % [kills, "" if kills == 1 else "s",  (", all the way down and back out.\n" if mode != "back" else ", eight levels, and a door that\nreally was a door.\n") + "Everything you own comes with you\ninto new game plus." if won else (" in %d waves" % wave if surv else "")]; ui.l.again.cap.text = "Try again" if not won else "New game plus"; ui.show_only(ui.over); Sfx.play("over", -6)
+	if won: loop += 1; leg = 0; seeds = {}; deep = 1; saved = snapshot(8 if mode != "back" else 6); write_save()
 func to_shop() -> void:
 	if surv and not camp.on: deeds.wave_done()
 	state = "shop"; for k: String in boosts.keys(): wear_off(k)
 	if not camp.on: items.reset(); restock()
-	ui.l.shopt.text = "Armoury" if not camp.on else "Osk's crates"; ui.l.next.cap.text = "Back to camp" if camp.on else ("Go inside" if idx == 8 else "To the vehicles" if idx == 0 and leg == 1 else "Climb" if idx == 4 or leg == 1 else "Descend") if mode == "story" else "Next floor" if not surv else "Wave %d" % (wave + 1); ui.refresh(); ui.show_only(ui.shop); Sfx.play("roundend", -8)
+	ui.l.shopt.text = "Armoury" if not camp.on else "Osk's crates"; ui.l.next.cap.text = "Back to camp" if camp.on else ("Go inside" if idx == 8 else "To the vehicles" if idx == 0 and leg == 1 else "Climb" if idx == 4 or leg == 1 else "Descend") if mode == "story" else ("Next floor" if mode != "back" else "Meet the owner" if idx == 15 else "Deeper") if not surv else "Wave %d" % (wave + 1); ui.refresh(); ui.show_only(ui.shop); Sfx.play("roundend", -8)
 ## Between stages: patched up, and one box of ammo for every gun that is not already full.
 func restock() -> void:
 	player.hp = player.top
@@ -361,7 +364,7 @@ func leave_shop() -> void:
 	if camp.on: state = "play"; ui.show_only(ui.hud); keep_run(); return
 	if surv: state = "play"; ui.show_only(ui.hud); keep_run(); next_wave(); return
 	var to := idx + 1
-	if mode in ["store", "back"]: deep += 1; to = idx
+	if mode in ["store", "back"]: deep += 1; to = idx if mode == "store" else Trip.after(idx)
 	if mode == "story" and idx == 0 and leg == 0: deeds.add("carbine")
 	if mode == "story": var n := Story.after(idx, leg); to = n[0]; leg = n[1]
 	if mode == "store": deeds.best("sinkhole", deep)
@@ -384,7 +387,7 @@ func kit_now(i: int) -> int:
 		"top": return int(player.top)
 	return ups.get(KIT[i].id, 0)
 ## The exotic guns arrive as you go deeper. Until then the armoury stocks the basics.
-func depth() -> int: return 9 if loop > 0 else wave / 2 + (2 if camp.has("market") else 0) if surv else deep if idx in [5, 6] else idx
+func depth() -> int: return 9 if loop > 0 else wave / 2 + (2 if camp.has("market") else 0) if surv else deep if maze() else idx
 func locked(w: Dictionary) -> bool: return int(w.get("tier", 0)) > depth() and not (w.group < 4 and player.own.has(w.id))
 func buy(id: String) -> void:
 	var w := Arms.find(id); var p := player
@@ -423,6 +426,7 @@ func set_pause(p: bool) -> void:
 	elif not p and state == "pause": state = "play"; ui.show_only(ui.hud)
 func goal_text() -> String:
 	if camp.on: return "Rest: %d s" % ceili(camp.rest) if camp.rest > 0 else "Wave %d: %d left" % [wave, horde.mons.size() + queue.size()]
+	if idx > 9: return trip.goal()
 	if idx in [5, 6]: return ("Get to the door" if idx == 5 else "Get to the lift") if exit_open else ("Find door parts: %d of %d" if idx == 5 else "Find fuses: %d of %d") % [found, need]
 	if surv: return "%d left" % (horde.mons.size() + queue.size())
 	if chase.on: return "Hold them off: %d left" % chase.left() if boss == null and chase.over < 0 else "Kill the Firstborn" if boss else "Away"
@@ -485,7 +489,7 @@ func set_quality(q: int) -> void:
 	env.ssao_enabled = q >= 2; env.ssr_enabled = q >= 3; env.volumetric_fog_enabled = q >= 1; get_viewport().msaa_3d = [0, 0, 1, 2][q]; get_viewport().scaling_3d_scale = [.7, 1.0, 1.0, 1.0][q]; player.torch.shadow_enabled = q >= 1
 ## ---------- props, drops, bombs ----------
 func prop(kind: String, p: Vector2, hp: float) -> void:
-	if p.distance_to(level.start) < 3: return
+	if p.distance_to(level.start) < 3 or level.pool(p): return
 	var c := Vector2i(floori(p.x / 2), floori(p.y / 2))
 	if prop_hash.has(c): return
 	var n: Node3D = meshes[kind].duplicate(); n.position = Vector3(p.x, 0, p.y); n.rotation.y = randf() * TAU; add_child(n); var a := [kind, p, hp, n, .5]; props.append(a); prop_hash[c] = a
@@ -563,7 +567,7 @@ func drop(kind: String, p: Vector2, val: int) -> void:
 	var n: Node3D
 	if kind.begins_with("w_"): n = Node3D.new(); var g0 := Arms.build(Arms.find(kind.substr(2))); g0.position.y = .35; n.add_child(g0)
 	if kind.begins_with("t_"): n = Node3D.new(); var q := Arms.build(Arms.find(kind.substr(2))); q.scale = Vector3.ONE * .42; n.add_child(q)
-	if n == null: n = meshes[{5: "meatballs", 6: "almond"}.get(idx, "med") if kind == "med" else kind].duplicate()
+	if n == null: n = meshes[{5: "meatballs", 6: "almond"}.get(idx, "med" if idx < 10 else "almond") if kind == "med" else kind].duplicate()
 	add_child(n); var q := level.slide(p + Vector2(randfn(0, .5), randfn(0, .5)), .3); n.position = Vector3(q.x, .1, q.y); n.rotation.y = randf() * TAU
 	if kind != "cash": var l := OmniLight3D.new(); l.omni_range = 2.2; l.light_energy = 1.3; l.position.y = .6; l.light_color = {med = Color(1, .2, .15), ammo = Color(1, .7, .2), plate = Color(.3, .6, 1), nade = Color(1, .5, .2)}.get(kind, Color.WHITE); n.add_child(l)
 	drops.append([kind, q, n, val, 0.0])
@@ -865,7 +869,7 @@ func camera(d: float) -> void:
 	if boss and boss.kind == "maw": lead = (boss.p + Vector2(0, 5) - player.p).limit_length(18) * .5 # it cannot come to you, so the picture goes to it
 	focus = focus.lerp(Vector3(player.p.x + lead.x, 0, player.p.y + lead.y), minf(1, d * 6)); shaken = maxf(0, shaken - d * 2.2)
 	var j := shaken * shaken; var t := elapsed * 34
-	cam.fov = 33; cam.position = focus + Vector3(1, 1.95, 1).normalized() * (18.0 if boss == null else 27.0 if boss.kind == "maw" else 23.0) + Vector3(sin(t) * .55, sin(t * 1.3 + 2) * .4, cos(t * .9)) * j; cam.rotation = Vector3(-atan(1.95 / 1.4142), PI / 4, sin(t * 1.1) * j * .02)
+	cam.fov = 33; cam.position = focus + Vector3(1, 1.95, 1).normalized() * (18.0 if boss == null else 27.0 if boss.kind == "maw" else 21.0 if boss.kind == "crush" else 23.0) + Vector3(sin(t) * .55, sin(t * 1.3 + 2) * .4, cos(t * .9)) * j; cam.rotation = Vector3(-atan(1.95 / 1.4142), PI / 4, sin(t * 1.1) * j * .02)
 	RenderingServer.global_shader_parameter_set("eye", cam.position); RenderingServer.global_shader_parameter_set("hero", Vector3(player.p.x, 1.0, player.p.y)); veil = move_toward(veil, 1.0 if covered() else 0.0, d * 7); RenderingServer.global_shader_parameter_set("veil", veil); camp.peek(cam.position, d)
 func step(d: float) -> void:
 	clock += d; combo_t -= d
@@ -889,15 +893,16 @@ func step(d: float) -> void:
 	find_way(); horde.run(d * items.pace); bosses.run(d); if mode == "story": story.run(d)
 	items.run(d); run_bombs(d); run_drops(d); run_boosts(d); deeds.run(d)
 	if player.hp <= 0 or state != "play": return
-	if idx in [5, 6]: hours(d)
+	if idx > 9: trip.run(d)
+	elif maze(): hours(d)
 	for q: Array in queue.duplicate():
 		if q[0] > clock or horde.mons.size() >= max_alive: continue
 		queue.erase(q); var p: Vector2 = q[2]
 		if p.x < 0:
 			for k in 12 if idx < 5 else 40:
-				p = level.spot(q[3] if q[3] >= 0 else randi() % 9 if idx in [5, 6] else level.rooms.size() - 1 if not surv else 0, 1.0)
+				p = level.spot(q[3] if q[3] >= 0 else randi() % level.rooms.size() if maze() else level.rooms.size() - 1 if not surv else 0, 1.0)
 				if p.distance_to(player.p) > (5 if q[3] >= 0 else 9 if idx < 5 else 13) and (not camp.on or p.distance_to(camp.c) > 17): break
-		horde.add(q[1], p, not idx in [5, 6]).mad = idx == 5
+		horde.add(q[1], p, not maze()).mad = idx == 5
 	for m in horde.mons: if m.kind != "nest": m.p = props_push(m.p, minf(m.k.r, .5)) if m.k.mass < 5 else m.p
 	if camp.on: for m in horde.mons: m.p = camp.block(m.p, minf(m.k.r, .6))
 	var r := level.room_at(player.p)
@@ -908,7 +913,7 @@ func step(d: float) -> void:
 	if camp.on and camp.rest <= 0 and queue.is_empty() and horde.mons.is_empty(): deeds.wave_done(); camp.breathe()
 	if surv and not camp.on and queue.is_empty() and horde.mons.is_empty() and not bot and part == "": to_shop()
 	if boss and boss.kind != "matriarch":
-		frenzy += d; if frenzy > 12 and horde.mons.size() < 16 and boss.kind != "maw": frenzy = 0; for k in 4: later(k * .2, ["gnawer", "gnawer", "husk", "skitter"].pick_random(), Vector2(-1, 0), 8)
+		frenzy += d; if frenzy > 12 and horde.mons.size() < 16 and boss.kind not in ["maw", "crush", "landlord"]: frenzy = 0; for k in 4: later(k * .2, ["gnawer", "gnawer", "husk", "skitter"].pick_random(), Vector2(-1, 0), 8)
 	elif boss:
 		frenzy += d
 		if frenzy > 7 and horde.mons.size() < 50:
@@ -916,8 +921,10 @@ func step(d: float) -> void:
 			for k in 8: later(k * .15, ["gnawer", "husk", "skitter", "gnawer"].pick_random(), Vector2(-1, 0), 0)
 	elif exit_open:
 		frenzy -= d
-		if frenzy <= 0 and horde.mons.size() < 70: frenzy = 1.8 if idx in [5, 6] else 2.6 if story.up or idx in [4, 8] else 1.1; var a := randf() * TAU; var p := player.p + Vector2(cos(a), sin(a)) * (11 if idx < 5 else 15); if level.roomy(p, .6): later(0, brood(), p)
-		if player.p.distance_to(level.goal) < 1.6 and not bot and story.ready_to_leave(): to_shop()
+		if frenzy <= 0 and horde.mons.size() < 70 and idx < 15: frenzy = 1.8 if maze() else 2.6 if story.up or idx in [4, 8] else 1.1; var a := randf() * TAU; var p := player.p + Vector2(cos(a), sin(a)) * (11 if idx < 5 else 15); if level.roomy(p, .6): later(0, brood(), p)
+		if player.p.distance_to(level.goal) < 1.6 and not bot and story.ready_to_leave():
+			if idx == 16 and mode == "back": finish(true)
+			else: to_shop()
 ## ---------- self-test: plays the game and photographs it ----------
 func think(d: float) -> Array:
 	var best: Horde.Mon = null; var bd := 1e9
@@ -963,6 +970,7 @@ func script_run() -> void:
 			survival(); await wait(1); god = false; player.hurt(9999, player.p + Vector2(1, 0)); await wait(1); await snap("flow_dead"); await wait(2.4); ok.call("death ends run", state == "end"); retry(); await wait(.3); ok.call("retry", state == "play" and player.hp == player.top)
 			to_title(); await wait(.3); ok.call("title", state == "title")
 		"arms": await try_arms()
+		"tour_run", "tour_caught", "tour_boss", "tour_order", "tour_maps", "tour_zoo", "tour_10", "tour_11", "tour_12", "tour_13", "tour_14": await Tour.go(self, part)
 		"fade", "flame", "aim1", "aim2", "misc", "speed", "out", "limbs", "climb", "legs", "ride_truck", "ride_bird", "boss_maw", "boss_forkman", "boss_drain", "boss_stoker", "boss_voice", "boss_matriarch": await Trials.go(self, part)
 		"w0", "w1", "w2", "w3", "w4": for i in Arms.LIST.size(): if Arms.LIST[i].group + int(Arms.LIST[i].id in ["plasma", "orb", "ion", "magma"]) == int(part[1]): await try_gun(i)
 		"gear": for e in ["clock", "heart", "eye", "nailer"]: await try_gear(e)
@@ -998,7 +1006,7 @@ func script_run() -> void:
 		"view": await try_view()
 		"view5", "view6", "view0": await try_scene(int(part[4]))
 		"guns0", "guns1", "guns2", "guns3", "guns4": await try_hands(int(part[4]))
-		"nav0", "nav5", "nav6", "nav4": await try_nav(int(part[3]))
+		"nav0", "nav5", "nav6", "nav4", "nav10", "nav11", "nav12", "nav13", "nav14": await try_nav(int(part.substr(3)))
 		"store": await try_store()
 		"back", "back2", "back3", "back4": await try_back()
 		"hold": await try_hold()
@@ -1207,7 +1215,7 @@ func try_back() -> void:
 	m = put.call("lurk", 5.5); noise = 0; await wait(1.4); var quiet := m.p.distance_to(player.p); player.target = c - Vector2(6, 0); bot_fire = true; await wait(1.1); bot_fire = false; tell("lurk hears gunfire", quiet > 2.5 and m.p.distance_to(player.p) < quiet - .8, "%.1f to %.1f" % [quiet, m.p.distance_to(player.p)]); await snap("back_lurk")
 	shift = .05; await wait(1.4); tell("power cut", night and level.power < .05); await snap("back_dark"); await wait(1.5); tell("grins come with the dark", horde.mons.any(func(q: Horde.Mon) -> bool: return q.kind == "grin")); shift = .05; await wait(1.5)
 	for k in need: player.p = level.slide(finds[0][0], .5); await wait(.25)
-	tell("lift gets power", exit_open); player.p = level.goal; await wait(.5); tell("lift leads on", state == "shop"); leave_shop(); await wait(.4); tell("next level", deep == 2 and idx == 6); await reachable(6)
+	tell("lift gets power", exit_open); player.p = level.goal; await wait(.5); tell("lift leads on", state == "shop"); leave_shop(); await wait(.4); tell("next level", deep == 2 and idx == 10); await reachable(6)
 func try_hold() -> void:
 	await icons(); bot = false; god = true; begin("hold"); player.cash = 6000; await wait(1.4); await snap("hold_rest"); tell("camp is up", camp.on and camp.crew.size() == 5 and camp.resting() and horde.mons.is_empty())
 	var c := camp.c; camp.toggle(); var spent := player.cash
@@ -1235,10 +1243,10 @@ func try_files() -> void:
 	to_title(); player.cash = 0; ui.want = "load"; ui.open_sub(ui.files); await wait(.4); await snap("files_load"); ui.use_slot(0); tell("empty slot refuses", state == "title"); ui.use_slot(3); await wait(.4); tell("load brings it back", state == "play" and player.cash == 4321 and slot == 3)
 	begin("story", 4); god = true; await wait(.3); player.cash = 777; player.give("judge", 30); horde.hurt(boss, 999999, Vector3(1, 0, 0), Vector3(boss.p.x, 1, boss.p.y), "bullet"); await wait(5.2); finish(true); tell("win offers new game plus", state == "end" and saved.loop == 1 and saved.idx == 8); await wait(.8); await snap("files_won"); retry(); await wait(.5)
 	tell("new game plus keeps your things", loop == 1 and idx == 8 and player.cash >= 777 and player.own.has("judge") and horde.hard > 2.5, "hard %.2f" % horde.hard); var k := {}; for i in 400: k[brood()] = 1
-	var lost := []; var odd := ["clerk", "stocker", "hound", "lurk", "grin"]; var was_i := idx; var was_l := loop
-	for l in 4: for i in 8:
-		loop = l; idx = i; var ok_: Array = [] if i < 5 or i == 7 else odd.slice(0, 2) if i == 5 else odd.slice(2)
-		for q in 400: var b := brood(); if b in odd and not b in ok_ or i in [5, 6] and not b in ok_: lost.append([i, l, b])
+	var lost := []; var odd := ["clerk", "stocker", "hound", "lurk", "grin", "tangle", "moth", "bather", "porter", "guest"]; var was_i := idx; var was_l := loop
+	for l in 4: for i in 15:
+		loop = l; idx = i; var ok_: Array = [] if i < 5 or i == 7 else odd.slice(0, 2) if i == 5 else odd.slice(2, 5) if i == 6 else BROOD[i] if i > 9 else []
+		for q in 400: var b := brood(); if b in odd and not b in ok_ or maze(i) and not b in ok_: lost.append([i, l, b])
 	loop = was_l; idx = was_i; tell("store staff and yellow room things stay home", lost.is_empty(), str(lost.slice(0, 5))); to_title(); await wait(.4); tell("title says so", ui.l.cont.val.text.contains("+1"), ui.l.cont.val.text); await snap("files_title")
 ## Plays Holdout with a modest camp and a mediocre shot, three times as fast.
 func try_siege(trained := false) -> void:
@@ -1441,7 +1449,7 @@ func try_loot() -> void:
 ## Lets forty monsters find their own way across a map, draws every path, and scores how sane they look.
 func try_nav(i: int) -> void:
 	bot = false; god = true; fresh(); surv = false; Level.fixed = true; seed(11); enter(i); Level.fixed = false; queue.clear(); horde.clear(); shift = 99; await wait(.3); shift = 99; seed(5); boss = null
-	var home := level.slide(level.centre(0), .6); player.p = home; player.target = home + Vector2(0, 5); var kinds: Array = {5: ["clerk", "clerk", "clerk", "stocker"], 6: ["hound", "hound", "grin", "lurk"]}.get(i, ["husk", "gnawer", "skitter", "reaver", "husk", "brute", "marrow", "spitter"]); var log := {}; var spots := []
+	var home := level.slide(level.centre(0), .6); player.p = home; player.target = home + Vector2(0, 5); var kinds: Array = {5: ["clerk", "clerk", "clerk", "stocker"], 6: ["hound", "hound", "grin", "lurk"], 10: ["tangle"], 11: ["moth"], 12: ["bather"], 13: ["porter"], 14: ["guest"]}.get(i, ["husk", "gnawer", "skitter", "reaver", "husk", "brute", "marrow", "spitter"]); var log := {}; var spots := []
 	for r in range(1, 9): for q in 5: spots.append(level.slide(level.spot(r, 1.0), 1.0))
 	for k in spots.size(): var m := horde.add(kinds[k % kinds.size()], spots[k], false); m.mad = true; log[m] = {path = [m.p], turn = 0.0, stall = 0.0, went = 0.0, head = Vector2(), at = -1.0, wait = 0.0, was = m.p, kind = m.kind}
 	var c := 0.0; var n := 0; var why := {}; var where := []; print("props ", props.map(func(a: Array) -> Array: return [a[1].snapped(Vector2(.1, .1)), a[4]]))

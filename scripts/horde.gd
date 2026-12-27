@@ -21,6 +21,13 @@ const KIND := {
 	stoker = {hp = 5000.0, speed = 2.6, r = 1.25, dmg = 28.0, reach = 3.0, cd = 1.0, cash = 850, size = 1.0, mass = 99.0, meat = 45, cry = "roar", pitch = .75, ichor = false},
 	voice = {hp = 4800.0, speed = 5.4, r = .85, dmg = 22.0, reach = 3.0, cd = 1.0, cash = 1000, size = 1.0, mass = 99.0, meat = 30, cry = "screech", pitch = .6, ichor = false},
 	firstborn = {hp = 8200.0, speed = 9.0, r = 1.7, dmg = 26.0, reach = 3.0, cd = 1.0, cash = 1500, size = 1.0, mass = 99.0, meat = 80, cry = "roar", pitch = .7, ichor = false},
+	tangle = {hp = 430.0, speed = 5.2, r = .8, dmg = 19.0, reach = 1.7, cd = 1.3, cash = 42, size = 1.0, mass = 3.5, meat = 26, cry = "it_tangle", pitch = 1.0, ichor = false},
+	moth = {hp = 58.0, speed = 6.0, r = .5, dmg = 8.0, reach = 1.4, cd = 1.1, cash = 10, size = 1.0, mass = .6, meat = 5, cry = "it_moth", pitch = 1.0, ichor = true},
+	bather = {hp = 135.0, speed = 4.0, r = .42, dmg = 15.0, reach = 1.7, cd = 1.1, cash = 18, size = 1.0, mass = 1.2, meat = 11, cry = "it_bather", pitch = 1.0, ichor = false},
+	porter = {hp = 300.0, speed = 4.2, r = .48, dmg = 15.0, reach = 1.95, cd = 1.2, cash = 30, size = 1.0, mass = 1.8, meat = 13, cry = "it_porter", pitch = 1.0, ichor = false},
+	guest = {hp = 115.0, speed = 2.9, r = .42, dmg = 13.0, reach = 1.6, cd = 1.1, cash = 13, size = 1.0, mass = 1.1, meat = 10, cry = "it_guest", pitch = 1.0, ichor = false},
+	crush = {hp = 9000.0, speed = 5.0, r = 2.0, dmg = 15.0, reach = 3.0, cd = 1.0, cash = 900, size = 1.0, mass = 99.0, meat = 90, cry = "it_boss_crush", pitch = 1.0, ichor = false},
+	landlord = {hp = 6800.0, speed = 3.0, r = 1.25, dmg = 27.0, reach = 3.5, cd = 1.0, cash = 2500, size = 1.0, mass = 99.0, meat = 70, cry = "it_boss_landlord", pitch = 1.0, ichor = false},
 	nest = {hp = 1300.0, speed = 0.0, r = 1.35, dmg = 0.0, reach = 0.0, cd = 2.6, cash = 150, size = 1.0, mass = 999.0, meat = 40, cry = "squelch_big", pitch = 1.0, ichor = false}}
 class Mon:
 	var heard := Vector2() # where it last thought something was
@@ -85,6 +92,10 @@ class Mon:
 	var crawl := false
 	var tilt := 0.0
 	var blind := 0.0 # no head, still walking
+	var low := 0.0 # standing in a basin
+	var dive := 0.0 # and under the water in it
+	var bag := 0 # your money
+	var out_t := 0.0
 class Corpse:
 	var lib: Lib.Kind
 	var p := Vector2()
@@ -133,9 +144,9 @@ func add(kind: String, p: Vector2, rise := true) -> Mon:
 	return m
 func xf(m: Mon) -> Transform3D:
 	if m.tilt > 0:
-		var q := Basis(Vector3.UP, m.yaw) * Basis(Vector3.RIGHT, m.tilt); return Transform3D(q * Basis.from_scale(Vector3.ONE * m.size), Vector3(m.p.x - sin(m.yaw) * m.tilt * .6 * m.size, m.y + .06 * m.tilt, m.p.y - cos(m.yaw) * m.tilt * .6 * m.size))
+		var q := Basis(Vector3.UP, m.yaw) * Basis(Vector3.RIGHT, m.tilt); return Transform3D(q * Basis.from_scale(Vector3.ONE * m.size), Vector3(m.p.x - sin(m.yaw) * m.tilt * .6 * m.size, m.y - m.low + .06 * m.tilt, m.p.y - cos(m.yaw) * m.tilt * .6 * m.size))
 	var c := cos(m.yaw) * m.size; var s := sin(m.yaw) * m.size
-	return Transform3D(Vector3(c, 0, -s), Vector3(0, m.size, 0), Vector3(s, 0, c), Vector3(m.p.x, m.y, m.p.y))
+	return Transform3D(Vector3(c, 0, -s), Vector3(0, m.size, 0), Vector3(s, 0, c), Vector3(m.p.x, m.y - m.low, m.p.y))
 func near(p: Vector2, r: float) -> Array:
 	var o := []
 	for j in range(floori((p.y - r) / 3), floori((p.y + r) / 3) + 1): for i in range(floori((p.x - r) / 3), floori((p.x + r) / 3) + 1):
@@ -158,7 +169,7 @@ func run(d: float) -> void:
 		if m.dead: continue
 		if m.state == "held" or m.kind == "part": continue
 		i += 1
-		m.flash = maxf(0, m.flash - d * 7)
+		m.flash = maxf(0, m.flash - d * 7); if m.low > 0 or not lv.wet.is_empty(): m.low = move_toward(m.low, lv.low(m.p) + m.dive, d * (4 if m.dive > 0 else 7))
 		m.pin -= d
 		var bait: Variant = g.items.lure(m.p, hero) if not g.items.lures.is_empty() and m.kind != "nest" else null
 		if bait == null and g.camp.on: bait = g.camp.bait(m, hero)
@@ -203,6 +214,8 @@ func run(d: float) -> void:
 				if m.t >= 1: m.state = "walk"; m.y = 0; m.t = randf()
 				if far > .1: m.yaw = atan2(to.x, to.y)
 				continue
+			"unfold": # out of a doorway far too small for it
+				m.t += d * .85; m.yaw = lerp_angle(m.yaw, atan2(to.x, to.y), d * 3); if m.t >= 1: m.state = "walk"; m.t = randf(); m.cd = .3
 			"walk":
 				var dir := Vector2(); var calm := false
 				m.gait = 1.0; m.stare = false; m.rest = maxf(0, m.rest - d); m.rush = maxf(0, m.rush - d)
@@ -231,6 +244,7 @@ func run(d: float) -> void:
 						m.p += v / l * (need - l) * minf(.5, o.k.mass / (o.k.mass + k.mass))
 				if m.blind > 0: dir = Vector2.from_angle(m.hue * 40 + sin(m.t * 5) * 1.4); m.cd = 1; m.gait = 1.3
 				if m.pin > 0: dir = Vector2()
+				if m.low > .3 and lv.full > .3 and m.kind != "bather": m.gait *= .7
 				var sp: float = k.speed * m.pace * slow * (1 + (hard - 1) * .05) * m.gait * lame(m)
 				# nothing stands still beside a live grenade if it has the wits to run
 				if (m.kind in ["reaver", "skitter", "hound", "clerk", "marrow", "husk"]) and not g.bombs.is_empty() and not (m.kind == "husk" and m.mad):
@@ -245,9 +259,9 @@ func run(d: float) -> void:
 					else: m.jam = 0
 					m.last = m.p
 				if m.pin > 0: m.v = Vector2()
-				m.v = m.v.lerp(dir * sp, 1 - exp(-d * (45.0 if m.kind == "grin" else 13.0 if k.mass < 1 else 9.0 if k.mass < 3 else 5.0))); m.p += m.v * d
+				m.v = m.v.lerp(dir * sp, 1 - exp(-d * (45.0 if m.kind == "grin" else 2.6 if m.kind == "tangle" else 13.0 if k.mass < 1 else 9.0 if k.mass < 3 else 5.0))); m.p += m.v * d
 				if m.stare and (tick + i) % 20 == 0 and dir != Vector2() and lv.slide(m.p + dir * .4, minf(k.r, .95)).distance_to(m.p) < .15: m.side = -m.side # hit a wall, go round the other way
-				m.t += d * sp * clampf(m.v.length() / maxf(sp, .1), 0, 1) * {gnawer = .42, skitter = .36, husk = .42, reaver = .26, spitter = .42, brute = .22, marrow = .42, matriarch = .13, clerk = .34, stocker = .3, hound = .34, lurk = .3, grin = .2}[m.kind]
+				m.t += d * sp * clampf(m.v.length() / maxf(sp, .1), 0, 1) * {gnawer = .42, skitter = .36, husk = .42, reaver = .26, spitter = .42, brute = .22, marrow = .42, matriarch = .13, clerk = .34, stocker = .3, hound = .34, lurk = .3, grin = .2, tangle = .185, moth = .3, bather = .4, porter = .25, guest = .36}[m.kind]
 				var face := to if (m.stare or m.v.length() < .3) else m.v
 				m.yaw = lerp_angle(m.yaw, atan2(face.x, face.y), minf(1, d * (9 if k.mass < 5 else 3.5)))
 				m.cd -= d * slow
@@ -280,6 +294,7 @@ func run(d: float) -> void:
 					elif bait != null and g.camp.on and far < k.reach + .7: g.camp.strike(bait, k.dmg * arms); Sfx.hit("claw", m.p, -5)
 					elif bait == null and far < k.reach + pl.R + .35:
 						pl.hurt(k.dmg * arms * (1 + (hard - 1) * .12), m.p)
+						g.trip.struck(m, to)
 						if m.kind == "husk" and pl.dash <= 0: pl.snare = .55 # hands on you
 						Sfx.hit("claw" if k.mass > .7 else "bite", m.p, -2)
 						if k.mass > 5: g.shake(.5); pl.push += to.normalized() * 9
@@ -459,6 +474,7 @@ func think(m: Mon, to: Vector2, far: float, pl: Player, d: float) -> void:
 			m.stare = true
 			if watched > .86 and far < 15: m.go = Vector2(); m.gait = 0; m.cd = maxf(m.cd, .25); note("held by the eyes"); g.deeds.add("clock", d)
 		"brute": m.gait = 1.0 if far > 5 else 1.25
+		"tangle", "moth", "bather", "porter", "guest": g.trip.think(m, to, far, pl, d)
 		"matriarch": # hides behind her children while there are any, then comes herself
 			if m.hp < m.top * .35: m.gait = 1.5
 			elif m.rest > 0 and mons.size() > 6 and far < 10: m.go = (-u + round_ * .8).normalized(); m.stare = true
@@ -544,6 +560,7 @@ func hurt(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how := "bullet") -> vo
 	if m.ice >= 1: dmg *= 2.2
 	if m.state == "stun": dmg *= 1.6
 	if m.state == "held" and how != "glory": return
+	if m.low > 1.6 and how not in ["blast", "slam"]: return # under the water
 	if not g.items.sewn.is_empty():
 		g.items.share(m, dmg, how)
 		if m.dead: return
@@ -589,6 +606,7 @@ func tear(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how: String) -> void:
 	sever(m, pick, dir * 4 + Vector3(0, 3, 0)); maim(m, n, dir)
 func fx_gore() -> int: return g.fx.gore
 func maim(m: Mon, n: String, dir: Vector3) -> void:
+	if g.trip.maim(m, n, dir): return
 	if g.chase.on and m.road.get("act", "") in ["cling", "jump"] and n != "head" and m.arms + m.legs > 1: m.road.act = "run"; m.y = 0
 	note("lost " + ("head" if n == "head" else "tail" if n == "tail" else "arm" if n[0] in "af" else "leg"))
 	if n == "head":
@@ -616,7 +634,7 @@ func kill(m: Mon, dmg: float, dir: Vector3, how: String) -> void:
 	if m.dead: return
 	m.dead = true
 	var k := m.k; var fx: Fx = g.fx; var mid := Vector3(m.p.x, m.y + (m.lib.meta.h as float) * m.size * .5, m.p.y)
-	g.killed(m, how)
+	g.killed(m, how); g.trip.pay_back(m)
 	if m.kind == "spitter" and how != "ice":
 		puddles.append([m.p, 1.9, 4.0]); fx.splat(m.p.x, m.p.y, 2.2, true, .8); Sfx.hit("squelch_big", m.p)
 		for o: Mon in near(m.p, 2.6): if o != m and not o.dead and o.kind != "part": hurt(o, 40, Vector3(o.p.x - m.p.x, .3, o.p.y - m.p.y).normalized(), Vector3(o.p.x, 1, o.p.y), "blast")
@@ -665,7 +683,8 @@ func render(lib: Lib, cam: Vector3) -> void:
 		if m.kind == "part" or absf(m.p.x - cam.x) + absf(m.p.y - cam.z) > (38 if not g.chase.on else 90): continue
 		var f := 0.0
 		match m.state:
-			"walk", "rise": f = Lib.frame("walk", m.t) if m.kind != "nest" else Lib.frame("idle", m.t)
+			"unfold": f = Lib.frame("two", m.t)
+			"walk", "rise": f = Lib.frame("two", fposmod(m.t, 1.0)) if m.kind == "guest" and m.mad and m.state == "walk" else Lib.frame("walk", m.t) if m.kind != "nest" else Lib.frame("idle", m.t)
 			"atk", "brood": f = Lib.frame("atk", m.t)
 			"leap": f = Lib.frame("atk", .3)
 			"call": f = Lib.frame("atk", .3 + .04 * sin(m.t * 9))
@@ -678,4 +697,4 @@ func render(lib: Lib, cam: Vector3) -> void:
 		lib.put(m.lib, m.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range, xf(m), f, m.mask, m.flash * .5 + (.2 + .2 * sin(m.t * 15) if m.state == "reel" else 0.0), m.ice if m.ice > 0 else (-.5 if m.burn > 0 else 0.0), clampf(1 - m.hp / m.top, 0, 1) * .75, m.hue)
 	for c in dead:
 		if absf(c.p.x - cam.x) + absf(c.p.y - cam.z) > 38: continue
-		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0, c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue, clampf((c.age - STAY) / GOES, 0, 1))
+		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0.0 if g.level == null or not g.level.pool(c.p) else maxf(-Rooms.DEEP, lerpf(-Rooms.DEEP, -.3, g.level.full)), c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue, clampf((c.age - STAY) / GOES, 0, 1))

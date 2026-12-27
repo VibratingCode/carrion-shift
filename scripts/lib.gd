@@ -1,15 +1,16 @@
 class_name Lib extends Node3D
 ## Creature library: one MultiMesh per species and detail level, refilled every frame.
 const CLIP := {idle = [0, 40], walk = [40, 40], atk = [80, 24], die = [104, 24], two = [128, 24]} # only bosses have a "two"
-const KINDS := ["husk", "reaver", "spitter", "brute", "gnawer", "skitter", "marrow", "matriarch", "nest", "marine", "clerk", "stocker", "hound", "lurk", "grin", "medic", "engineer", "quarter", "guard", "scout", "maw", "forkman", "drain", "stoker", "voice", "firstborn"]
-const DETAIL := {husk = 30.0, reaver = 26.0, spitter = 24.0, brute = 17.0, gnawer = 46.0, skitter = 38.0, marrow = 60.0, matriarch = 10.0, nest = 14.0, marine = 60.0, clerk = 40.0, stocker = 34.0, hound = 46.0, lurk = 60.0, grin = 20.0, medic = 60.0, engineer = 60.0, quarter = 60.0, guard = 60.0, scout = 60.0, maw = 7.0, forkman = 17.0, drain = 12.0, stoker = 18.0, voice = 46.0, firstborn = 12.0}
+const KINDS := ["husk", "reaver", "spitter", "brute", "gnawer", "skitter", "marrow", "matriarch", "nest", "marine", "clerk", "stocker", "hound", "lurk", "grin", "medic", "engineer", "quarter", "guard", "scout", "maw", "forkman", "drain", "stoker", "voice", "firstborn", "tangle", "moth", "bather", "porter", "guest", "crush", "landlord"]
+const DETAIL := {husk = 30.0, reaver = 26.0, spitter = 24.0, brute = 17.0, gnawer = 46.0, skitter = 38.0, marrow = 60.0, matriarch = 10.0, nest = 14.0, marine = 60.0, clerk = 40.0, stocker = 34.0, hound = 46.0, lurk = 60.0, grin = 20.0, medic = 60.0, engineer = 60.0, quarter = 60.0, guard = 60.0, scout = 60.0, maw = 7.0, forkman = 17.0, drain = 12.0, stoker = 18.0, voice = 46.0, firstborn = 12.0, tangle = 26.0, moth = 44.0, bather = 40.0, porter = 44.0, guest = 40.0, crush = 11.0, landlord = 11.0}
 ## Which sheet of textures/skins.png a creature wears: 0 skin, 1 hide, 2 shell, 6 crust, 7 strands. People have none, their suits are drawn otherwise.
-const SKIN := {husk = 0, reaver = 2, spitter = 1, brute = 1, gnawer = 1, skitter = 2, marrow = 0, matriarch = 2, nest = 1, clerk = 0, stocker = 0, hound = 0, lurk = 7, grin = 7, maw = 1, forkman = 0, drain = 0, stoker = 6, voice = 0, firstborn = 1}
+const SKIN := {husk = 0, reaver = 2, spitter = 1, brute = 1, gnawer = 1, skitter = 2, marrow = 0, matriarch = 2, nest = 1, clerk = 0, stocker = 0, hound = 0, lurk = 7, grin = 7, maw = 1, forkman = 0, drain = 0, stoker = 6, voice = 0, firstborn = 1, tangle = 0, moth = 7, bather = 0, porter = 0, guest = 0, crush = 0, landlord = 7}
 ## Every species has its own eye: pupil, inner iris, outer iris, white, size of the iris, how much it shines.
 const EYES := {
 	husk = [0, "ffd070", "d8480c", "d9c8a4", .56, 1.5], reaver = [1, "d8ffff", "0a9fd0", "06222c", .86, 2.4], spitter = [2, "f4ff70", "6f9a08", "2c3208", .84, 1.7], brute = [0, "ff9a30", "c01804", "3a0a06", .7, 2.0],
 	gnawer = [1, "fff080", "e07a08", "5a1a06", .8, 1.9], skitter = [3, "ff9ac0", "d0105a", "20040e", .92, 1.7], matriarch = [4, "ffe27a", "e05a08", "4a1408", .82, 2.0], hound = [5, "f2f0e0", "9aa08c", "e6e0cc", .6, .5],
 	lurk = [5, "fff0c8", "b08a4a", "1a1510", .8, 1.6], maw = [1, "ffd84a", "d06004", "c8a878", .72, 1.1], forkman = [0, "ffd060", "a84a06", "e0d0b0", .5, 1.3], stoker = [6, "fff4c0", "ff6a08", "3a0c02", .88, 2.6],
+	tangle = [0, "c8dce0", "4a7480", "d8c8b0", .55, .9], crush = [0, "ffe0a0", "a86414", "d6c4a4", .5, 1.3], landlord = [0, "fff0a0", "c08a10", "e0d4b0", .6, 1.7],
 	voice = [0, "a8c4c8", "4a6a70", "b8a890", .74, .7], firstborn = [1, "ffb040", "d01c04", "200604", .86, 2.3]}
 class Batch:
 	var mm := MultiMesh.new()
@@ -75,7 +76,7 @@ func _init() -> void:
 						if x == b: m |= 1 << c; break
 						x = o.parents[x]
 				o.limbs.append([m, o.cen[b], nm])
-		var one := k in ["marine", "matriarch", "maw", "forkman", "drain", "stoker", "voice", "firstborn"] or k in Folk.WHO
+		var one := k in ["marine", "matriarch", "maw", "forkman", "drain", "stoker", "voice", "firstborn", "crush", "landlord"] or k in Folk.WHO
 		o.hi = batch("res://models/%s_0.res" % k, o.mat, 4 if one else 120)
 		o.lo = batch("res://models/%s_1.res" % k, o.mat, 60 if one else 420)
 		if k in Folk.WHO: o.hi.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; o.lo.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY # the light body throws the shadow

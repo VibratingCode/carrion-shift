@@ -487,6 +487,7 @@ func draw_marks() -> void:
 	var by := 0; for k: String in g.boosts: var o: Vector2 = (spot_of(Vector3(g.player.p.x, 0, g.player.p.y)) if g.seen() == 0 else Vector2(marks.size.x / 2, marks.size.y * .68)) + Vector2(0, 34 + by); by += 26; marks.draw_string(body, o + Vector2(-60, 0), g.BOOST[k][0], 1, 120, 16, GOLD); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(80, 4)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(8 * g.boosts[k], 4)), GOLD)
 	for m: Horde.Mon in g.horde.mons: if m.state == "call" and not m.dead: bubble(Vector3(m.p.x, 2.35, m.p.y), "Staff to this aisle, please" if m.t > .2 else "...")
 	if g.camp.on: draw_camp()
+	g.trip.draw(self)
 	for q: Dictionary in g.bosses.masks: if q.p.distance_to(g.player.p) < 16: bubble(Vector3(q.p.x, 2.25, q.p.y), q.line)
 	if g.chase.on:
 		var c: Vector2 = marks.size / 2; var h: float = g.chase.heat; marks.draw_arc(c, 34, PI * .75, PI * .75 + PI * .5 * h, 24, Color(1, .75 - .65 * h, .15 * (1 - h), .9), 5, true); marks.draw_arc(c, 34, PI * .25, PI * .25 - PI * .5 * (1 - g.chase.big / 9.0), 24, Color(BONE, .75 if g.chase.big <= 0 else .3), 5, true)
@@ -549,7 +550,7 @@ func draw_map() -> void:
 		var q := (p - o) * k
 		if stick: q = q.clamp(Vector2(-R, -R), Vector2(R, R))
 		if absf(q.x) <= R and absf(q.y) <= R: map.draw_rect(Rect2(q - Vector2(s, s) / 2, Vector2(s, s)), c)
-	for m: Horde.Mon in g.horde.mons: dot.call(m.p, 9.0 if m.kind == "nest" else 3.0, Color(1, .55, .1) if m.kind == "nest" else Color(1, .15, .1), m.kind == "nest")
+	for m: Horde.Mon in g.horde.mons: if m.low < 1.6: dot.call(m.p, 9.0 if m.kind == "nest" else 3.0, Color(1, .55, .1) if m.kind == "nest" else Color(1, .15, .1), m.kind == "nest")
 	for a: Array in g.finds: dot.call(a[0], 8.0, GOLD, true)
 	if g.camp.on: dot.call(g.camp.c, 8.0, GOLD, true)
 	for q: Dictionary in g.camp.crew: dot.call(q.p, 4.0, Color(.3, .9, .5))

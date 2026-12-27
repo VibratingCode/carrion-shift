@@ -105,8 +105,8 @@ func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
 		if air <= 0: air = 0; land = .3; bare_t = .3; g.items.slam(p); st().draw = -.25
 	land = maxf(0, land - d)
 	if evade and dash_cd <= 0 and air <= 0 and move != Vector2(): snare = 0; dash = .2; dash_cd = (.65 if wear == "echo" else 1.1) * pow(.9, g.ups.lungs); push = move.normalized() * 17; Sfx.play("dash", -8); g.items.dashed()
-	dash = maxf(0, dash - d)
-	var sp := speed * (float(w().get("slow", 1.0)) if fire and rage <= 0 else 1.0) * (1.35 if rage > 0 else 1.0) * (.5 if snare > 0 and dash <= 0 else 1.0) * (.25 if land > 0 else 1.0)
+	dash = maxf(0, dash - d); sink = move_toward(sink, lv.low(p), d * 5)
+	var sp := speed * (float(w().get("slow", 1.0)) if fire and rage <= 0 else 1.0) * (1.35 if rage > 0 else 1.0) * (.5 if snare > 0 and dash <= 0 else 1.0) * (.25 if land > 0 else 1.0) * (.68 if sink > .3 and lv.full > .3 else 1.0)
 	v = v.lerp(move * sp, minf(1, d * 14))
 	p += (v + push) * d; push *= exp(-9 * d)
 	p = g.props_push(lv.slide(p, R), R)
@@ -177,6 +177,7 @@ var fist := 1
 var fist_t := 9.0
 var bare_t := 0.0
 var snare := 0.0
+var sink := 0.0 # standing in a basin
 func bare() -> bool: return g.chase.on or not exe.is_empty() or rage > 0 or air > 0 or land > 0 or bare_t > 0
 func prey() -> Horde.Mon:
 	var best: Horde.Mon = null; var bd := 3.6
@@ -313,7 +314,7 @@ func squat() -> float:
 func rise() -> float:
 	if g.chase.on: return g.chase.at.y + g.chase.deck
 	if not exe.is_empty() and exe.kind == 3: return (exe.m.lib.meta.h as float) * exe.m.size * .5 * smoothstep(.08, .32, exe.t) * (1 - smoothstep(.82, 1.0, exe.t))
-	return 1.7 * sin((1 - air) * PI) if air > 0 else 0.0
+	return (1.7 * sin((1 - air) * PI) if air > 0 else 0.0) - sink
 ## Where his eyes sit in his own space when you look through them; the arms and the gun hang from the camera.
 var hands: Array = [] # two of [fist, forearm], only seen from inside
 func show_hands(x: Transform3D, on: bool, free: bool) -> void:

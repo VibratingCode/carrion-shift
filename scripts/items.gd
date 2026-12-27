@@ -82,7 +82,7 @@ static func face(p: Vector3, u: Vector3) -> Transform3D: return Transform3D(Basi
 func hits(p: Vector2, u: Vector2, far: float, fat := .05, y := INF) -> Array:
 	var o := []
 	for m: Horde.Mon in g.horde.mons:
-		if m.dead or m.y < -3: continue
+		if m.dead or m.y < -3 or m.low > 1.6: continue
 		var t := m.p - p; var a := t.dot(u)
 		if a < -.2 or a > far + m.k.r: continue
 		var c := absf(t.cross(u)); var w: float = m.k.r * 1.12 + fat

@@ -30,6 +30,17 @@ const KIND := {
 	landlord = {hp = 6800.0, speed = 3.0, r = 1.25, dmg = 27.0, reach = 3.5, cd = 1.0, cash = 2500, size = 1.0, mass = 99.0, meat = 70, cry = "it_boss_landlord", pitch = 1.0, ichor = false},
 	nest = {hp = 1300.0, speed = 0.0, r = 1.35, dmg = 0.0, reach = 0.0, cd = 2.6, cash = 150, size = 1.0, mass = 999.0, meat = 40, cry = "squelch_big", pitch = 1.0, ichor = false}}
 class Mon:
+	var never := false # nothing kills it
+	var ally := false # on his side
+	var via := {} # still on another floor, on its way up or down the stairs to him
+	var off := false # and not to be hit yet
+	var prey: Mon # the one of the other side it is after
+	var prey_t := 0
+	var mark: Node3D
+	var deep := false # sound asleep: wakes for noise, running and light, not for being near
+	var stir := 0.0
+	var lookout := false # fetches the others
+	var nap := 0.0 # has not noticed you yet, and will not until you come this close
 	var heard := Vector2() # where it last thought something was
 	var kind := ""
 	var k: Dictionary
@@ -42,6 +53,8 @@ class Mon:
 	var top := 1.0
 	var t := 0.0
 	var state := "rise"
+	var entry := 0 # 0 up from the ground, 1 out of a wall, 2 down from the ceiling
+	var forth := Vector2() # which way out of the wall
 	var cd := 0.0
 	var struck := false
 	var mask := 0
@@ -96,6 +109,7 @@ class Mon:
 	var dive := 0.0 # and under the water in it
 	var bag := 0 # your money
 	var out_t := 0.0
+	func sunk() -> bool: return off or low > 1.6 and dive > 0
 class Corpse:
 	var lib: Lib.Kind
 	var p := Vector2()
@@ -142,6 +156,78 @@ func add(kind: String, p: Vector2, rise := true) -> Mon:
 	else: m.state = "walk"
 	m.sees = p.distance_to(g.player.p) < 24 and g.level.sees(p, g.player.p); mons.append(m)
 	return m
+## ---------- friends ----------
+var fair := false # this harm comes from somebody who may hurt his friends
+var mine := false # he is shooting: his friends are not there for him
+## On his side from now on, with a ring under its feet to say so.
+func befriend(m: Mon) -> void:
+	m.ally = true
+	m.mad = false
+	m.mark = Node3D.new()
+	add_child(m.mark)
+	var tr := TorusMesh.new()
+	tr.inner_radius = m.k.r * 1.25 + .12
+	tr.outer_radius = tr.inner_radius + .05
+	tr.rings = 40
+	Arms.part(m.mark, tr, Arms.steel(Color(.02, .1, .04), 0, .5, Color(.2, 1, .4) * 1.6), Vector3(0, .04, 0))
+	for i in 3:
+		var a := i * TAU / 3
+		var tick_ := Arms.part(m.mark, Arms.block(.05, .03, .22), Arms.steel(Color(.02, .1, .04), 0, .5, Color(.2, 1, .4) * 1.6), Vector3(sin(a), 0, cos(a)) * (tr.outer_radius + .1) + Vector3(0, .04, 0))
+		tick_.rotation.y = a
+func unmark(m: Mon) -> void:
+	if m.mark:
+		m.mark.queue_free()
+		m.mark = null
+## The nearest of the other side that it can see. Looked for a few times a second.
+func rival(m: Mon, hero: Vector2) -> Mon:
+	if m.prey and (m.prey.dead or m.prey.p.distance_to(m.p) > 18):
+		m.prey = null
+	if tick < m.prey_t:
+		return m.prey
+	m.prey_t = tick + 9
+	m.prey = null
+	if m.deep:
+		return null
+	var bd := 16.0 if m.ally else minf(10.0, m.p.distance_to(hero) * 1.15)
+	for o: Mon in mons:
+		if o.ally == m.ally or o.dead or o.kind == "part" or o.state in ["rise", "held"] or o.sunk() or o.kind == "man" and not m.ally:
+			continue
+		var l := o.p.distance_to(m.p) - (o.k.r as float)
+		if l < bd and g.level.sees(m.p, o.p):
+			bd = l
+			m.prey = o
+	return m.prey
+func harm(o: Mon, dmg: float, from: Vector2, how := "bullet") -> void:
+	var was := fair
+	fair = true
+	var u := (o.p - from).normalized()
+	hurt(o, dmg, Vector3(u.x, .2, u.y), Vector3(o.p.x, minf(1.0, (o.lib.meta.h as float) * o.size * .6), o.p.y), how)
+	fair = was
+## One of them has a go at one of the others.
+func maul(m: Mon, to: Vector2, far: float) -> void:
+	var o := m.prey
+	if m.kind in ["spitter", "marrow"] and far > 1.8:
+		if m.kind == "spitter":
+			spit(m, to, far)
+			shots[-1].append(m.ally)
+		else:
+			var u := to.normalized()
+			shots.append([Vector3(m.p.x + u.x, 1.2, m.p.y + u.y), Vector3(u.x, 0, u.y) * 8.0, "clot", m.k.dmg, 0.0, m.ally])
+			Sfx.hit("marrow", m.p, -5)
+		return
+	if far > float(m.k.reach) + .9:
+		return
+	harm(o, float(m.k.dmg) * 2.6 * maxf(.3, 1.0 - .38 * m.arms) * (1.5 if m.ally else 1.0), m.p)
+	o.nap = 0
+	o.prey = m if not o.deep else null
+	o.prey_t = tick + 40
+	Sfx.hit("claw" if m.k.mass > .7 else "bite", m.p, -5)
+## Nobody to fight: it keeps near him.
+func heel(m: Mon, far: float, hero: Vector2, lv: Level) -> Vector2:
+	if far < 3.2 + m.k.r + (1.5 if m.v.length() < .5 else 0.0) or m.k.speed <= 0:
+		return Vector2()
+	m.gait = 1.25 if far > 8 else .85
+	return route(m, lv.nav.big if m.k.r > .8 else lv.nav.small, hero, lv)
 func xf(m: Mon) -> Transform3D:
 	if m.tilt > 0:
 		var q := Basis(Vector3.UP, m.yaw) * Basis(Vector3.RIGHT, m.tilt); return Transform3D(q * Basis.from_scale(Vector3.ONE * m.size), Vector3(m.p.x - sin(m.yaw) * m.tilt * .6 * m.size, m.y - m.low + .06 * m.tilt, m.p.y - cos(m.yaw) * m.tilt * .6 * m.size))
@@ -151,7 +237,11 @@ func near(p: Vector2, r: float) -> Array:
 	var o := []
 	for j in range(floori((p.y - r) / 3), floori((p.y + r) / 3) + 1): for i in range(floori((p.x - r) / 3), floori((p.x + r) / 3) + 1):
 		var c: Variant = hash.get(i + j * 64)
-		if c != null: o.append_array(c)
+		if c == null: continue
+		if not mine: o.append_array(c); continue
+		for m: Mon in c:
+			if not m.ally:
+				o.append(m)
 	return o
 func run(d: float) -> void:
 	tick += 1; pack_was = pack; pack = 0
@@ -164,15 +254,24 @@ func run(d: float) -> void:
 	var ring := PackedInt32Array(); ring.resize(8)
 	for m in mons: if m.kind != "nest" and m.p.distance_squared_to(hero) < 49: ring[posmod(int((m.p - hero).angle() / TAU * 8), 8)] += 1
 	page = maxf(0, page - d); page_cd -= d; line_up(hero, alive, d)
-	var i := 0
+	var i := 0; var friends := 0
+	for m in mons: friends += int(m.ally and not m.dead)
 	for m: Mon in mons.duplicate():
 		if m.dead: continue
-		if m.state == "held" or m.kind == "part": continue
+		if m.mark:
+			m.mark.position = Vector3(m.p.x, -m.low, m.p.y)
+			m.mark.rotation.y += d * .7
+		if m.state in ["held", "man"] or m.kind == "part" or not m.via.is_empty(): continue
 		i += 1
-		m.flash = maxf(0, m.flash - d * 7); if m.low > 0 or not lv.wet.is_empty(): m.low = move_toward(m.low, lv.low(m.p) + m.dive, d * (4 if m.dive > 0 else 7))
+		m.flash = maxf(0, m.flash - d * 7); if m.low != 0 or not lv.wet.is_empty() or not lv.flights.is_empty(): m.low = move_toward(m.low, lv.low(m.p) + m.dive, d * (4 if m.dive > 0 else 7))
 		m.pin -= d
+		var stood := m.p
 		var bait: Variant = g.items.lure(m.p, hero) if not g.items.lures.is_empty() and m.kind != "nest" else null
 		if bait == null and g.camp.on: bait = g.camp.bait(m, hero)
+		var prey: Mon = rival(m, hero) if friends > 0 and m.kind != "nest" and m.state in ["walk", "atk"] else null
+		if prey:
+			bait = prey.p + (m.p - prey.p).limit_length(maxf(0, float(prey.k.r) - .3))
+			m.nap = 0
 		var to := (hero if bait == null else bait as Vector2) - m.p; var far := to.length(); var k := m.k
 		if m.burn > 0:
 			m.burn -= d
@@ -186,6 +285,7 @@ func run(d: float) -> void:
 			continue
 		var slow := 1 - m.ice * .75
 		if (tick + i) % 8 == 0: m.sees = far < 24 and lv.sees(m.p, hero); m.clear = m.sees and lv.lane(m.p, hero, minf(k.r * .9, .85))
+		if prey: m.sees = true
 		if m.state == "boss":
 			if g.chase.on: g.chase.lead(m, d * slow, to, far)
 			else: g.bosses.drive(m, d * slow, to, far)
@@ -201,6 +301,7 @@ func run(d: float) -> void:
 				m.cd = k.cd * randf_range(.7, 1.2) / (1 + hard * .1)
 				for q in 1 + int(hard * .7 * randf() + .4):
 					var a := randf() * TAU; var n := add(g.brood(), lv.slide(m.p + Vector2(cos(a), sin(a)) * 1.9, .5), false)
+					if m.ally: befriend(n)
 					n.y = 1.2; n.vy = 4; n.push = Vector2(cos(a), sin(a)) * 6
 				g.fx.spray(Vector3(m.p.x, 2, m.p.y), Vector3.UP, 14, 4); Sfx.hit("squelch", m.p, -4)
 			continue
@@ -210,6 +311,13 @@ func run(d: float) -> void:
 		match m.state:
 			"rise":
 				if m.t == 0: Sfx.hit("crush", m.p, -8); for q in 5: g.fx.puff(Vector3(m.p.x, .1, m.p.y), .5, Color(.1, .08, .07, .5), .9)
+				if m.entry > 0:
+					m.t += d * 1.7
+					if m.entry == 1: m.p += m.forth * d * 2.7; m.yaw = atan2(m.forth.x, m.forth.y)
+					else: m.y = 2.6 * maxf(0, 1 - m.t * m.t * 1.6)
+					m.vy = 0
+					if m.t >= 1: m.state = "walk"; m.y = 0; m.t = randf(); m.last = m.p; if m.entry == 2: g.fx.puff(Vector3(m.p.x, .1, m.p.y), .5, Color(.1, .08, .07, .5), .9)
+					continue
 				m.t += d * 1.9; m.y = -1.9 * m.size * (1 - ease(m.t, .4)); m.vy = 0
 				if m.t >= 1: m.state = "walk"; m.y = 0; m.t = randf()
 				if far > .1: m.yaw = atan2(to.x, to.y)
@@ -219,8 +327,11 @@ func run(d: float) -> void:
 			"walk":
 				var dir := Vector2(); var calm := false
 				m.gait = 1.0; m.stare = false; m.rest = maxf(0, m.rest - d); m.rush = maxf(0, m.rush - d)
-				if alive:
-					var idle: Variant = drift(m, far, hero, d) if m.kind in ["clerk", "stocker", "lurk"] and bait == null else null; calm = idle != null
+				if m.ally:
+					calm = prey == null
+					dir = heel(m, far, hero, lv) if calm else to / maxf(far, .01) if far > float(k.reach) * .6 else Vector2()
+				elif alive:
+					var idle: Variant = drift(m, far, hero, d) if (m.nap > 0 or m.kind in ["clerk", "stocker", "lurk"]) and bait == null else null; calm = idle != null
 					if calm: dir = idle
 					elif bait != null and g.camp.on and far > 6: dir = route(m, lv.nav.home_big if k.r > .8 else lv.nav.home, g.camp.c, lv)
 					elif m.kind == "clerk" and bait == null and fetch(m, far): dir = m.go
@@ -244,7 +355,7 @@ func run(d: float) -> void:
 						m.p += v / l * (need - l) * minf(.5, o.k.mass / (o.k.mass + k.mass))
 				if m.blind > 0: dir = Vector2.from_angle(m.hue * 40 + sin(m.t * 5) * 1.4); m.cd = 1; m.gait = 1.3
 				if m.pin > 0: dir = Vector2()
-				if m.low > .3 and lv.full > .3 and m.kind != "bather": m.gait *= .7
+				if m.low > .3 and lv.wade(m.p) and m.kind != "bather": m.gait *= .7
 				var sp: float = k.speed * m.pace * slow * (1 + (hard - 1) * .05) * m.gait * lame(m)
 				# nothing stands still beside a live grenade if it has the wits to run
 				if (m.kind in ["reaver", "skitter", "hound", "clerk", "marrow", "husk"]) and not g.bombs.is_empty() and not (m.kind == "husk" and m.mad):
@@ -261,12 +372,12 @@ func run(d: float) -> void:
 				if m.pin > 0: m.v = Vector2()
 				m.v = m.v.lerp(dir * sp, 1 - exp(-d * (45.0 if m.kind == "grin" else 2.6 if m.kind == "tangle" else 13.0 if k.mass < 1 else 9.0 if k.mass < 3 else 5.0))); m.p += m.v * d
 				if m.stare and (tick + i) % 20 == 0 and dir != Vector2() and lv.slide(m.p + dir * .4, minf(k.r, .95)).distance_to(m.p) < .15: m.side = -m.side # hit a wall, go round the other way
-				m.t += d * sp * clampf(m.v.length() / maxf(sp, .1), 0, 1) * {gnawer = .42, skitter = .36, husk = .42, reaver = .26, spitter = .42, brute = .22, marrow = .42, matriarch = .13, clerk = .34, stocker = .3, hound = .34, lurk = .3, grin = .2, tangle = .185, moth = .3, bather = .4, porter = .25, guest = .36}[m.kind]
+				m.t += d * sp * clampf(m.v.length() / maxf(sp, .1), 0, 1) * {gnawer = .42, skitter = .36, husk = .42, reaver = .26, spitter = .42, brute = .22, marrow = .42, matriarch = .13, clerk = .34, stocker = .3, hound = .34, lurk = .3, grin = .2, tangle = .185, moth = .3, bather = .4, porter = .25, guest = .36}.get(m.kind, .16)
 				var face := to if (m.stare or m.v.length() < .3) else m.v
 				m.yaw = lerp_angle(m.yaw, atan2(face.x, face.y), minf(1, d * (9 if k.mass < 5 else 3.5)))
 				m.cd -= d * slow
 				if alive and not calm and m.cd <= 0 and (m.sees or far < 2):
-					if far < k.reach + pl.R * .5:
+					if far < k.reach + (pl.R * .5 if prey == null else .3):
 						m.state = "atk"; m.t = 0; m.struck = false
 						if randf() < .4: Sfx.hit(k.cry, m.p, -7, k.pitch, .25)
 					elif bait != null: pass
@@ -281,7 +392,9 @@ func run(d: float) -> void:
 				if m.t > .5 and not m.struck:
 					m.struck = true
 					var arms := maxf(.3, 1.0 - .38 * m.arms)
-					if m.kind == "spitter": # leads the target, and now and then lays one behind to cut off the way back
+					if prey: maul(m, to, far)
+					elif m.ally: pass
+					elif m.kind == "spitter": # leads the target, and now and then lays one behind to cut off the way back
 						var aim_at := hero + pl.v * clampf(far / 11, .4, 1.4) * randf_range(.7, 1.05)
 						if pl.v.length() < 1 and randf() < .35: aim_at = hero + to.normalized() * 2.2
 						if bait != null: aim_at = m.p + to
@@ -351,6 +464,7 @@ func run(d: float) -> void:
 				if m.t >= 1: m.state = "walk"; m.cd = 1.4
 		if m.push.length_squared() > .01: m.p += m.push * d; m.push *= exp(-7 * d)
 		m.p = lv.slide(m.p, minf(k.r, .95))
+		if not lv.bad.is_empty() and m.y <= 0 and m.push.length_squared() < 6: m.p = lv.keep_out(stood, m.p)
 	mons.assign(mons.filter(func(m: Mon) -> bool: return not m.dead))
 	run_shots(d, pl, lv)
 	run_dead(d, lv)
@@ -480,7 +594,20 @@ func think(m: Mon, to: Vector2, far: float, pl: Player, d: float) -> void:
 			elif m.rest > 0 and mons.size() > 6 and far < 10: m.go = (-u + round_ * .8).normalized(); m.stare = true
 ## What a thing does when it is not hunting: a direction to stroll in, or null when it has you.
 func drift(m: Mon, far: float, hero: Vector2, d: float) -> Variant:
-	if m.kind == "lurk": # blind. It comes to where the noise was
+	if m.deep:
+		var pl: Player = g.player; var u := (m.p - hero) / maxf(far, .1); var lit: bool = pl.lit and m.sees and far < 9 and u.dot(pl.aim) > .93
+		m.stir = clampf(m.stir + d * (1.1 if lit else -.4), 0, 1)
+		if m.hp < m.top or far < 1.15 or m.stir >= 1 or g.noise > 0 and far < 15 or far < 6 and pl.v.length() > 3.1:
+			for o: Mon in near(m.p, 5): o.nap = 0; o.deep = false; o.stir = 0
+			m.nap = 0; note("woke"); g.items.snd("creak", m.p, 0, 1.6); Sfx.hit("screech", m.p, -5, .8); if m.lookout: g.made.fetched(m)
+			return null
+		return Vector2()
+	if m.nap > 0:
+		if m.hp < m.top or m.sees and far < m.nap or g.noise > 0 and far < m.nap * 1.3 and g.level.nav.small.dist.size() > 0 and g.level.nav.small.dist[Nav.cell(m.p)] < Nav.FAR:
+			for o: Mon in near(m.p, 5): o.nap = 0; o.mad = o.mad or o.kind in ["clerk", "stocker"]
+			m.nap = 0; note("woke"); if m.lookout: g.made.fetched(m)
+			return null
+	elif m.kind == "lurk": # blind. It comes to where the noise was
 		if g.noise > 0 and far < 22:
 			if m.rush <= 0: note("heard"); g.items.snd("lurk", m.p, -4, randf_range(.9, 1.1), .6)
 			m.rush = 3.0; m.heard = hero
@@ -515,15 +642,23 @@ func run_shots(d: float, pl: Player, lv: Level) -> void:
 			if randf() < d * 30: g.fx.spawn(g.fx.mix, p, Vector3(randfn(0, .4), .3, randfn(0, .4)), .035, .5, Color(.25, .01, .005), 0, .03, 9)
 		if acid: g.fx.spawn(g.fx.mix, p, v * .2, .1, .3, Color(.45, .55, .04), 0, .02, 8)
 		var hit: bool = pl.hp > 0 and Vector2(p.x, p.z).distance_to(pl.p) < pl.R + .3 and p.y < 2
+		if s.size() > 5 and s[2] != "box":
+			if s[5]: hit = false
+			for o: Mon in near(Vector2(p.x, p.z), 2.2):
+				if not hit and not o.dead and o.ally != s[5] and p.y < 2.4 and o.p.distance_to(Vector2(p.x, p.z)) < float(o.k.r) + .3:
+					harm(o, s[3] * 3.0, Vector2(p.x - v.x, p.z - v.z))
+					hit = true
+					s[3] = 0
 		if g.chase.on: hit = pl.hp > 0 and p.distance_to(Vector3(pl.p.x, g.chase.at.y + g.chase.deck + 1.1, pl.p.y)) < 1.1
-		if hit: pl.hurt(s[3], Vector2(p.x - v.x, p.z - v.z))
+		if hit and s[3] > 0: pl.hurt(s[3], Vector2(p.x - v.x, p.z - v.z))
 		if hit or lv.solid(p.x, p.z) or p.y < .05 or s[4] > 4:
 			if g.camp.on: g.camp.strike(Vector2(p.x, p.z), s[3] * .6)
 			if s[2] == "box":
 				(s[5] as Node3D).queue_free(); g.items.snd("ruin", Vector2(p.x, p.z), -4, 1.3); g.fx.boom_dust(Vector3(p.x, 0, p.z)); for q in 12: g.fx.throw_bit(g.fx.meat, p, Vector3(randfn(0, 3), randf_range(1, 5), randfn(0, 3)), randf_range(.05, .14), Color(.5, .34, .17), 0)
 				continue
 			if g.chase.on: g.fx.spray(p, Vector3.UP * .5, 16, 4, acid, .5, .06); Sfx.hit("acid_hit", Vector2(p.x, p.z), -3); continue
-			if acid: puddles.append([Vector2(p.x, p.z), 1.3, 3.5]); Sfx.hit("acid_hit", Vector2(p.x, p.z), -3); g.fx.splat(p.x, p.z, 1.0, true, .7); g.fx.spray(Vector3(p.x, .2, p.z), Vector3.UP, 16, 3.5, true)
+			if acid and s.size() > 5: g.fx.splat(p.x, p.z, 1.0, true, .7); g.fx.spray(Vector3(p.x, .2, p.z), Vector3.UP, 16, 3.5, true)
+			elif acid: puddles.append([Vector2(p.x, p.z), 1.3, 3.5]); Sfx.hit("acid_hit", Vector2(p.x, p.z), -3); g.fx.splat(p.x, p.z, 1.0, true, .7); g.fx.spray(Vector3(p.x, .2, p.z), Vector3.UP, 16, 3.5, true)
 			else: g.fx.chunks(p, -v.normalized() * .4 + Vector3.UP * .3, 7, 4, false, .05); g.fx.spray(p, -v.normalized() * .4, 14, 4, false, .5, .05); g.fx.flash(p, Color(1, .4, .06), 2, .12, 5); g.fx.splat(p.x, p.z, .6, false, .7); Sfx.hit("squelch", Vector2(p.x, p.z), -4)
 		else: keep.append(s)
 	shots = keep
@@ -538,7 +673,9 @@ func crate(s: Array, p: Vector3, d: float) -> void:
 	if s.size() < 6: var n := Yard.make("flatpack"); add_child(n); s.append(n)
 	s[5].position = p - Vector3(0, .5, 0); s[5].rotation += Vector3(4, 2.5, 0) * d
 func clear() -> void:
-	for s: Array in shots: if s.size() > 5: s[5].queue_free()
+	for s: Array in shots:
+		if s[2] == "box": s[5].queue_free()
+	for m in mons: unmark(m)
 	mons.clear(); dead.clear(); shots.clear(); puddles.clear()
 func run_dead(d: float, lv: Level) -> void:
 	for c in dead:
@@ -557,14 +694,31 @@ func run_dead(d: float, lv: Level) -> void:
 func hurt(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how := "bullet") -> void:
 	if m.dead or m.state == "rise" and m.t < .3: return
 	var k := m.k; var fx: Fx = g.fx
+	if m.ally and not fair: # he cannot hurt his own
+		m.burn = 0
+		m.ice = 0
+		return
 	if m.ice >= 1: dmg *= 2.2
 	if m.state == "stun": dmg *= 1.6
 	if m.state == "held" and how != "glory": return
-	if m.low > 1.6 and how not in ["blast", "slam"]: return # under the water
+	if m.off: return
+	if m.sunk() and how not in ["blast", "slam"]: return # under the water
 	if not g.items.sewn.is_empty():
 		g.items.share(m, dmg, how)
 		if m.dead: return
 	if m.kind == "part": g.bosses.hand = m.b.of; hurt(m.b.boss, dmg, dir, pos, how); g.bosses.hand = ""; return
+	if m.never: # it feels it, and that is all
+		m.hp = m.top
+		m.nap = 0
+		if how not in ["fire", "ice"]:
+			m.flash = .6
+			fx.sparks(pos, -dir + Vector3.UP * .3, 4)
+			Sfx.hit("hit_metal", m.p, -9, .8)
+			if k.mass < 90 and m.kind != "nest": m.push += Vector2(dir.x, dir.z) * minf(4, dmg * .04 / k.mass)
+		if stats.get("never", 0) == 0:
+			note("never")
+			g.ui.say("It cannot be killed", 1.8)
+		return
 	if not m.b.is_empty():
 		dmg = g.bosses.wound(m, dmg, dir, how) if m.kind != "firstborn" else g.chase.wound(m, dmg, dir, how)
 		if dmg <= 0 or m.dead: return
@@ -585,10 +739,10 @@ func hurt(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how := "bullet") -> vo
 			Sfx.hit("hit_flesh", m.p, -5)
 			if randf() < .22: fx.chunks(pos, dir, 1, 4, k.ichor, .05)
 	if m.hp <= 0: kill(m, dmg, dir, how); return
-	if m.hp < m.top * .34 and not m.tried and m.kind not in ["gnawer", "nest", "matriarch"] and m.ice < 1 and m.b.is_empty() and not m.crawl and m.blind <= 0 and not g.chase.on:
+	if m.hp < m.top * .34 and not m.tried and m.kind not in ["gnawer", "nest", "matriarch", "man"] and not m.ally and m.ice < 1 and m.b.is_empty() and not m.crawl and m.blind <= 0 and not g.chase.on:
 		m.tried = true
 		if (k.mass > 5 or randf() < .5) and m.state in ["walk", "atk", "charge", "stun"] and m.y <= 0: m.state = "reel"; m.t = 0; m.burn = 0; note("reel"); g.items.snd("reel", m.p, -8, 1, .1)
-	if how in ["bullet", "beam", "blast", "slam", "fist"] and m.kind != "nest" and m.b.is_empty() and m.ice < 1 and dmg > .5: tear(m, dmg, dir, pos, how)
+	if how in ["bullet", "beam", "blast", "slam", "fist"] and m.kind not in ["nest", "man"] and m.b.is_empty() and m.ice < 1 and dmg > .5: tear(m, dmg, dir, pos, how)
 ## Limbs come off while it is still coming at you, and it has to make do with what is left.
 const TOUGH := {head = .5, tail = .4, a = .3, f = .22, t = .32, s = .24, u = .15, l = .12}
 const LEGS := {gnawer = 4, hound = 4, skitter = 8}
@@ -631,10 +785,18 @@ func sever(m: Mon, l: Array, vel: Vector3) -> void:
 	if m.ice < 1: g.fx.spray(x * (l[1] as Vector3), vel.normalized() * .5 + Vector3(0, .5, 0), 14, 5, m.k.ichor, .4, .06)
 	Sfx.hit("squelch", m.p, -3)
 func kill(m: Mon, dmg: float, dir: Vector3, how: String) -> void:
-	if m.dead: return
+	if m.dead or m.never: return
 	m.dead = true
 	var k := m.k; var fx: Fx = g.fx; var mid := Vector3(m.p.x, m.y + (m.lib.meta.h as float) * m.size * .5, m.p.y)
-	g.killed(m, how); g.trip.pay_back(m)
+	unmark(m)
+	if not m.ally:
+		g.killed(m, how)
+		g.trip.pay_back(m)
+	if m.kind == "man": # his body is drawn where the rest of him was
+		Sfx.hit("die", m.p, 0)
+		fx.spray(mid, dir * .7, 30, 5, false, .5, .06)
+		fx.splat(m.p.x, m.p.y, 1.4, false, .9)
+		return
 	if m.kind == "spitter" and how != "ice":
 		puddles.append([m.p, 1.9, 4.0]); fx.splat(m.p.x, m.p.y, 2.2, true, .8); Sfx.hit("squelch_big", m.p)
 		for o: Mon in near(m.p, 2.6): if o != m and not o.dead and o.kind != "part": hurt(o, 40, Vector3(o.p.x - m.p.x, .3, o.p.y - m.p.y).normalized(), Vector3(o.p.x, 1, o.p.y), "blast")
@@ -680,7 +842,8 @@ func blast(p: Vector2, r: float, dmg: float, own := true, look := true) -> void:
 	g.props_blast(p, r)
 func render(lib: Lib, cam: Vector3) -> void:
 	for m in mons:
-		if m.kind == "part" or absf(m.p.x - cam.x) + absf(m.p.y - cam.z) > (38 if not g.chase.on else 90): continue
+		if g.made.on and g.made.stack.open < 40 and m.p.distance_to(g.made.stack.way.get("o", m.p)) > g.made.stack.open and m.via.is_empty() and m.low < 1: continue
+		if m.kind == "part" or m.state == "man" or absf(m.p.x - cam.x) + absf(m.p.y - cam.z) > (38 if not g.chase.on else 90): continue
 		var f := 0.0
 		match m.state:
 			"unfold": f = Lib.frame("two", m.t)
@@ -697,4 +860,4 @@ func render(lib: Lib, cam: Vector3) -> void:
 		lib.put(m.lib, m.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range, xf(m), f, m.mask, m.flash * .5 + (.2 + .2 * sin(m.t * 15) if m.state == "reel" else 0.0), m.ice if m.ice > 0 else (-.5 if m.burn > 0 else 0.0), clampf(1 - m.hp / m.top, 0, 1) * .75, m.hue)
 	for c in dead:
 		if absf(c.p.x - cam.x) + absf(c.p.y - cam.z) > 38: continue
-		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0.0 if g.level == null or not g.level.pool(c.p) else maxf(-Rooms.DEEP, lerpf(-Rooms.DEEP, -.3, g.level.full)), c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue, clampf((c.age - STAY) / GOES, 0, 1))
+		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0.0 if g.level == null else -g.level.low(c.p) if not g.level.pool(c.p) else maxf(-Rooms.DEEP, lerpf(-Rooms.DEEP, -.3, g.level.full)), c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue, clampf((c.age - STAY) / GOES, 0, 1))

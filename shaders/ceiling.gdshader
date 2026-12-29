@@ -3,11 +3,14 @@ render_mode cull_disabled;
 uniform vec3 tint : source_color = vec3(0.2);
 uniform vec3 lamp : source_color = vec3(1.0);
 uniform int style = 0;
+uniform sampler2D wells : filter_linear, repeat_disable; // where a staircase comes through
+uniform bool holed = false;
 varying vec3 wp;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
+	if (holed && texture(wells, wp.xz / 80.0).r > 0.5) discard;
 	vec2 p = wp.xz; float size = style == 2 ? 1.0 : 2.0;
 	vec2 g = abs(fract(p / size) - 0.5) * size; float edge = size * 0.5 - max(g.x, g.y);
 	float seam = smoothstep(0.03, 0.012, edge); float n = noise(p * 0.7) * 0.6 + noise(p * 3.1) * 0.4; float grain = noise(p * 26.0);

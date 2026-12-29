@@ -41,6 +41,7 @@ var plates: Array[MeshInstance3D] = []
 var falls: Image
 var guns: Array = []
 var torch := SpotLight3D.new()
+var lit := true # the light is switched on
 var W: Array[Transform3D] = []
 func setup(game: Node) -> void:
 	g = game; lib = g.lib.kinds.marine
@@ -78,9 +79,11 @@ func give(id: String, n: int) -> void:
 const MEND := .45
 var calm := 0.0
 var hurt_from := Vector2()
+func switch_light() -> void: lit = not lit; Sfx.play("it_ui_tick", -4, .7 if lit else .5); g.ui.say("Light on" if lit else "Light off", .8)
 func hurt(d: float, from: Vector2, soft := false) -> void:
 	if hp > 0 and dash > 0 and not soft and d > 0: g.deeds.add("echo")
 	if hp <= 0 or dash > 0 or not exe.is_empty() or air > 0 or g.god: return
+	if g.made.on and g.level.stacked and not soft and absf(g.high() - g.level.climb(from)) > 1.6: return # they are a storey apart
 	calm = 0; hurt_from = from
 	if rage > 0: d *= .35
 	d = g.items.guard(d * g.pain * g.opt.hard, from, soft)
@@ -94,7 +97,8 @@ func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
 	flash = maxf(0, flash - d * 6); hurt_t = maxf(0, hurt_t - d * 1.4); cd -= d; dash_cd -= d; nade_cd -= d; kick = lerpf(kick, 0, minf(1, d * 13))
 	if hp <= 0: fall = minf(1, fall + d * 1.2); return
 	calm += d; if calm > 5 and hp < top * MEND: hp = minf(top * MEND, hp + 1.5 * d)
-	var lv: Level = g.level
+	var lv: Level = g.level; if g.made.on: var q: float = g.made.tale.drag(); move *= q; if q < .8: fire = false; throw = false
+	if g.made.on and g.made.stack.riding(): move = Vector2(); evade = false; push = Vector2(); v = Vector2()
 	slam_cd = maxf(0, slam_cd - d); snare = maxf(0, snare - d); fist_t += d; bare_t = maxf(0, bare_t - d)
 	if rage > 0:
 		rage -= d; fury = maxf(0, rage / (RAGE + g.ups.temper))
@@ -105,8 +109,8 @@ func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
 		if air <= 0: air = 0; land = .3; bare_t = .3; g.items.slam(p); st().draw = -.25
 	land = maxf(0, land - d)
 	if evade and dash_cd <= 0 and air <= 0 and move != Vector2(): snare = 0; dash = .2; dash_cd = (.65 if wear == "echo" else 1.1) * pow(.9, g.ups.lungs); push = move.normalized() * 17; Sfx.play("dash", -8); g.items.dashed()
-	dash = maxf(0, dash - d); sink = move_toward(sink, lv.low(p), d * 5)
-	var sp := speed * (float(w().get("slow", 1.0)) if fire and rage <= 0 else 1.0) * (1.35 if rage > 0 else 1.0) * (.5 if snare > 0 and dash <= 0 else 1.0) * (.25 if land > 0 else 1.0) * (.68 if sink > .3 and lv.full > .3 else 1.0)
+	dash = maxf(0, dash - d); sink = move_toward(sink, lv.low(p), d * 5) if not g.made.on or not g.made.stack.riding() else sink
+	var sp := speed * (float(w().get("slow", 1.0)) if fire and rage <= 0 else 1.0) * (1.35 if rage > 0 else 1.0) * (.5 if snare > 0 and dash <= 0 else 1.0) * (.25 if land > 0 else 1.0) * (.68 if sink > .3 and lv.wade(p) else 1.0)
 	v = v.lerp(move * sp, minf(1, d * 14))
 	p += (v + push) * d; push *= exp(-9 * d)
 	p = g.props_push(lv.slide(p, R), R)
@@ -183,7 +187,7 @@ func prey() -> Horde.Mon:
 	var best: Horde.Mon = null; var bd := 3.6
 	for m: Horde.Mon in g.horde.mons:
 		var l: float = m.p.distance_to(p) - m.k.r
-		if not m.dead and m.state == "reel" and l < bd and g.level.sees(p, m.p): bd = l; best = m
+		if not m.dead and not m.ally and m.state == "reel" and l < bd and g.level.sees(p, m.p): bd = l; best = m
 	return best
 func use_glory() -> void:
 	if hp <= 0 or not exe.is_empty() or air > 0: return
@@ -390,7 +394,7 @@ func render() -> void:
 		if guns[cur].size() > 1: s.since = s.sides[i]
 		n.transform = sp * hold(i) * Transform3D(Basis.from_scale(Vector3.ONE * n.get_meta("k")), Vector3()); Arms.move(n, w().id, s, dt); s.since = was
 	show_gear(x, dead or fps); dt = 0
-	torch.position = Vector3(p.x + aim.x * .35, 1.75, p.y + aim.y * .35); torch.rotation = Vector3(-.13, yaw + PI, 0); torch.visible = not dead
+	torch.position = Vector3(p.x + aim.x * .35, 1.75, p.y + aim.y * .35); torch.rotation = Vector3(-.13, yaw + PI, 0); torch.visible = not dead and lit
 	if g.seen() > 0: torch.rotation = Vector3(g.look.y - .04, g.look.x + PI, 0)
 	if fps: var f: Vector2 = g.ahead() * (.95 - wall * .7); torch.position = g.cam.position + Vector3(f.x, .12, f.y)
 	var glare := 1.0 # he dips the light when a friend is right in front of him

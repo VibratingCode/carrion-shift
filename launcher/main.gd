@@ -5,9 +5,9 @@ const DIM := Color(.66, .58, .53)
 const GOLD := Color(.97, .77, .26)
 const LIST := "https://github.com/VibratingCode/carrion-shift/releases/latest/download/versions.json"
 const FILES := "https://github.com/VibratingCode/carrion-shift/releases/download/"
-const BUILD := 4 # raise this with every change to the launcher, or nobody gets it
+const BUILD := 5 # raise this with every change to the launcher, or nobody gets it
 const PARTS := {data = ".pck", engine = ".exe"}
-const PICS := {v4 = "store", v5 = "crew", v6 = "loadout", v7 = "campaign", v8 = "v8", v9 = "v9", v10 = "v10", v11 = "v11", v12 = "v12", v13 = "v13", v14 = "v14", v15 = "v15"}
+const PICS := {v4 = "store", v5 = "crew", v6 = "loadout", v7 = "campaign", v8 = "v8", v9 = "v9", v10 = "v10", v11 = "v11", v12 = "v12", v13 = "v13", v14 = "v14", v15 = "v15", v16 = "v16"}
 const LOOK := 2.0 # seconds between looks in the folder
 const ASK := 600.0 # and between looks on the internet
 var store: Store
@@ -22,6 +22,7 @@ var notes := Label.new()
 var line := Label.new()
 var go: Slab
 var drop: Slab
+var edit: Slab
 var bar := ColorRect.new()
 var web := HTTPRequest.new()
 var pick := "latest"
@@ -44,13 +45,15 @@ func _ready() -> void:
 	pic.position = Vector2(462, 142); pic.size = Vector2(698, 330); pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED; pic.clip_contents = true; add_child(pic)
 	var sh := ColorRect.new(); sh.color = Color(.03, .02, .02, .93); sh.position = Vector2(462, 392); sh.size = Vector2(698, 200); add_child(sh)
 	name_ = text(self, "", 40, Vector2(484, 398), big); when = text(self, "", 19, Vector2(700, 418)); when.modulate = DIM; when.size.x = 438; when.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	notes = text(self, "", 19, Vector2(486, 452)); notes.size = Vector2(654, 134); notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; notes.modulate = Color(BONE, .88)
+	var ns := ScrollContainer.new(); ns.position = Vector2(486, 452); ns.size = Vector2(664, 136); ns.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; add_child(ns); notes = text(ns, "", 19, Vector2()); notes.size_flags_horizontal = 3; notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; notes.modulate = Color(BONE, .88)
 	var back := ColorRect.new(); back.color = Color(0, 0, 0, .7); back.position = Vector2(462, 594); back.size = Vector2(698, 6); add_child(back); bar.color = Color(.78, .07, .05); bar.position = back.position; bar.size = Vector2(0, 6); add_child(bar)
 	go = slab(self, "Play", press, 34, 66); go.position = Vector2(462, 608); go.size = Vector2(440, 66); drop = slab(self, "Remove", remove, 24, 66); drop.position = Vector2(914, 608); drop.size = Vector2(246, 66); drop.tone = "ui_back"
+	edit = slab(self, "Map maker", draw_maps, 24, 66); edit.position = Vector2(724, 608); edit.size = Vector2(246, 66)
 	line = text(self, "", 18, Vector2(462, 682)); line.modulate = DIM; line.size.x = 698
 	web.use_threads = true; web.max_redirects = 8; web.accept_gzip = false; add_child(web)
 	var mine := text(self, "Launcher %d" % BUILD, 16, Vector2(48, 684)); mine.modulate = Color(DIM, .7)
 	fill(); go.grab_focus(); if arg.has("test"): test(); return
+	if arg.has("test_maker"): arg.test = ""; test_maker(); return
 	if arg.has("once"): await settle()
 	else: settle()
 	await look_up()
@@ -67,6 +70,7 @@ func slab(p: Node, t: String, f: Callable, s := 26, h := 58.0) -> Slab:
 	var b := Slab.new(t, s, h); b.cap.add_theme_font_override("font", big); b.val.add_theme_font_size_override("font_size", 18); b.val.modulate = GOLD; b.pressed.connect(f); p.add_child(b); return b
 func size_of(n: float) -> String: return "%.0f MB" % (n / 1e6) if n >= 1e7 else "%.1f MB" % (n / 1e6) if n >= 1e5 else "%d KB" % ceili(n / 1000)
 func fill() -> void:
+	store.furnish(OS.get_executable_path())
 	var held := get_viewport().gui_get_focus_owner(); var on: String = by.find_key(held) if held and held in by.values() else ""
 	for c in rows.get_children(): rows.remove_child(c); c.queue_free()
 	by.clear(); row("latest", "Always the newest"); for i in range(store.all.size() - 1, -1, -1): row(store.all[i].id, store.all[i].id + "  " + store.all[i].title)
@@ -80,9 +84,9 @@ func choose(id: String) -> void:
 	pick = id; sure = false; store.prefs.pick = id; store.keep(); show_()
 func show_() -> void:
 	for id: String in by: by[id].bg.material.set_shader_parameter("on", 1.0 if id == pick else 0.0); by[id].cap.modulate = Color.WHITE if id == pick else Color(1, 1, 1, .72)
-	var v := store.find(pick); drop.visible = not v.is_empty() and store.has(v.id) and online.has(v.id); drop.cap.text = "Sure?" if sure else "Remove"; go.size.x = 440 if drop.visible else 698
+	var v := store.find(pick); drop.visible = not v.is_empty() and store.has(v.id) and online.has(v.id); drop.cap.text = "Sure?" if sure else "Remove"; edit.visible = not v.is_empty() and store.has(v.id) and Store.edits(v.id); drop.size.x = 178 if edit.visible else 246; drop.position.x = 1160 - drop.size.x; edit.position.x = (drop.position.x if drop.visible else 1172.0) - 12 - edit.size.x; go.size.x = (edit.position.x if edit.visible else drop.position.x if drop.visible else 1172.0) - 12 - go.position.x
 	if v.is_empty(): name_.text = "Nothing here yet"; when.text = ""; notes.text = "The launcher needs the internet once, to fetch the game."; go.cap.text = "Try again"; go.val.text = ""; pic.texture = load("res://pics/title.jpg"); return
-	name_.text = v.id + "  " + v.title; when.text = v.date; notes.text = "\n".join(v.notes.map(func(s: Variant) -> String: return "•  " + str(s))); var shot := store.picture(v.id); pic.texture = shot if shot else load("res://pics/%s.jpg" % PICS.get(v.id, "title"))
+	name_.text = v.id + "  " + v.title; when.text = v.date; (notes.get_parent() as ScrollContainer).scroll_vertical = 0; notes.text = "\n".join(v.notes.map(func(s: Variant) -> String: return "•  " + str(s))); var shot := store.picture(v.id); pic.texture = shot if shot else load("res://pics/%s.jpg" % PICS.get(v.id, "title"))
 	go.cap.text = "Play" if store.has(v.id) else "Update and play" if store.plan(v.id).get("from", "") != "" else "Download and play"; go.val.text = "" if store.has(v.id) else size_of(store.plan(v.id).get("size", 0.0))
 func fetch(url: String, to := "", limit := 0.0) -> Array:
 	web.download_file = to; web.timeout = 12.0 if to == "" else limit
@@ -122,6 +126,14 @@ func play(id: String) -> void:
 	var exe := store.engine(id, OS.get_executable_path()); var pid := OS.create_process(exe, arg.get("game", "").split(" ", false)) if exe != "" else -1
 	if pid < 0: busy = false; line.text = "%s would not start." % id; show_(); return
 	store.prefs.last = id; store.keep(); arg.pid = str(pid); if arg.has("test"): busy = false; show_(); return
+	await get_tree().create_timer(1.2).timeout; get_tree().quit()
+## The map maker of the newest version. It stands in the launcher's own folder, and so do the maps.
+func draw_maps() -> void:
+	if busy: return
+	if not store.furnish(OS.get_executable_path()) and not FileAccess.file_exists(store.editor()): line.text = "The map maker could not be put in this folder."; return
+	busy = true; line.text = "Starting the map maker"; await get_tree().create_timer(.15).timeout; var pid := OS.create_process(store.editor(), arg.get("maker", "").split(" ", false)); busy = false
+	if pid < 0: line.text = "The map maker would not start."; return
+	arg.pid = str(pid); if arg.has("test"): return
 	await get_tree().create_timer(1.2).timeout; get_tree().quit()
 ## Only versions that can be fetched again can be removed.
 func remove() -> void:
@@ -214,6 +226,13 @@ func tap(b: int) -> void:
 func gone(pid: int) -> bool:
 	for k in 60: if OS.is_process_running(pid): await get_tree().create_timer(.4).timeout
 	return not OS.is_process_running(pid)
+## Starts with v15 and somebody's map on disk, and a server that offers v16.
+func test_maker() -> void:
+	var map := store.root + "/maps/mine.json"; tell("v15 has no map maker", not edit.visible and not FileAccess.file_exists(store.editor())); await look_up(); tell("v16 comes as an update", store.plan("v16").get("from", "") == "v15", size_of(store.plan("v16").size))
+	choose("v16"); tell("no button before it is here", not edit.visible); await get_it("v16"); tell("v16 is in", store.has("v16"), line.text); tell("the map maker stands next to the launcher", FileAccess.file_exists(store.editor()) and FileAccess.get_sha256(store.root + "/" + Store.EDITOR + ".pck") == store.find("v16").sha256 and edit.visible); await snap("la_maker")
+	await draw_maps(); await get_tree().create_timer(3).timeout; tell("it opens", OS.is_process_running(int(arg.pid))); tell("and closes", await gone(int(arg.pid))); tell("it keeps its maps there", DirAccess.dir_exists_absolute(store.root + "/maps/campaigns")); tell("nobody's map is touched", FileAccess.get_file_as_string(map) == "mine")
+	var was := FileAccess.get_modified_time(store.root + "/" + Store.EDITOR + ".pck"); var again := Store.new(store.root); tell("remembers it", again.prefs.maker == "v16" and again.furnish(OS.get_executable_path()) and FileAccess.get_modified_time(store.root + "/" + Store.EDITOR + ".pck") == was)
+	choose("v15"); tell("old versions have no button", not edit.visible); await press(); tell("v15 still starts", await gone(int(arg.pid))); choose("v16"); await press(); tell("v16 starts", await gone(int(arg.pid))); print("PART OK launcher maker"); get_tree().quit()
 ## Starts with only v5 on disk and a server that offers v5 to v7.
 func test() -> void:
 	tell("finds what is installed", store.has("v5") and store.all.size() == 1); var list: String = arg.list; arg.list = "http://127.0.0.1:9/none"; await look_up(); tell("offline still plays", store.find("latest").id == "v5" and go.cap.text == "Play" and not drop.visible, line.text); await snap("la_offline")

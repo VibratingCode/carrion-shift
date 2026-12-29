@@ -45,7 +45,7 @@ func setup(game: Node) -> void:
 	for i in 4:
 		var s := Label.new(); s.text = str(i + 1); s.horizontal_alignment = 1; s.set_anchors_preset(3); s.position = Vector2(-28 - (4 - i) * 31, -36); s.size = Vector2(27, 26); s.add_theme_font_size_override("font_size", 17); hud.add_child(s); slots.append(s)
 	kit.set_anchors_preset(2); kit.position = Vector2(352, -112); kit.mouse_filter = 2; kit.draw.connect(draw_kit); hud.add_child(kit)
-	label("msg", hud, "", 74, 5, Vector2(-700, 150), big).horizontal_alignment = 1; l.msg.size.x = 1400
+	label("msg", hud, "", 74, 5, Vector2(-700, 150), big).horizontal_alignment = 1; l.msg.size.x = 1400; l.msg.autowrap_mode = TextServer.AUTOWRAP_WORD
 	label("combo", hud, "", 38, 5, Vector2(-300, 80), big).horizontal_alignment = 1; l.combo.size.x = 600; l.combo.modulate = Color(1, .32, .2)
 	label("boss", hud, "The Matriarch", 28, 5, Vector2(-300, 18), big).horizontal_alignment = 1; l.boss.size.x = 600
 	label("card", hud, "", 104, 8, Vector2(-900, -190), big).horizontal_alignment = 1; l.card.size.x = 1800; label("cardn", hud, "", 26, 8, Vector2(-900, -66)).horizontal_alignment = 1; l.cardn.size.x = 1800; l.cardn.modulate = GOLD; l.card.modulate.a = 0; l.cardn.modulate.a = 0
@@ -89,9 +89,9 @@ func plate(c: Control, w: float, h: float, solid := .94) -> Control:
 	dim(c, .55); var r := Slab.pane(Slab.PLATE); r.material.set_shader_parameter("solid", solid); r.set_anchors_preset(8); r.position = Vector2(-w, -h) / 2; r.size = Vector2(w, h); c.add_child(r); return r
 func make_boxes() -> void:
 	var q := box(plate(pause, 560, 540), 10); q.position = Vector2(60, 56); q.custom_minimum_size.x = 440; pause.set_meta("box", q)
-	head(q, "Paused"); l.res = slab(q, "Resume", func() -> void: g.set_pause(false)); l.psave = slab(q, "Save game", func() -> void: want = "save"; open_sub(files)); slab(q, "Options", func() -> void: open_opts()); slab(q, "Quit to title", func() -> void: wipe(); g.to_title())
+	head(q, "Paused"); l.res = slab(q, "Resume", func() -> void: g.set_pause(false)); l.psave = slab(q, "Save game", func() -> void: want = "save"; open_sub(files)); slab(q, "Options", func() -> void: open_opts()); l.pquit = slab(q, "Quit to title", func() -> void: wipe(); g.to_title())
 	var o := box(plate(over, 680, 520), 10); o.position = Vector2(60, 56); o.custom_minimum_size.x = 560; over.set_meta("box", o)
-	l.endt = head(o, ""); l.endt.material = Slab.skin(Slab.LOGO); l.endp = Label.new(); l.endp.add_theme_font_size_override("font_size", 26); l.endp.custom_minimum_size.y = 118; o.add_child(l.endp); l.again = slab(o, "Try again", func() -> void: wipe(); g.retry()); slab(o, "Quit to title", func() -> void: wipe(); g.to_title())
+	l.endt = head(o, ""); l.endt.material = Slab.skin(Slab.LOGO); l.endp = Label.new(); l.endp.add_theme_font_size_override("font_size", 26); l.endp.custom_minimum_size.y = 118; o.add_child(l.endp); l.again = slab(o, "Try again", func() -> void: wipe(); g.retry()); l.equit = slab(o, "Quit to title", func() -> void: wipe(); g.to_title())
 ## ---------- choosing a game, and save slots ----------
 var want := "load" # what a click on a slot does: load, save or new
 var chosen := ""
@@ -304,8 +304,8 @@ func make_opts() -> void:
 	var ht := Label.new(); ht.add_theme_font_size_override("font_size", 22); ht.modulate = Color(BONE, .85); hd.add_child(ht); sets.append(func() -> void: ht.text = "%s\nHow hard they hit you, your crew and your walls changes at once. How much they can take\nchanges for the ones that have not arrived yet. 90%% is where the game starts." % mood_of(g.opt.hard))
 	l.back = slab(r, "Back", func() -> void: close_opts(), 28, 56, 240); l.back.position = Vector2(62, 712); l.back.size = Vector2(240, 56); l.back.tone = "ui_back"; label("optk", r, "", 19, 0, Vector2(330, 727)).modulate = DIM
 var help := Control.new()
-const KEYS := [["WASD", "Move"], ["Mouse", "Aim"], ["Left click", "Fire"], ["Right click", "Grenade"], ["Space", "Dash"], ["Shift", "Ground slam"], ["F", "Glory kill, beside a staggered monster"], ["C", "Rage, when the meter is full"], ["Q", "Use artifact"], ["E, R", "Place turret, change turret"], ["V", "Change view"], ["1 to 4, wheel", "Choose a weapon"], ["B and T", "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
-const PADS := [["Left stick", "Move"], ["Right stick", "Aim"], ["RT", "Fire"], ["LT", "Grenade"], ["LB", "Dash"], ["RB", "Next weapon"], ["A", "Ground slam, or glory kill when one is staggered"], ["Y", "Rage, when the meter is full"], ["B", "Use artifact"], ["X, View", "Place turret, change turret"], ["Click L stick", "Change view"], ["D-pad", "Weapon class"], ["View, click R stick", "Build, and crew orders, in Holdout"], ["Start", "Pause"]]
+const KEYS := [["WASD", "Move"], ["Mouse", "Aim"], ["Left click", "Fire"], ["Right click", "Grenade"], ["Space", "Dash"], ["Shift", "Ground slam"], ["F", "Glory kill, beside a staggered monster"], ["C", "Rage, when the meter is full"], ["Q", "Use artifact"], ["E, R", "Place turret, change turret"], ["V", "Change view"], ["L", "Flashlight on or off"], ["Hold Ctrl", "Sneak, in handmade maps"], ["1 to 4, wheel", "Choose a weapon"], ["B and T", "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
+const PADS := [["Left stick", "Move"], ["Right stick", "Aim"], ["RT", "Fire"], ["LT", "Grenade"], ["LB", "Dash"], ["RB", "Next weapon"], ["A", "Ground slam, or glory kill when one is staggered"], ["Y", "Rage, when the meter is full"], ["B", "Use artifact"], ["X, View", "Place turret, change turret"], ["Click L stick", "Change view"], ["Click R stick", "Flashlight on or off"], ["D-pad", "Weapon class"], ["View, click R stick", "Build, and crew orders, in Holdout"], ["Start", "Pause"]]
 func draw_help() -> void:
 	var L: Array = PADS if g.pad else KEYS
 	for i in L.size():
@@ -488,13 +488,14 @@ func draw_marks() -> void:
 	for m: Horde.Mon in g.horde.mons: if m.state == "call" and not m.dead: bubble(Vector3(m.p.x, 2.35, m.p.y), "Staff to this aisle, please" if m.t > .2 else "...")
 	if g.camp.on: draw_camp()
 	g.trip.draw(self)
+	if g.made.on and g.made.tale: g.made.tale.draw(self)
 	for q: Dictionary in g.bosses.masks: if q.p.distance_to(g.player.p) < 16: bubble(Vector3(q.p.x, 2.25, q.p.y), q.line)
 	if g.chase.on:
 		var c: Vector2 = marks.size / 2; var h: float = g.chase.heat; marks.draw_arc(c, 34, PI * .75, PI * .75 + PI * .5 * h, 24, Color(1, .75 - .65 * h, .15 * (1 - h), .9), 5, true); marks.draw_arc(c, 34, PI * .25, PI * .25 - PI * .5 * (1 - g.chase.big / 9.0), 24, Color(BONE, .75 if g.chase.big <= 0 else .3), 5, true)
 	if g.seen() > 0 and g.player.hurt_t > .02: # where that came from
 		var f: Vector2 = g.ahead(); var u: Vector2 = (g.player.hurt_from - g.player.p).normalized(); var a := f.angle_to(u) - PI / 2; marks.draw_arc(marks.size / 2, 150, a - .32, a + .32, 20, Color(.95, .08, .04, clampf(g.player.hurt_t * 2.2, 0, .9)), 9, true)
 	var near_: Horde.Mon = g.player.prey()
-	if g.idx == 5 and not g.night:
+	if g.idx == 5 and not g.night and not g.made.on:
 		for m: Horde.Mon in g.horde.mons: if m.stare and not m.mad and m.p.distance_to(g.player.p) < 4: bubble(Vector3(m.p.x, 2.7, m.p.y), ["May I help you?", "Did you find everything?", "Have a lovely day.", "Follow the arrows."][m.get_instance_id() % 4])
 	for m: Horde.Mon in g.horde.mons:
 		if m.dead or m.state != "reel": continue
@@ -550,7 +551,7 @@ func draw_map() -> void:
 		var q := (p - o) * k
 		if stick: q = q.clamp(Vector2(-R, -R), Vector2(R, R))
 		if absf(q.x) <= R and absf(q.y) <= R: map.draw_rect(Rect2(q - Vector2(s, s) / 2, Vector2(s, s)), c)
-	for m: Horde.Mon in g.horde.mons: if m.low < 1.6: dot.call(m.p, 9.0 if m.kind == "nest" else 3.0, Color(1, .55, .1) if m.kind == "nest" else Color(1, .15, .1), m.kind == "nest")
+	for m: Horde.Mon in g.horde.mons: if not m.sunk(): dot.call(m.p, 9.0 if m.kind == "nest" else 3.0, Color(.3, 1, .4) if m.ally else Color(1, .55, .1) if m.kind == "nest" else Color(1, .15, .1), m.kind == "nest")
 	for a: Array in g.finds: dot.call(a[0], 8.0, GOLD, true)
 	if g.camp.on: dot.call(g.camp.c, 8.0, GOLD, true)
 	for q: Dictionary in g.camp.crew: dot.call(q.p, 4.0, Color(.3, .9, .5))

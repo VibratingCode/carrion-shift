@@ -93,7 +93,7 @@ func fell(m: Horde.Mon) -> void:
 	spots.clear(); rays.clear(); masks.clear(); fires.clear()
 	for o: Horde.Mon in g.horde.mons.duplicate():
 		if o.kind == "part": o.dead = true
-		elif o != m and not o.dead: g.horde.hurt(o, 9999, Vector3(randfn(0, 1), .4, randfn(0, 1)).normalized(), v3(o.p, 1), "blast")
+		elif o != m and not o.dead and (not g.made.on or o.p.distance_to(m.p) < 16): g.horde.hurt(o, 9999, Vector3(randfn(0, 1), .4, randfn(0, 1)).normalized(), v3(o.p, 1), "blast")
 	for k in 14: g.drop("cash", m.p + Vector2(randfn(0, 1.5), randfn(0, 1.5)), int(m.k.cash / 14.0))
 	for k in 2: g.drop("med", m.p + Vector2(randfn(0, 2), randfn(0, 2)), 30); g.drop("ammo", m.p + Vector2(randfn(0, 2), randfn(0, 2)), 1)
 	if locked: g.level.unshut(); g.clutter = -1

@@ -164,6 +164,71 @@ func reset(l: Level) -> void:
 	for i in walls.instance_count: walls.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * .0001), Vector3(0, -50, 0)))
 	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE
 	painter.queue_redraw(); vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+## Every floor of a map has a sheet of its own for what gets spilt on it.
+var pages := {}
+var page_at := 0
+func turn_to(i: int) -> void:
+	if i == page_at:
+		return
+	pages[page_at] = [vp, painter]
+	if not pages.has(i):
+		var v := SubViewport.new()
+		v.size = Vector2i(px, px)
+		v.disable_3d = true
+		v.transparent_bg = true
+		v.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		v.render_target_clear_mode = SubViewport.CLEAR_MODE_NEVER
+		add_child(v)
+		var q := Painter.new()
+		q.tex = painter.tex
+		q.material = painter.material
+		v.add_child(q)
+		pages[i] = [v, q]
+	vp = pages[i][0]
+	painter = pages[i][1]
+	page_at = i
+func one_page() -> void:
+	if pages.is_empty():
+		page_at = 0
+		return
+	pages[page_at] = [vp, painter]
+	var keep: int = pages.keys()[0]
+	for i: int in pages:
+		if i != keep:
+			pages[i][0].queue_free()
+	vp = pages[keep][0]
+	painter = pages[keep][1]
+	pages.clear()
+	page_at = 0
+## The floors have changed places by this much: what lies and flies about goes along.
+func shift(dy: float) -> void:
+	land.clear()
+	for b: Bits in [meat, guts, brass]:
+		b.live.clear()
+		lift_(b.mm, b.cap, dy, -45.0, 90.0)
+	lift_(walls, walls.instance_count, dy, -45.0, 90.0)
+	for l in limbs:
+		l.pos.y += dy
+		l.rest = true
+	for p: Pool in [smoke, mix, glow, fire]:
+		for i in mini(260, p.cap):
+			var k := posmod(p.at - i, p.cap)
+			var x := p.mm.get_instance_transform(k)
+			x.basis.x.y += dy
+			p.mm.set_instance_transform(k, x)
+	for e: Array in lights:
+		e[0].position.y += dy
+static func lift_(mm: MultiMesh, n: int, dy: float, from: float, to: float) -> void:
+	for i in n:
+		var x := mm.get_instance_transform(i)
+		if x.origin.y > from and x.origin.y < to:
+			x.origin.y += dy
+			mm.set_instance_transform(i, x)
+## What lies on the floor above is out of sight until that floor is.
+func park(away: bool, tall: float) -> void:
+	for b: Bits in [meat, guts, brass]:
+		lift_(b.mm, b.cap, 500.0 if away else -500.0, tall - 1.0 if away else 400.0, 90.0 if away else 900.0)
+	lift_(walls, walls.instance_count, 500.0 if away else -500.0, tall - 1.0 if away else 400.0, 90.0 if away else 900.0)
 func spawn(p: Pool, pos: Vector3, vel: Vector3, size: float, life: float, col: Color, shape := 0.0, stretch := 0.0, grav := 0.0, drag := 0.0, grow := 0.0, power := 0.0) -> void:
 	p.at = (p.at + 1) % p.cap
 	if wind > 0 and p != glow: vel.z -= wind
@@ -269,6 +334,7 @@ func tick(d: float, lib: Lib, cam: Vector3) -> void:
 			if wind > 0 and np.z < 2: q.live.erase(i); q.mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * .0001), Vector3(0, -50, 0))); continue
 			if level.solid(np.x, np.z): v.x *= -.4; v.z *= -.4; np.x = p.x; np.z = p.z
 			var flr: float = s[5] * (.45 if q != brass else .02)
+			if not level.flights.is_empty(): flr += level.climb(Vector2(np.x, np.z))
 			if np.y < flr:
 				np.y = flr
 				if s[6] > 0 and v.y < -1.5: splat(np.x, np.z, s[5] * randf_range(1.5, 3), s[6] == 2, .6)
@@ -291,6 +357,7 @@ func tick(d: float, lib: Lib, cam: Vector3) -> void:
 			l.drip -= d
 			if l.drip < 0 and l.tint <= 0: l.drip = .035; spray(np, Vector3(), 2, 1.2, l.ichor, .6, .035)
 			var fl := .09 * l.size
+			if not level.flights.is_empty(): fl += level.climb(Vector2(np.x, np.z))
 			if np.y < fl:
 				np.y = fl
 				if l.vel.y < -1.4: splat(np.x, np.z, .2 * l.size, l.ichor, .6); l.vel = Vector3(l.vel.x * .55, -l.vel.y * .3, l.vel.z * .55); l.spin *= .55

@@ -38,8 +38,21 @@ func setup(open: PackedByteArray, n: int) -> void:
 	while h < q.size():
 		var k := q[h]; h += 1
 		for i in 8: var o := link[k * 8 + i]; if o >= 0 and room[o] == 9 and room[k] < 4: room[o] = room[k] + 1; q.append(o)
+## Lines nobody steps over: every link that crosses one is cut.
+func fence(rails: Array) -> void:
+	for r: Array in rails:
+		var a: Vector2 = r[0]
+		var b: Vector2 = r[1]
+		for y in range(maxi(1, int(minf(a.y, b.y)) - 2), mini(M - 1, int(maxf(a.y, b.y)) + 3)):
+			for x in range(maxi(1, int(minf(a.x, b.x)) - 2), mini(M - 1, int(maxf(a.x, b.x)) + 3)):
+				var k := x + y * M
+				for i in 8:
+					var o := link[k * 8 + i]
+					if o >= 0 and Geometry2D.segment_intersects_segment(mid(k), mid(o), a, b) != null:
+						link[k * 8 + i] = -1
+						room[k] = 0
 ## Things standing about: [centre, radius, how much of a nuisance]
-func clutter(things: Array) -> void:
+func clutter(things: Array, bad := PackedByteArray()) -> void:
 	var e := PackedInt32Array(); e.resize(M * M)
 	for t: Array in things:
 		var p: Vector2 = t[0]; var r: float = t[1] + .5
@@ -47,6 +60,7 @@ func clutter(things: Array) -> void:
 			var l := Vector2(x + .5, y + .5).distance_to(p); var k := x + y * M
 			if l < r: e[k] = 120 if e[k] > 0 else maxi(e[k], t[2])
 			if l < r + .45 and room[k] == 0: e[k] = 120 # a squeeze between this and a wall
+	if not bad.is_empty(): for y in M: for x in M: if bad[x / 2 + y / 2 * (M / 2)]: e[x + y * M] = 300 # fire, acid and holes: any other way is better
 	extra = e; dirty = true
 ## Call every frame. Starts a new solve when he has moved a tile or turned well away.
 func track(p: Vector2, aim: Vector2) -> void:
@@ -70,16 +84,16 @@ func solve(p: Vector2, aim: Vector2, ex: PackedInt32Array, to: Vector2) -> void:
 ## Dijkstra with buckets: whole-number costs, so no sorting is needed.
 func spread(c: int, near: PackedInt32Array, ex: PackedInt32Array) -> Field:
 	var f := Field.new(); var dist := PackedInt32Array(); var next := PackedInt32Array(); dist.resize(M * M); dist.fill(FAR); next.resize(M * M); next.fill(-1)
-	var B: Array[PackedInt32Array] = []; B.resize(256); dist[c] = 0; B[0] = PackedInt32Array([c]); var left := 1; var e := 0
+	var B: Array[PackedInt32Array] = []; B.resize(512); dist[c] = 0; B[0] = PackedInt32Array([c]); var left := 1; var e := 0
 	while left > 0:
-		var list := B[e & 255]
+		var list := B[e & 511]
 		if list.is_empty(): e += 1; continue
-		B[e & 255] = PackedInt32Array(); left -= list.size()
+		B[e & 511] = PackedInt32Array(); left -= list.size()
 		for k in list:
 			if dist[k] != e: continue
 			for i in 8:
 				var o := link[k * 8 + i]
 				if o < 0: continue
 				var n := e + (10 if i < 4 else 14) + near[room[o]] + ex[o]
-				if n < dist[o]: dist[o] = n; next[o] = k; B[n & 255].append(o); left += 1
+				if n < dist[o]: dist[o] = n; next[o] = k; B[n & 511].append(o); left += 1
 	f.dist = dist; f.next = next; return f

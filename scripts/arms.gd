@@ -108,7 +108,7 @@ static func shelf_get(key: String) -> Node3D:
 	if n: for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false): if m.has_meta("fin"): m.material_override = Smith.fin(m.get_meta("fin"))
 	return n
 static func shelf_put(key: String, n: Node3D) -> void:
-	if DisplayServer.get_name() == "headless": return
+	if DisplayServer.get_name() == "headless" or FileAccess.file_exists(shelf() + "/" + key + ".scn"): return
 	var ids := {}; for k: String in Forge.mats: ids[Forge.mats[k]] = k
 	for k: String in Smith.fins: ids[Smith.fins[k]] = k
 	var c := n.duplicate() as Node3D

@@ -37,6 +37,12 @@ Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/lat
 | ![The pool rooms](docs/pool-rooms.jpg) | ![The Landlord](docs/landlord.jpg) |
 | ![The crew screen](docs/crew.jpg) | ![The campaign](docs/campaign.jpg) |
 
+## Map maker
+
+`Carrion Shift Map Maker.exe` stands next to the launcher from v16 on, and the launcher has a button for it. Draw a map, press Play to walk into it, press F5 to be back at the table. There are over 400 pieces, floors on top of each other in one world, signals, waves, bosses, secrets, hazards and spawn points, and maps can be strung together into a campaign. Your maps are plain files in the `maps` folder beside it. Help is on the bar at the top.
+
+![The map maker](docs/map-maker.jpg)
+
 ## Loadouts
 
 Before each new game you choose a sidearm, a main gun, an artifact, armour and a turret. You start with the basics. Every other piece unlocks with a feat of its own, such as killing six monsters with one grenade or getting through a power cut without firing. The loadout screen shows how, and how far you have come.

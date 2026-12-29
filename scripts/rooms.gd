@@ -113,7 +113,7 @@ static func hall_lamps(L: Level) -> void:
 			for k in L.path.size() - 1:
 				var a := L.path[k]; var b := L.path[k + 1]; var n := int(a.distance_to(b) / 8)
 				for q in n: var p := a.lerp(b, (q + .5) / n); L.lamps.append(Vector3(p.x, 2.7, p.y))
-			L.lamps.append(Vector3(20, 2.7, 75))
+			if not L.path.is_empty(): L.lamps.append(Vector3(20, 2.7, 75))
 		11: for k in 9: L.lamps.append(Vector3(40, 3.4, 40) + (Vector3(cos(k * TAU / 8), 0, sin(k * TAU / 8)) * 17 if k < 8 else Vector3()))
 static func dress(L: Level, th: Dictionary, faces: Array, floor_: MeshInstance3D, gore: Texture2D) -> void:
 	match L.style:
@@ -129,7 +129,7 @@ static func dress(L: Level, th: Dictionary, faces: Array, floor_: MeshInstance3D
 			var lit := []
 			for i in faces.size(): if i % 9 == 4: var t: Transform3D = faces[i]; lit.append(t); L.lamps.append(t.origin + t.basis.z * .5 + Vector3.UP * 1.9)
 			L.many(mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.95, .1), Vector3(.2, .28, .16))), L.wmat(th.lamp, 0, 0, th.lamp, 5.0), lit, false); L.many(mesh(cage.bind(L)), rust, lit)
-		7: basin(L, floor_, gore)
+		7: if not L.wet.is_empty(): basin(L, floor_, gore)
 		8:
 			var wood := Arms.steel(Color(.2, .075, .03), .0, .3); var dark := Arms.steel(Color(.08, .03, .015), .0, .35); var gilt := Arms.steel(Color(.75, .5, .16), .95, .25); var doors := []; var lit := []
 			for i in faces.size():
@@ -165,7 +165,9 @@ static func basin(L: Level, floor_: MeshInstance3D, gore: Texture2D) -> void:
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/%s.gdshader" % sh); m.set_shader_parameter("basin", tex); m.set_shader_parameter("gore", gore)
 		var n := MeshInstance3D.new(); n.mesh = pm; n.material_override = m; n.position = Vector3(40, y, 40); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; L.add_child(n); if sh == "water": L.surf = n
 		return m
-	floor_.material_override = mk.call("pool", 0.0); L.get_child(-1).queue_free(); L.bed = mk.call("pool", -DEEP); L.bed.set_shader_parameter("bottom", true); mk.call("water", -.14)
+	if L.style == 7: floor_.material_override = mk.call("pool", 0.0); L.get_child(-1).queue_free()
+	else: L.ground.set_shader_parameter("basin", tex); L.ground.set_shader_parameter("cut", true)
+	L.bed = mk.call("pool", -DEEP); L.bed.set_shader_parameter("bottom", true); mk.call("water", -.14)
 	var sides := []; var ladders := []
 	for y in N: for x in N:
 		if not L.wet[x + y * N]: continue

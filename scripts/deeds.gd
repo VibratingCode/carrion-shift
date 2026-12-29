@@ -59,6 +59,7 @@ func open(id: String) -> bool: return id in FREE or got.has(id)
 func count() -> int: return LIST.keys().filter(open).size()
 func add(id: String, by := 1.0) -> void: best(id, n.get(id, 0.0) + by)
 func best(id: String, v: float) -> void:
+	if g.made.on: return
 	if got.has(id): return
 	n[id] = maxf(n.get(id, 0.0), v)
 	if n[id] < LIST[id][1]: return

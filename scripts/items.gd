@@ -63,26 +63,53 @@ var tilted := false
 var tk := 0.0 # climb per metre
 var ty := 1.05 # height at the muzzle
 var td := 0.0 # how far out the muzzle is
+var tb := 0.0 # the lowest ground a shot can come down to: less than nothing on a staircase
+## Somebody on the stairs, higher or lower than he is, whom this shot is meant for.
+func on_steps(u: Vector2) -> Horde.Mon:
+	var best: Horde.Mon = null
+	var bd := 22.0
+	var pl: Player = g.player
+	for m: Horde.Mon in g.horde.mons:
+		var t: Vector2 = m.p - pl.p
+		var l := t.length()
+		if m.dead or m.ally or m.y < -3 or m.sunk() or t.dot(u) < 0 or absf(t.cross(u)) > m.k.r + .45 or l > bd or not g.level.sees(pl.p, m.p):
+			continue
+		bd = l
+		best = m
+	return best if best and absf(-best.low - g.high()) > .2 else null
 func sight(m: Vector3) -> void:
 	tilted = g.seen() > 0 and not g.chase.on; tk = 0; ty = 1.05; td = 0
+	tb = minf(0, g.high())
+	if g.level.stacked and not g.chase.on:
+		var up := on_steps(g.player.aim)
+		if up:
+			tb = minf(tb, -up.low)
+			if not tilted: # from above: the shot goes to him by itself
+				tilted = true
+				td = v2(m).distance_to(g.player.p)
+				ty = m.y
+				tk = clampf((chest(up).y - ty) / maxf(.5, up.p.distance_to(g.player.p) - td), -3, 3)
+				return
 	if not tilted: return
 	var pl: Player = g.player; var o: Vector3 = g.aim_point(); td = v2(m).distance_to(pl.p); ty = m.y; var l: float = v2(o).distance_to(pl.p) - td
 	tk = clampf((o.y - ty) / l if l > .8 else tan(g.look.y), -3, 3)
-func hy(l: float) -> float: return clampf(ty + tk * (l - td), .04, g.level.top() - .04) if tilted else 1.05
+func hy(l: float) -> float: return clampf(ty + tk * (l - td), .04 + tb, g.level.top() - .04) if tilted else 1.05 + g.high()
 func pt(q: Vector2) -> Vector3: return v3(q, hy(q.distance_to(g.player.p)))
 func fw(u: Vector2) -> Vector3: return Vector3(u.x, tk if tilted else 0.0, u.y).normalized()
 func limit() -> float: # where the line meets the floor or the ceiling
 	if not tilted or absf(tk) < .001: return 999.0
-	return maxf(.3, td + ((ty - .04) / -tk if tk < 0 else (g.level.top() - .04 - ty) / tk))
-func tall(m: Horde.Mon) -> float: return m.y + (m.lib.meta.h as float) * m.size
-func meets(m: Horde.Mon, y: float) -> bool: return y < tall(m) + .3 and y > m.y - .5
+	return maxf(.3, td + ((ty - .04 - tb) / -tk if tk < 0 else (g.level.top() - .04 - ty) / tk))
+func foot(m: Horde.Mon) -> float: return m.y if g.level.flights.is_empty() else m.y - m.low
+func ground(p: Vector2) -> float: return 0.0 if g.level.flights.is_empty() else g.level.climb(p)
+func tall(m: Horde.Mon) -> float: return foot(m) + (m.lib.meta.h as float) * m.size
+func meets(m: Horde.Mon, y: float) -> bool: return y < tall(m) + .3 and y > foot(m) - .5
 func under(r: float, y: float) -> float: return r if y < 1.6 else sqrt(r * r - (y - 1.6) * (y - 1.6)) if y - 1.6 < r else -9.0 # how wide a burst overhead still is down here
-func gone(b: Vector3) -> bool: return b.y < .06 or b.y > g.level.top() - .04
+func gone(b: Vector3) -> bool: return b.y > Roofs.H - .04 and b.y < Roofs.H + .8 and g.level.covered(v2(b)) or b.y < .06 + ground(v2(b)) or b.y > g.level.top() - .04
 static func face(p: Vector3, u: Vector3) -> Transform3D: return Transform3D(Basis.looking_at(-u, Vector3.UP if absf(u.normalized().y) < .98 else Vector3.RIGHT), p)
 func hits(p: Vector2, u: Vector2, far: float, fat := .05, y := INF) -> Array:
 	var o := []
 	for m: Horde.Mon in g.horde.mons:
-		if m.dead or m.y < -3 or m.low > 1.6: continue
+		if m.dead or m.ally or m.y < -3 or m.sunk(): continue
 		var t := m.p - p; var a := t.dot(u)
 		if a < -.2 or a > far + m.k.r: continue
 		var c := absf(t.cross(u)); var w: float = m.k.r * 1.12 + fat
@@ -94,11 +121,11 @@ func reach(p: Vector2, u: Vector2, far: float, y := INF) -> Array: # [distance, 
 	if limit() < o[0]: o = [limit(), Vector2(), null]
 	var q: Array = g.props_hit(p, u, o[0]); if not q.is_empty() and (y == INF or y < 1.5) and (not tilted or hy(q[0]) < 1.5): o = [q[0], null, q[1]]
 	return o
-func chest(m: Horde.Mon, k := .55) -> Vector3: return Vector3(m.p.x, clampf((m.lib.meta.h as float) * m.size * k, .3, 1.7) + m.y, m.p.y)
+func chest(m: Horde.Mon, k := .55) -> Vector3: return Vector3(m.p.x, clampf((m.lib.meta.h as float) * m.size * k, .3, 1.7) + foot(m), m.p.y)
 func close(p: Vector2, r: float, skip := [], see := true) -> Horde.Mon:
 	var best: Horde.Mon = null; var bd := r
 	for m: Horde.Mon in g.horde.mons:
-		if m.dead or m.y < -3 or m in skip: continue
+		if m.dead or m.ally or m.y < -3 or m in skip: continue
 		var l: float = m.p.distance_to(p) - m.k.r
 		if l < bd and (not see or g.level.sees(p, m.p)): bd = l; best = m
 	return best
@@ -106,7 +133,7 @@ func hurt(m: Horde.Mon, dmg: float, u: Vector2, how := "bullet", up := 0.0) -> v
 func snd(k: String, p: Vector2, db := -6.0, pitch := 1.0, gap := .03) -> void: Sfx.hit("it_" + k, p, db, pitch, gap)
 ## ---------- triggers ----------
 func fire(q: Dictionary, m: Vector3, side: int, s: Dictionary) -> void:
-	var pl: Player = g.player; var p := pl.p; var u := pl.aim; var dmg: float = q.dmg * pl.power; sight(m)
+	var pl: Player = g.player; var p := pl.p; var u := pl.aim; var dmg: float = q.dmg * pl.power; sight(m); if g.made.on: g.made.tale.shot(p, u)
 	match q.id:
 		"nine": nine(p, u.rotated(randfn(0, .02)), m, dmg)
 		"rattler": rattler(p, u.rotated(randfn(0, .075)), m, dmg)
@@ -259,7 +286,7 @@ func hornet(u: Vector2, m: Vector3, dmg: float, s: Dictionary) -> void:
 		st.look -= d
 		if st.look < 0 or (st.o and st.o.dead):
 			st.look = .12; st.o = null; var bd := 99.0
-			for o: Horde.Mon in g.horde.mons: var w := o.p - v2(st.p); var l := w.length(); var c := l + 9 * absf(w.angle_to(v2(st.v))); if not o.dead and l < 13 and c < bd and g.level.sees(v2(st.p), o.p): bd = c; st.o = o
+			for o: Horde.Mon in g.horde.mons: var w := o.p - v2(st.p); var l := w.length(); var c := l + 9 * absf(w.angle_to(v2(st.v))); if not o.dead and not o.ally and l < 13 and c < bd and g.level.sees(v2(st.p), o.p): bd = c; st.o = o
 		if st.o: var want: Vector3 = (chest(st.o) - st.p).normalized(); st.v = (st.v.normalized().slerp(want, minf(1, d * 9 * (1 + e.t))) as Vector3) * (15 + e.t * 9)
 		st.p += st.v * d; n.global_transform = face(st.p, st.v); tr.global_transform = Vfx.span(st.p - st.v.normalized() * minf(1.5, e.t * 14 + .05), st.p, .03)
 		for o: Horde.Mon in g.horde.near(v2(st.p), 1.2):
@@ -331,7 +358,7 @@ static func black() -> StandardMaterial3D:
 	if not Forge.mats.has("_void"): var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.albedo_color = Color.BLACK; Forge.mats["_void"] = m
 	return Forge.mats["_void"]
 func cone(p: Vector2, u: Vector2, far: float, wide: float) -> Array:
-	return g.horde.mons.filter(func(o: Horde.Mon) -> bool: var t: Vector2 = o.p - p; var l: float = t.length() - o.k.r; return not o.dead and l < far and absf(t.angle_to(u)) < wide + o.k.r / maxf(t.length(), .5) and (not tilted or hy(t.length()) < tall(o) + .9) and g.level.sees(p, o.p))
+	return g.horde.mons.filter(func(o: Horde.Mon) -> bool: var t: Vector2 = o.p - p; var l: float = t.length() - o.k.r; return not o.dead and not o.ally and l < far and absf(t.angle_to(u)) < wide + o.k.r / maxf(t.length(), .5) and (not tilted or hy(t.length()) < tall(o) + .9) and g.level.sees(p, o.p))
 func crematory(p: Vector2, u: Vector2, dmg: float) -> void:
 	snd("crematory", p, -10, randf_range(.9, 1.1), .11); var a := fw(u); var up := tilted; tilted = false; var m: Vector3 = g.player.tip(); var land := landing(m, a); var r := reach(p, u, land); var far := minf(land, lead + 1.5); var lit: Array = cone(p, u, far, .2)
 	if up: lit = lit.filter(func(o: Horde.Mon) -> bool: return stream_y(m, a, o.p.distance_to(p)) < tall(o) + .7)
@@ -628,7 +655,7 @@ func work(t: Dictionary, s: Dictionary, pw: float, d: float) -> void:
 				if t.cd > .6: return
 				var best: Horde.Mon = null; var top := 0
 				for o: Horde.Mon in g.horde.mons:
-					var l: float = o.p.distance_to(t.p); if o.dead or l > 17 or l < 3.5 or randf() < .5 and g.horde.mons.size() > 40: continue
+					var l: float = o.p.distance_to(t.p); if o.dead or o.ally or l > 17 or l < 3.5 or randf() < .5 and g.horde.mons.size() > 40: continue
 					var c: int = g.horde.near(o.p, 2).size() + int(o.k.mass); if c > top: top = c; best = o
 				if best == null: return
 				var u: Vector2 = best.p - t.p; s.aim = rotate_toward(s.aim, atan2(u.x, u.y), d * 5); if t.cd > 0 or absf(angle_difference(s.aim, atan2(u.x, u.y))) > .1: return

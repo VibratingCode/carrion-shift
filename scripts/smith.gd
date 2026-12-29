@@ -54,13 +54,14 @@ static func on(n: Node3D, mesh: Mesh, f: Variant, pos := Vector3(), rot := Vecto
 ## The same part on both flanks.
 static func two(n: Node3D, mesh: Mesh, f: Variant, x: float, y: float, z: float, rot := Vector3()) -> void:
 	on(n, mesh, f, Vector3(x, y, z), rot); on(n, mesh, f, Vector3(-x, y, z), Vector3(rot.x, -rot.y, -rot.z))
-static func weld(n: Node3D) -> void:
-	for k in n.get_children(): if not k is MeshInstance3D: weld(k)
+## strict also keeps shapes with and without an index apart: mixed together, some of them vanish.
+static func weld(n: Node3D, strict := false) -> void:
+	for k in n.get_children(): if not k is MeshInstance3D: weld(k, strict)
 	var by := {}
 	for k in n.get_children():
 		if not (k is MeshInstance3D and k.has_meta("part")): continue
 		for s in k.mesh.get_surface_count():
-			var f: int = k.mesh.surface_get_format(s) & 0x1f if k.mesh is ArrayMesh else 0; var key := [k.material_override, f]
+			var f: int = k.mesh.surface_get_format(s) & (0x101f if strict else 0x1f) if k.mesh is ArrayMesh else 0; var key := [k.material_override, f]
 			if not by.has(key): by[key] = []
 			by[key].append([k, s])
 	var old := []

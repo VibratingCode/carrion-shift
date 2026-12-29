@@ -27,7 +27,7 @@ static func boss(g: Node, kind: String) -> void:
 	kit(g); await g.wait(1.0); var m: Horde.Mon = g.boss; g.tell("%s wakes" % kind, m != null and m.kind == kind); if m == null: return
 	if i >= 0: g.tell("the doors are shut", not g.level.closed.is_empty() and g.level.ring_of(8).is_empty())
 	await g.snap("boss_%s_0" % kind); var seen := {}; var c: Vector2 = g.level.centre(8) if i >= 0 else g.player.p; var shots := 1; var hp0: float = g.player.hp
-	for k in 150:
+	for k in (260 if kind == "voice" else 150): # it gives itself away after sixteen seconds
 		await g.wait(.1); if m.dead or not m in g.horde.mons: break
 		var a := k * .035; g.player.p = g.level.slide(c + Vector2(cos(a), sin(a)) * (5.5 if i >= 0 else 4.0), .5); g.player.target = m.p; var act: String = m.b.act if m.state == "boss" else m.state
 		if not seen.has(act): seen[act] = 0

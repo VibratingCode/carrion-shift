@@ -4,7 +4,7 @@ class_name Store extends RefCounted
 var root := ""
 var all: Array[Dictionary] = [] # oldest first
 var here: Array = [] # ids that were in the folder at the last look
-var prefs := {pick = "latest", last = "", skip = ""} # skip: a launcher build that would not start here
+var prefs := {pick = "latest", last = "", skip = "", maker = ""} # maker: the version whose map maker stands next to the launcher. skip: a launcher build that would not start here
 func _init(at: String) -> void:
 	root = at; DirAccess.make_dir_recursive_absolute(root + "/versions")
 	var p: Variant = read(root + "/launcher.json"); if p is Dictionary: for k: String in prefs: if p.get(k) is String: prefs[k] = p[k]
@@ -95,6 +95,20 @@ func engine(id: String, exe: String) -> String:
 	OS.execute("fsutil", ["hardlink", "create", to.replace("/", "\\"), exe.replace("/", "\\")])
 	if not FileAccess.file_exists(to): DirAccess.copy_absolute(exe, to)
 	return to if FileAccess.file_exists(to) else ""
+## From v16 on the game brings its map maker along. It stands next to the launcher under its own name: two more names for files that are there already, so it takes no space.
+const EDITOR := "Carrion Shift Map Maker"
+static func edits(id: String) -> bool: return good(id) and rank(id) >= rank("v16")
+func editor() -> String: return root + "/" + EDITOR + ".exe"
+## Puts the newest one there. The maps next to it are never touched. False when it is still open.
+func furnish(exe: String) -> bool:
+	var best := ""
+	for v in all: if edits(v.id) and has(v.id): best = v.id
+	if best == "" or prefs.maker == best and FileAccess.file_exists(editor()) and FileAccess.file_exists(root + "/" + EDITOR + ".pck"): return best != ""
+	for q: Array in [[root + "/" + EDITOR + ".pck", pack(best)], [editor(), exe]]:
+		if FileAccess.file_exists(q[0]) and DirAccess.remove_absolute(q[0]) != OK: return false
+		OS.execute("fsutil", ["hardlink", "create", q[0].replace("/", "\\"), q[1].replace("/", "\\")])
+		if not FileAccess.file_exists(q[0]) and DirAccess.copy_absolute(q[1], q[0]) != OK: return false
+	prefs.maker = best; keep(); return true
 ## All versions share your saves. Before a different one touches them, a copy is put aside.
 func guard(id: String, saves: String) -> bool:
 	if prefs.last == id: return false

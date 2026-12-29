@@ -1,0 +1,6 @@
+The map maker is in the game folder now. The button below opens it
+Over 400 pieces: hospital, streets, woods, houses, weather, 75 painted finishes
+Floors on top of each other, with stairs, ladders, lifts and holes between them
+Doors and cards, signals, waves, bosses, secrets, hazards, turrets, spawn points
+String your maps together into a campaign
+L turns your light off. On handmade maps, Ctrl sneaks

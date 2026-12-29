@@ -152,7 +152,7 @@ static var plains := {}
 ## A plain, dull surface: stone, plaster, paint.
 static func K(c: Color, rough := .9, metal := 0.0) -> Material:
 	var k := "%s%.2f%.2f" % [c.to_html(), rough, metal]
-	if not plains.has(k): var m: StandardMaterial3D = Arms.steel(c, metal, rough); m.uv1_triplanar = true; m.uv1_scale = Vector3.ONE * 3; m.normal_enabled = true; m.normal_texture = Forge.noise_tex(.03, true, 5); m.normal_scale = .8; plains[k] = m
+	if not plains.has(k): var m: StandardMaterial3D = Arms.steel(c, metal, rough); Stuff.dress(m, ("steel" if rough < .5 else "cast") if metal > .5 else "chipped" if rough < .5 else "polymer" if rough < .8 else "rubber", 2.4); plains[k] = m
 	return plains[k]
 static var GREEN: Material:
 	get: return K(Color(.105, .13, .085), .45)

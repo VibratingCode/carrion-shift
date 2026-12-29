@@ -25,6 +25,7 @@ class Kind:
 	var lo: Batch
 	var mid: Batch # what the crowd wears from the usual camera height
 	var sh: Batch # the light body again, only for the shadow of the full one
+	var flat: Batch # the light body with no shadow, for the ones lying still
 	var mat: ShaderMaterial
 	var names: Array = []
 	var parents: PackedInt32Array = []
@@ -38,6 +39,7 @@ var near := 5.0 # the full sculpt is only worth drawing this close to the eye
 var eye := Vector3()
 var stars := 0 # how many full sculpts this frame; the rest of a crowd wears the middle one
 func _init() -> void:
+	Stuff.load_all()
 	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://models/meta.json"))
 	for k: String in KINDS:
 		var o := Kind.new()
@@ -57,6 +59,7 @@ func _init() -> void:
 		o.mat.set_shader_parameter("piv", piv)
 		o.mat.set_shader_parameter("detail", DETAIL[k]); if k == "marine" or k in Folk.WHO: o.mat.set_shader_parameter("cloth", 1.0 if k == "marine" else 2.0)
 		if SKIN.has(k): o.mat.set_shader_parameter("skins", preload("res://textures/skins.png")); o.mat.set_shader_parameter("layer", float(SKIN[k])); o.mat.set_shader_parameter("tile", DETAIL[k] / 17.0)
+		elif ResourceLoader.exists("res://models/%s_n.res" % k): o.mat.set_shader_parameter("skins", preload("res://textures/skins.png")); o.mat.set_shader_parameter("layer", 5.0); o.mat.set_shader_parameter("tile", DETAIL[k] / 17.0) # their suits, seen from close up
 		if EYES.has(k) and o.meta.has("eyes"):
 			var e: Array = EYES[k]; var at := PackedVector4Array(); var way := PackedVector3Array()
 			for q: Array in o.meta.eyes: at.append(Vector4(q[0], q[1], q[2], q[3])); way.append(Vector3(q[4], q[5], q[6]))
@@ -82,8 +85,36 @@ func _init() -> void:
 		if k in Folk.WHO: o.hi.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; o.lo.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY # the light body throws the shadow
 		else:
 			o.sh = batch("res://models/%s_1.res" % k, o.mat, 240 if not one else 4); o.hi.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; o.sh.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			if not one: o.flat = batch("res://models/%s_1.res" % k, o.mat, 420); o.flat.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; o.flat.mm.mesh = lighter(o.flat.mm.mesh, 3200)
 			if not one: o.mid = batch("res://models/%s_2.res" % k, o.mat, 120); o.mid.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		kinds[k] = o
+## Every creature's own skin, painted in Blender. A lighter setting leaves out the largest sizes, so a handheld never has to hold them.
+var worn := -1
+var plain := false # bodies that have settled throw no shadow, on Low and Medium
+func dress(q: int) -> void:
+	casting = q >= 1; plain = q <= 1
+	if is_inside_tree(): get_tree().set_group("casters", "shadow_enabled", casting)
+	var skip: int = [2, 1, 0, 0][q]
+	if skip == worn: return
+	worn = skip
+	for k: String in kinds:
+		if not ResourceLoader.exists("res://models/%s_n.res" % k): continue
+		var m: ShaderMaterial = kinds[k].mat
+		m.set_shader_parameter("worn", true); m.set_shader_parameter("lean", q == 0)
+		for t: String in ["n", "c"]: m.set_shader_parameter("worn_" + t, ImageTexture.create_from_image(smaller(load("res://models/%s_%s.res" % [k, t]), skip)))
+static func smaller(i: Image, skip: int) -> Image:
+	if skip == 0: return i
+	return Image.create_from_data(i.get_width() >> skip, i.get_height() >> skip, true, i.get_format(), i.get_data().slice(i.get_mipmap_offset(skip)))
+## The same body with fewer triangles, on the same points, for the ones lying about in heaps.
+static func lighter(m: Mesh, want: int) -> Mesh:
+	var a := m.surface_get_arrays(0); var st := SurfaceTool.new(); st.create_from(m, 0); var few := st.generate_lod(.04, want * 3)
+	if few.size() < 300 or few.size() >= (a[Mesh.ARRAY_INDEX] as PackedInt32Array).size(): return m
+	a[Mesh.ARRAY_INDEX] = few; var o := ArrayMesh.new(); o.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, (m as ArrayMesh).surface_get_format(0) & (0xFFF << Mesh.ARRAY_FORMAT_CUSTOM_BASE)); return o
+## A lamp that throws shadows draws every body in the place again, once for each side it has. On Low they do without.
+static var casting := true
+static func casts(l: Light3D, on := true) -> void:
+	l.shadow_enabled = on and casting
+	if on: l.add_to_group("casters")
 func batch(path: String, mat: Material, cap: int) -> Batch:
 	var b := Batch.new()
 	b.cap = cap
@@ -107,7 +138,9 @@ func begin() -> void:
 		k.hi.n = 0; k.lo.n = 0
 		if k.mid: k.mid.n = 0
 		if k.sh: k.sh.n = 0
-func put(k: Kind, hi: bool, x: Transform3D, frame: float, mask: int, flash := 0.0, tint := 0.0, wound := 0.0, hue := 0.0, gone := 0.0) -> void:
+		if k.flat: k.flat.n = 0
+func put(k: Kind, hi: bool, x: Transform3D, frame: float, mask: int, flash := 0.0, tint := 0.0, wound := 0.0, hue := 0.0, gone := 0.0, down := false) -> void:
+	if down and plain and not hi and k.flat and k.flat.n < k.flat.cap: fill(k.flat, x, frame, mask, flash, tint, wound, hue, gone); return
 	var b := k.hi if hi and k.hi.n < k.hi.cap else k.lo
 	if b == k.hi and k.mid and (stars >= 6 or eye.distance_to(x.origin) > near) and k.mid.n < k.mid.cap: b = k.mid
 	elif b == k.hi: stars += 1
@@ -126,7 +159,7 @@ func fill(b: Batch, x: Transform3D, frame: float, mask: int, flash: float, tint:
 	b.n += 1
 func finish() -> void:
 	for k: Kind in kinds.values():
-		for b: Batch in [k.hi, k.lo, k.sh, k.mid]:
+		for b: Batch in [k.hi, k.lo, k.sh, k.mid, k.flat]:
 			if b == null: continue
 			if b.n > 0: b.mm.buffer = b.buf
 			if b.mm.visible_instance_count != b.n: b.mm.visible_instance_count = b.n

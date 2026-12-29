@@ -39,7 +39,7 @@ Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/lat
 
 ## Map maker
 
-`Carrion Shift Map Maker.exe` stands next to the launcher from v16 on, and the launcher has a button for it. Draw a map, press Play to walk into it, press F5 to be back at the table. There are over 400 pieces, floors on top of each other in one world, signals, waves, bosses, secrets, hazards and spawn points, and maps can be strung together into a campaign. Your maps are plain files in the `maps` folder beside it. Help is on the bar at the top.
+`Carrion Shift Map Maker.exe` stands next to the launcher from v16 on, and the launcher has a button for it. Draw a map, press Play to walk into it, press F5 to be back at the table. There are over 400 pieces, floors on top of each other in one world, signals, waves, bosses, secrets, hazards and spawn points, and maps can be strung together into a campaign. Props hold against everything until you let them break. Your maps are plain files in the `maps` folder beside it. Help is on the bar at the top.
 
 ![The map maker](docs/map-maker.jpg)
 
@@ -61,10 +61,17 @@ Before each new game you choose a sidearm, a main gun, an artifact, armour and a
 | Rage, when the meter is full | C | Y |
 | Artifact, turret, change turret | Q, E, R | B, X, View |
 | Weapons | 1 to 4, wheel | D-pad, RB |
+| Change view | V | Click left stick |
+| Turn and tilt the view from above | Hold the wheel and move, or , . and PgUp PgDn | Hold View, right stick |
+| Zoom, put the view back | Ctrl and wheel or - and =, Home | Hold View, D-pad or click right stick |
 | Loadout: change slot, start | Q and E, click Start | LB and RB, Start |
 | Holdout: build | B | View |
 | Holdout: talk, start the wave | F | A |
 | Holdout: crew and orders | T | Click right stick |
+
+## Graphics settings
+
+Low is meant for handhelds: it draws at two thirds of the size, sharpens the picture back up and uses smaller textures. A machine with built-in graphics starts there. High and Ultra spend on light, shadows and reflections.
 
 ## Open the project
 
@@ -72,7 +79,7 @@ Open `project.godot` in Godot 4.7.2 or later. The first import takes a minute. L
 
 The Holdout crew (names, looks, lines and upgrades) is a plain list at the top of `scripts/camp.gd`.
 
-`tools/` holds what made the assets: `bake/` sculpts the monsters in a browser, `synth.py` makes the weapon sounds, `textures.py` paints the floors. `tools/test.sh <godot> crew store back` plays parts of the game by itself and prints what passed.
+`tools/` holds what made the assets: `bake/` sculpts the monsters in a browser, `blender/` gives them their skin and paints the floors and materials (`sh tools/blender/all.sh 2048 husk brute`, then `tools/remaster_in.gd`), `synth.py` makes the weapon sounds, `textures.py` paints the floors. `tools/test.sh <godot> crew store back` plays parts of the game by itself and prints what passed.
 
 ## Credits
 

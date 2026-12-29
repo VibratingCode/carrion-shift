@@ -271,7 +271,6 @@ func thing_panel() -> void:
 			pick.call("Side", "turned", SIDES[int(t.k == "person")], false, true)
 			if t.get("turned", false): para("It fights the others and leaves him alone. It does not count towards winning." if t.k != "person" else "He shoots on sight, and can be shot. Has to be dead if To win is Kill everything.")
 		if t.k == "person" and int(t.get("must", 0)) == 1: yes.call("Can be killed", "never", "yes", "never")
-		if P.PROPS.any(func(q: Array) -> bool: return q[0] == t.k) and t.k != "car": yes.call("Can be broken", "hard", "yes", "never")
 		if Made.BOSSES.has(t.k): para("Comes when you walk into the zone it stands in, or close to it. The whole fight happens in the room around it.")
 		if t.k.begins_with("w_"): num.call("Ammo", "n", 0, 2000, 10, "%d"); para("At 0 it comes full.")
 		if t.k == "cash": num.call("How much", "n", 0, 5000, 50, "$%d")
@@ -320,7 +319,7 @@ func thing_panel() -> void:
 			pick.call("If it breaks", "out", [[0, "it gets out"], [1, "it dies"]], 0)
 		if Stage.POSTS.has(t.k):
 			pick.call("Shoots", "side", [[0, "at him"], [1, "at monsters"], [2, "at everybody"]], 0); num.call("Range", "s", 3, 30, 1, "%d m"); num.call("Sees", "arc", 30, 360, 30, "%d°"); num.call("Hits", "hit", .25, 5, .25, "%.2f times"); yes.call("At first", "off", "awake", "asleep"); pick.call("A signal", "then", [[0, "wakes or stops it"], [1, "turns it round to his side"]], 0)
-		if Stage.stands(t.k) and int(Stage.info(t.k)[2]) > 0 and int(Stage.info(t.k)[2]) < 2000 and not Stage.TALE.has(t.k): yes.call("Can be broken", "hard", "yes", "never")
+		if P.breaks(t.k): yes.call("Can be broken", "hard", "yes", "never")
 		if t.k in ["portal"]: yes.call("At first", "off", "on", "off")
 		if P.hears(t) and not Horde.KIND.has(t.k): sig.call("Pens open on" if Pens.has(t.k) else "Listens to signal", "on")
 		if P.sends(t): sig.call("Sends signal", "sends"); para("J, then click this, then what it should set off." if int(t.get("sends", 0)) == 0 else heard_by(int(t.sends)))
@@ -410,7 +409,7 @@ func group_panel() -> void:
 	var lit: Array = of.call(func(q: Dictionary) -> bool: return q.k in ["card", "door", "switch", "portal", "reader", "kiosk", "fog", "text"])
 	if not lit.is_empty():
 		pick.call(lit, "Colour", "c", Made.HUES.map(func(q: String) -> Array: return [q, q]), "red")
-	var solid: Array = of.call(func(q: Dictionary) -> bool: return P.PROPS.any(func(w: Array) -> bool: return w[0] == q.k) and q.k != "car" or Stage.stands(q.k) and int(Stage.info(q.k)[2]) > 0 and int(Stage.info(q.k)[2]) < 2000 and not Stage.TALE.has(q.k))
+	var solid: Array = of.call(func(q: Dictionary) -> bool: return P.breaks(q.k))
 	if not solid.is_empty():
 		pick.call(solid, "Can be broken", "hard", [[false, "yes"], [true, "never"]], false)
 	var ears: Array = of.call(func(q: Dictionary) -> bool: return P.hears(q))
@@ -828,7 +827,8 @@ func draw_over() -> void:
 		if on and Horde.KIND.has(t.k) and int(t.get("wake", 1)) == 0 and t.has("s"): ring(p, t.s, Color(1, .8, .3, .6), 1.5)
 		if on and t.has("q") and k.sel.size() == 1 and k.tool == "pick": for q: Array in k.grips(t): var c := pt(q[0]); over.draw_circle(c, 8, Color(0, 0, 0, .7), true, -1, true); over.draw_circle(c, 6, Color.WHITE, true, -1, true)
 		if on and Stage.POSTS.has(t.k): ring(p, t.get("s", 10.0), Color(1, .35, .2, .7), 1.5); if float(t.get("arc", 360)) < 360: for x in [-1, 1]: var b := deg_to_rad(float(t.get("r", 0)) + x * float(t.arc) / 2); over.draw_line(pt(p), pt(p + Vector2(sin(b), cos(b)) * float(t.s)), Color(1, .35, .2, .7), 1.5, true)
-		if close and (t.get("never", false) or t.get("hard", false)): note(p, "cannot be %s" % ("killed" if t.get("never", false) else "broken"), Color(1, .8, .35), 2.5, 14)
+		if close and t.get("never", false): note(p, "cannot be killed", Color(1, .8, .35), 2.5, 14)
+		if close and P.breaks(t.k) and not t.get("hard", false): note(p, "can be broken", Color(1, .8, .35), 2.5, 14)
 		if t.get("turned", false):
 			var ours: bool = t.k != "person"
 			ring(p, .9 if not Made.BOSSES.has(t.k) else 2.2, Color(.3, 1, .45) if ours else Color(1, .2, .12), 3)

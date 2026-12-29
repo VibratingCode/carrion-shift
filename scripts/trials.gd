@@ -6,6 +6,9 @@ static func go(g: Node, what: String) -> void:
 	elif what == "climb": await climb(g)
 	elif what == "misc": await misc(g)
 	elif what == "speed": await speed(g)
+	elif what.begins_with("looks"): await looks(g, int(what.substr(5)))
+	elif what.begins_with("cost"): await cost(g, int(what.substr(4)))
+	elif what == "swing": await swing(g)
 	elif what == "legs": await legs(g)
 	elif what == "fade": await fade(g)
 	elif what == "flame": await flame(g)
@@ -147,6 +150,86 @@ static func misc(g: Node) -> void:
 	g.ui.show_only(g.ui.hud); g.chase.start("truck"); await g.wait(.5); g.joy(JOY_AXIS_TRIGGER_RIGHT, 1); await g.wait(.4); g.tell("trigger fires the big gun", g.chase.heat > 0); g.joy(JOY_AXIS_TRIGGER_RIGHT, 0); g.pad = false
 	g.god = false; g.player.armour = 0; g.player.hurt(9999, g.player.p + Vector2(1, 0)); await g.wait(4); g.tell("dying on the road ends the run", g.state == "end"); g.retry(); await g.wait(.4); g.tell("and you get to pick again", g.state == "choose" and g.leg == 1)
 	g.to_title(); await g.wait(.4); g.tell("title after the road", g.state == "title" and not g.chase.on and g.fx.wind == 0); g.begin("store"); await g.wait(.5); g.tell("other modes have no story in them", not g.story.up and g.level.den == "" and g.env.background_mode == Environment.BG_COLOR); g.bot = true
+## The same crowd in the same room on every graphics setting: a picture of each, and how long the graphics card needs for it at 1080p.
+static func looks(g: Node, i: int) -> void:
+	seed(5); g.campaign(i); g.bot = false; g.god = true; g.opt.full = false; g.opt.vsync = false; g.apply_opt(); Engine.max_fps = 0; g.get_window().size = Vector2i(1920, 1080)
+	await g.wait(.5); var v: Viewport = g.get_viewport(); var id := v.get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(id, true); var who := ["husk", "gnawer", "reaver", "husk", "spitter", "brute", "husk", "skitter"]; var h: Array = g.horde.mons; h.clear()
+	var many := []; for k in 5: many.append_array(who)
+	g.ring(many, 3.5)
+	g.ui.show_only(g.ui.hud); await g.wait(.7); Engine.time_scale = .02
+	for q in [3, 2, 1, 0]:
+		g.set_quality(q); await g.wait(.7); var a := []; var c := []
+		for k in 60: await RenderingServer.frame_post_draw; a.append(RenderingServer.viewport_get_measured_render_time_gpu(id)); c.append(RenderingServer.viewport_get_measured_render_time_cpu(id))
+		a.sort(); c.sort(); print("LOOKS level %d quality %d gpu %.2f ms, slowest tenth %.2f, cpu %.2f ms, %d triangles, %d draws, memory %d MB, %d monsters fps" % [i, q, a[30], a[54], c[30], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576, h.size()])
+		await g.snap("looks%d_%d" % [i, q])
+	Engine.time_scale = 1; g.bot = true
+## What each thing costs on Low: the picture without it, one thing at a time.
+static func cost(g: Node, i: int) -> void:
+	seed(5); g.campaign(i); g.bot = false; g.god = true; g.opt.full = false; g.opt.vsync = false; g.apply_opt(); Engine.max_fps = 0; g.get_window().size = Vector2i(1920, 1080)
+	await g.wait(.5); var id: RID = g.get_viewport().get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(id, true); g.horde.mons.clear()
+	var many := []; for k in 5: many.append_array(["husk", "gnawer", "reaver", "husk", "spitter", "brute", "husk", "skitter"])
+	g.ring(many, 3.5); g.ui.show_only(g.ui.hud); g.set_quality(0); await g.wait(1.5); Engine.time_scale = .02
+	var ask := func(n: String) -> void:
+		await g.wait(.4); var a := []
+		for k in 80: await RenderingServer.frame_post_draw; a.append(RenderingServer.viewport_get_measured_render_time_gpu(id))
+		a.sort(); print("COST %-22s %.2f ms %8d triangles %4d draws fps" % [n, a[40], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+	await ask.call("everything"); await ask.call("everything again")
+	var without := func(n: String, off: Callable, on: Callable) -> void: off.call(); await ask.call("no " + n); on.call()
+	await without.call("sun shadow", func() -> void: g.sun.shadow_enabled = false, func() -> void: g.sun.shadow_enabled = true)
+	await without.call("creatures", func() -> void: g.lib.visible = false, func() -> void: g.lib.visible = true)
+	await without.call("armour", func() -> void: g.player.suit.visible = false; g.player.set_process(false), func() -> void: g.player.suit.visible = true)
+	await without.call("level", func() -> void: g.level.visible = false, func() -> void: g.level.visible = true)
+	await without.call("glow", func() -> void: g.env.glow_enabled = false, func() -> void: g.env.glow_enabled = true)
+	await without.call("sharpening", func() -> void: g.get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR, func() -> void: g.get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR)
+	var L: Array = g.level.find_children("*", "OmniLight3D", true, false) + g.level.find_children("*", "SpotLight3D", true, false); var lit: Array = L.filter(func(l: Light3D) -> bool: return l.visible); print("COST lights ", lit.size(), " with shadows ", lit.filter(func(l: Light3D) -> bool: return l.shadow_enabled).size(), " fps")
+	await without.call("level lights", func() -> void: for l: Light3D in lit: l.visible = false, func() -> void: for l: Light3D in lit: l.visible = true)
+	Engine.time_scale = 1
+## What the end of a long Holdout wave costs, with its bodies and its crew, on every setting.
+static func price(g: Node) -> void:
+	g.opt.full = false; g.opt.vsync = false; g.apply_opt(); Engine.max_fps = 0; g.get_window().size = Vector2i(1920, 1080); Engine.time_scale = .02; var id: RID = g.get_viewport().get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(id, true)
+	var ask := func(n: String) -> void:
+		await g.get_tree().create_timer(.7, true, false, true).timeout; var a := []
+		for k in 80: await RenderingServer.frame_post_draw; a.append(RenderingServer.viewport_get_measured_render_time_gpu(id))
+		a.sort(); print("COST %-18s %.2f ms %9d triangles %4d draws %d bodies fps" % [n, a[40], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), g.horde.dead.size()])
+	print("COST body ", g.lib.kinds.husk.flat.mm.mesh.surface_get_array_index_len(0) / 3, " of ", g.lib.kinds.husk.lo.mm.mesh.surface_get_array_index_len(0) / 3)
+	for q in [3, 2, 1, 0]: g.set_quality(q); await ask.call("quality %d" % q)
+	var big := {}
+	for m: GeometryInstance3D in g.find_children("*", "GeometryInstance3D", true, false):
+		if not m.is_visible_in_tree(): continue
+		var me: Mesh = m.mesh if m is MeshInstance3D else m.multimesh.mesh if m is MultiMeshInstance3D and m.multimesh else null; if me == null: continue
+		var n := 0; for i in me.get_surface_count(): n += (me.surface_get_array_index_len(i) if me is ArrayMesh and me.surface_get_array_index_len(i) > 0 else 300) / 3
+		var c: int = 1 if m is MeshInstance3D else m.multimesh.visible_instance_count if m.multimesh.visible_instance_count >= 0 else m.multimesh.instance_count
+		var w := str(g.get_path_to(m.get_parent())).left(40) + " " + me.resource_path.get_file() + " shadow%d" % m.cast_shadow; var was: Array = big.get(w, [0, 0]); big[w] = [was[0] + n * c, was[1] + c]
+	var ks := big.keys(); ks.sort_custom(func(x: String, y: String) -> bool: return big[x][0] > big[y][0]); for k: String in ks.slice(0, 14): print("BIG %9d of %4d  %s fps" % [big[k][0], big[k][1], k])
+	await g.snap("siege_low")
+	g.lib.visible = false; await ask.call("Low, no bodies"); g.lib.visible = true
+	g.camp.visible = false; await ask.call("Low, no camp"); g.camp.visible = true
+	g.sun.shadow_enabled = false; await ask.call("Low, no shadow"); g.sun.shadow_enabled = true; Engine.time_scale = 1
+## The camera from above: turned, tilted, near and far, by mouse, keys, pad and settings.
+static func swing(g: Node) -> void:
+	await g.arena(); g.free_look = true; await g.wait(.4)
+	var cam: Camera3D = g.cam; var way := func() -> Vector2: return Vector2(-cam.basis.z.x, -cam.basis.z.z).normalized()
+	g.tell("it starts as it always was", cam.rotation.distance_to(Vector3(-atan(1.95 / 1.4142), PI / 4, 0)) < .01 and absf(cam.position.distance_to(g.focus) - 18.0) < .05, str(cam.rotation))
+	var drag := func(v: Vector2) -> void: var e := InputEventMouseMotion.new(); e.relative = v; e.button_mask = MOUSE_BUTTON_MASK_MIDDLE; Input.parse_input_event(e)
+	drag.call(Vector2(-150, 0)); await g.wait(.6); g.tell("holding the wheel turns it", absf(g.opt.turn - .9) < .01 and absf(cam.rotation.y - PI / 4 - .9) < .03, str(cam.rotation.y))
+	drag.call(Vector2(0, 100)); await g.wait(.5); g.tell("and tilts it", cam.rotation.x < -1.1, str(cam.rotation.x))
+	var roll := InputEventMouseButton.new(); roll.button_index = MOUSE_BUTTON_WHEEL_DOWN; roll.pressed = true; roll.ctrl_pressed = true; var gun: String = g.player.w().id; Input.parse_input_event(roll); await g.wait(.5)
+	g.tell("Ctrl and wheel zooms out, same gun in hand", cam.position.distance_to(g.focus) > 19 and g.player.w().id == gun, str(cam.position.distance_to(g.focus)))
+	for q: Array in [[KEY_PERIOD, "turn"], [KEY_PAGEUP, "tilt"], [KEY_MINUS, "near"]]:
+		var was: float = g.opt[q[1]]; var e := InputEventKey.new(); e.keycode = q[0]; e.pressed = true; Input.parse_input_event(e); await g.wait(.25); e = e.duplicate(); e.pressed = false; Input.parse_input_event(e); await g.wait(.05); g.tell("key for %s" % q[1], g.opt[q[1]] > was, str(g.opt[q[1]]))
+	# wherever it looks, up on the keys is up on the screen
+	for turn: float in [0.0, 1.5, 3.0, -2.0]:
+		g.set_opt("turn", turn); g.eyes.z = turn; await g.wait(.3); g.player.p = g.level.slide(g.level.centre(0), .6); g.player.v = Vector2(); var p: Vector2 = g.player.p
+		var e := InputEventKey.new(); e.keycode = KEY_W; e.pressed = true; Input.parse_input_event(e); await g.wait(.35); e = e.duplicate(); e.pressed = false; Input.parse_input_event(e)
+		g.tell("W walks away from the camera at %.1f" % turn, (g.player.p - p).length() > .5 and absf((g.player.p - p).angle_to(way.call())) < .15, "%.2f" % (g.player.p - p).angle_to(way.call()))
+		g.tell("the map agrees at %.1f" % turn, absf(angle_difference(g.ui.map.rotation, cam.rotation.y)) < .02); await g.snap("swing_%d" % roundi(turn * 10))
+	g.pad = true; g.player.p = g.level.slide(g.level.centre(0), .6); g.player.v = Vector2(); var p1: Vector2 = g.player.p; g.joy(JOY_AXIS_LEFT_X, 1.0); await g.wait(.35); g.joy(JOY_AXIS_LEFT_X, 0.0); var u: Vector2 = way.call(); g.tell("left stick right is right on the screen", absf((g.player.p - p1).angle_to(Vector2(-u.y, u.x))) < .2, "%s %s" % [g.player.p - p1, u])
+	var b := InputEventJoypadButton.new(); b.button_index = JOY_BUTTON_BACK; b.pressed = true; Input.parse_input_event(b); await g.wait(.1); var t0: float = g.opt.turn; g.joy(JOY_AXIS_RIGHT_X, 1.0); await g.wait(.3); g.joy(JOY_AXIS_RIGHT_X, 0.0); g.tell("View and right stick turns it", absf(angle_difference(g.opt.turn, t0)) > .3)
+	var n0: float = g.opt.near; await g.tap(JOY_BUTTON_DPAD_UP); g.tell("View and D-pad zooms in", g.opt.near < n0 and g.player.w().id == gun); await g.tap(JOY_BUTTON_RIGHT_STICK); g.tell("View and click puts it back", g.opt.turn == 0 and g.opt.near == .5 and g.opt.tilt == .5)
+	b = b.duplicate(); b.pressed = false; Input.parse_input_event(b); await g.wait(.5)
+	for q: Array in [["near", 0.0], ["near", 1.0], ["tilt", 0.0], ["tilt", 1.0]]: g.opt.near = .5; g.opt.tilt = .5; g.set_opt(q[0], q[1]); await g.wait(.8); await g.snap("swing_%s%d" % [q[0], q[1]])
+	g.pad = false; g.straighten(); g.ui.back_to = null; g.set_pause(true); g.ui.open_opts(); g.ui.page(1); await g.wait(.6); await g.snap("swing_opts"); for i in 6: await g.tap(JOY_BUTTON_DPAD_DOWN)
+	await g.tap(JOY_BUTTON_DPAD_RIGHT); g.tell("the pad reaches the camera settings", g.opt.tilt > .5, str(g.opt)); g.straighten(); g.ui.page(2); await g.wait(.5); await g.snap("swing_help"); g.pad = true; g.ui.device(); await g.wait(.3); await g.snap("swing_helppad")
 static func speed(g: Node) -> void:
 	g.campaign(8); g.bot = false; g.god = true; g.opt.full = false; g.opt.vsync = false; g.apply_opt(); DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Engine.max_fps = 0; g.get_window().size = Vector2i(2560, 1600)
 	for q in [0, 1, 2, 3]: g.set_quality(q); await g.wait(.8); var n := Engine.get_frames_drawn(); await g.wait(2); print("SPEED yard quality %d fps %d" % [q, (Engine.get_frames_drawn() - n) / 2])

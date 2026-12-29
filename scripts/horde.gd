@@ -843,7 +843,7 @@ func blast(p: Vector2, r: float, dmg: float, own := true, look := true) -> void:
 func render(lib: Lib, cam: Vector3) -> void:
 	for m in mons:
 		if g.made.on and g.made.stack.open < 40 and m.p.distance_to(g.made.stack.way.get("o", m.p)) > g.made.stack.open and m.via.is_empty() and m.low < 1: continue
-		if m.kind == "part" or m.state == "man" or absf(m.p.x - cam.x) + absf(m.p.y - cam.z) > (38 if not g.chase.on else 90): continue
+		if m.kind == "part" or m.state == "man" or absf(m.p.x - cam.x) + absf(m.p.y - cam.z) > (90.0 if g.chase.on else g.sight() if g.seen() == 0 else 38.0): continue
 		var f := 0.0
 		match m.state:
 			"unfold": f = Lib.frame("two", m.t)
@@ -859,5 +859,5 @@ func render(lib: Lib, cam: Vector3) -> void:
 			"held": f = Lib.frame("idle", .1)
 		lib.put(m.lib, m.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range, xf(m), f, m.mask, m.flash * .5 + (.2 + .2 * sin(m.t * 15) if m.state == "reel" else 0.0), m.ice if m.ice > 0 else (-.5 if m.burn > 0 else 0.0), clampf(1 - m.hp / m.top, 0, 1) * .75, m.hue)
 	for c in dead:
-		if absf(c.p.x - cam.x) + absf(c.p.y - cam.z) > 38: continue
-		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0.0 if g.level == null else -g.level.low(c.p) if not g.level.pool(c.p) else maxf(-Rooms.DEEP, lerpf(-Rooms.DEEP, -.3, g.level.full)), c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue, clampf((c.age - STAY) / GOES, 0, 1))
+		if absf(c.p.x - cam.x) + absf(c.p.y - cam.z) > (g.sight() if g.seen() == 0 else 38.0): continue
+		lib.put(c.lib, c.p.distance_to(Vector2(cam.x, cam.z)) < lib.hi_range * .6, Transform3D(Basis(Vector3.UP, c.yaw) * Basis.from_scale(Vector3.ONE * c.size), Vector3(c.p.x, 0.0 if g.level == null else -g.level.low(c.p) if not g.level.pool(c.p) else maxf(-Rooms.DEEP, lerpf(-Rooms.DEEP, -.3, g.level.full)), c.p.y)), Lib.frame("die", c.t), c.mask, 0, c.tint, .85, c.hue, clampf((c.age - STAY) / GOES, 0, 1), c.t >= 1)

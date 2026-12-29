@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley;
 #include "res://shaders/coat.gdshaderinc"
+#include "res://shaders/stuff.gdshaderinc"
 uniform int coat = 0; // a finish painted on by hand
 // A wall opens up only while it hides the marine (veil, worked out in game.gd), and only the part on the camera's side of him.
 uniform vec3 tint : source_color = vec3(0.3);
@@ -85,6 +86,14 @@ void fragment() {
 	float f = flesh * smoothstep(0.45, 0.6, n3(at * 0.7 + 3.0) * 0.65 + n3(at * 2.6) * 0.35);
 	c = mix(c, vec3(0.19, 0.014, 0.014) * (0.4 + n), f); rough = mix(rough, 0.25, f);
 	if (wn.y > 0.7 && at.y > 2.2) { c = tint * (style == 0 ? 0.16 + 0.14 * n : style == 1 ? 0.4 + 0.1 * n : style == 2 ? 0.62 + 0.12 * n : style == 7 ? 0.5 + 0.08 * n : 0.3 + 0.1 * n); rough = 0.8; vec2 g = abs(fract(at.xz * 0.5) - 0.5); if (max(g.x, g.y) > 0.485) c *= 0.4; }
+	if (coat == 0) { // the material under the paint
+		vec3 aw = abs(wn); vec2 sq = aw.x >= aw.y && aw.x >= aw.z ? at.zy : aw.y >= aw.z ? at.zx : at.xy; sq.y *= aw.y >= max(aw.x, aw.z) ? 1.0 : -1.0;
+		int s = style == 0 ? 2 : style == 2 ? 6 : style == 7 ? 10 : style == 8 ? (at.y < 0.95 ? 5 : 6) : style == 9 || style == 10 ? 2 : 7; vec4 s1 = texture(stuff, vec3(sq * (s == 6 ? 2.2 : 1.1), float(s))), s2 = texture(stuff, vec3(sq * 0.31 + 0.4, float(s == 6 || s == 10 ? 7 : s)));
+		float k = (style == 1 ? 0.35 : style == 7 ? 0.5 : 0.9) * (1.0 - f * 0.6); vec2 sl = ((s1.xy - 0.5) * 1.1 + (s2.xy - 0.5) * 0.8) * k; if (aw.y < max(aw.x, aw.z)) sl.y = -sl.y;
+		c *= mix(1.0, 0.45 + s1.z * 0.55 + s2.z * 0.45, 0.8 * k); rough = clamp(rough + (s1.w * 0.6 + s2.w * 0.4 - 0.6) * 0.5 * k, 0.05, 1.0);
+		if (style == 0) { float chip = smoothstep(0.42, 0.34, s2.z) * smoothstep(0.35, 0.5, s2.w); c = mix(c, vec3(0.12, 0.075, 0.05) * (0.6 + n), chip * 0.8); rough = mix(rough, 0.8, chip); }
+		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(stuff_turn(aw, sl), 0.0)).xyz);
+	}
 	ALBEDO = c; ROUGHNESS = rough; METALLIC = met * (1.0 - f) * (1.0 - rust); EMISSION = glow * glow_power;
 	if (coat > 0) {
 		float high, pw = max(length(dFdx(at)), length(dFdy(at))); vec3 lit; vec2 q = abs(wn.y) > 0.7 ? at.xz : vec2(abs(wn.x) > abs(wn.z) ? at.z : at.x, at.y);

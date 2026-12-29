@@ -37,7 +37,7 @@ func clear() -> void:
 ## Both rides wait in the yard while you make up your mind.
 func offer() -> void:
 	clear(); g.state = "choose"; g.story.open_air(); var a := Rides.technical(); a.position = Vector3(37.4, 0, 40); a.rotation.y = .75; add_child(a); var b := Rides.bird(); b.position = Vector3(43.6, 0, 38.2); b.rotation.y = -.5; add_child(b); ground(); props = [a, b]
-	for q in [[Vector3(35, 4.5, 45), Color(1, .8, .55), 9.0], [Vector3(47, 5, 45), Color(.7, .85, 1), 9.0], [Vector3(41, 6, 33), Color(1, .35, .15), 14.0]]: var l := OmniLight3D.new(); l.position = q[0]; l.light_color = q[1]; l.light_energy = q[2]; l.omni_range = 16; l.shadow_enabled = q[2] < 10; add_child(l)
+	for q in [[Vector3(35, 4.5, 45), Color(1, .8, .55), 9.0], [Vector3(47, 5, 45), Color(.7, .85, 1), 9.0], [Vector3(41, 6, 33), Color(1, .35, .15), 14.0]]: var l := OmniLight3D.new(); l.position = q[0]; l.light_color = q[1]; l.light_energy = q[2]; l.omni_range = 16; Lib.casts(l, q[2] < 10); add_child(l)
 	g.cam.near = .1; g.cam.fov = 40; g.cam.position = Vector3(40.4, 2.7, 53.5); g.cam.look_at(Vector3(40.4, 1.5, 40)); g.player.p = Vector2(-50, -50); g.ui.pick_ride()
 func ground() -> void:
 	for q in [[420.0, -.03, false], [11.0, 0.0, true]]:
@@ -47,7 +47,7 @@ func ground() -> void:
 func start(id: String) -> void:
 	clear(); ride = id; on = true; g.state = "play"; t = 0; speed = V; spin = 0; heat = 0; jam = false; big = 0; ground(); g.fx.wind = V
 	node = Rides.technical() if id == "truck" else Rides.bird(); add_child(node); gun = node.get_node("gun"); mount = gun.position; deck = .95 if id == "truck" else .56; g.look = Vector2(base(), -.12)
-	lamp = SpotLight3D.new(); lamp.light_energy = 13; lamp.spot_range = 62; lamp.spot_angle = 30; lamp.light_color = Color(1, .93, .8); lamp.shadow_enabled = true; lamp.light_volumetric_fog_energy = .6; lamp.position = Vector3(0, .22, .1); lamp.rotation.y = PI; gun.add_child(lamp)
+	lamp = SpotLight3D.new(); lamp.light_energy = 13; lamp.spot_range = 62; lamp.spot_angle = 30; lamp.light_color = Color(1, .93, .8); Lib.casts(lamp); lamp.light_volumetric_fog_energy = .6; lamp.position = Vector3(0, .22, .1); lamp.rotation.y = PI; gun.add_child(lamp)
 	if id == "truck": for x in [-.8, .8]: var l := OmniLight3D.new(); l.position = Vector3(x, 1.0, -3.1); l.light_color = Color(1, .1, .05); l.light_energy = 1.6; l.omni_range = 5; node.add_child(l)
 	var pine := Outside.pine(); var bark := Outside.soft(Color(.055, .045, .04)); var rail := Smith.bar(.08, .3, 5.8, .01)
 	for i in 7: # sixty metres of roadside each

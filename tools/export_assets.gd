@@ -9,7 +9,7 @@ func own(n: Node, r: Node) -> void: for c in n.get_children(): c.owner = r; own(
 func run() -> void:
 	var out := OS.get_cmdline_user_args()[0]; var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://models/meta.json"))
 	var only: PackedStringArray = OS.get_cmdline_user_args()[1].split(",") if OS.get_cmdline_user_args().size() > 1 else PackedStringArray()
-	for k: String in meta: if only.is_empty() or k in only: creature(k, meta[k], out + "/Models/" + ("Hero" if k in ["marine", "medic", "engineer", "quarter", "guard", "scout"] else "Monsters"))
+	for k: String in meta: if only.is_empty() or k in only: creature(k, meta[k], out + "/Models/" + ("Hero" if k in ["marine", "medic", "engineer", "quarter", "guard", "scout"] else "Monsters") + (" v17" if not only.is_empty() else ""))
 	if not only.is_empty(): quit(); return
 	var G := ["Sidearms", "Automatics", "Explosives", "Heavies", "Artifacts", "Turrets", "Armour"]
 	for w: Dictionary in Arms.all():
@@ -41,8 +41,19 @@ func creature(k: String, o: Dictionary, dir: String) -> void:
 	for i in uv.size():
 		B.append_array([roundi(uv[i].x), roundi(uv[i].y), 0, 0]); W.append_array([u2[i].x, 1 - u2[i].x, 0, 0]); var q := Vector3(c0[i * 4], c0[i * 4 + 1], c0[i * 4 + 2]) / 255.0; C.append(Color(q.x * q.x * .72, q.y * q.y * .72, q.z * q.z * .72))
 	var z := []; z.resize(Mesh.ARRAY_MAX); for i in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_INDEX]: z[i] = a[i]
+	var skinned := ResourceLoader.exists("res://models/%s_c.res" % k) # painted in Blender: it has a layout of its own
+	if skinned:
+		var fl: PackedFloat32Array = a[Mesh.ARRAY_CUSTOM2]; var U := PackedVector2Array(); U.resize(uv.size())
+		for i in uv.size(): U[i] = Vector2(fl[i * 2], fl[i * 2 + 1])
+		z[Mesh.ARRAY_TEX_UV] = U
 	z[Mesh.ARRAY_BONES] = B; z[Mesh.ARRAY_WEIGHTS] = W; z[Mesh.ARRAY_COLOR] = C; var mesh := ArrayMesh.new(); mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, z)
 	var mat := StandardMaterial3D.new(); mat.vertex_color_use_as_albedo = true; mat.roughness = .45; mesh.surface_set_material(0, mat)
+	if skinned:
+		var ci: Image = (load("res://models/%s_c.res" % k) as Image).duplicate(); var ni: Image = (load("res://models/%s_n.res" % k) as Image).duplicate(); ci.decompress(); ni.decompress(); ci.clear_mipmaps(); ni.clear_mipmaps(); ci.convert(Image.FORMAT_RGBA8); ni.convert(Image.FORMAT_RGBA8)
+		DirAccess.make_dir_recursive_absolute(dir + "/Textures"); var cd := ci.get_data(); var nd := ni.get_data(); var rd := PackedByteArray(); rd.resize(cd.size() / 4 * 3)
+		for i in cd.size() / 4: rd[i * 3] = cd[i * 4 + 3]; rd[i * 3 + 1] = nd[i * 4 + 3]; rd[i * 3 + 2] = 0 # shade in the creases, roughness, no metal
+		var orm := Image.create_from_data(ci.get_width(), ci.get_height(), false, Image.FORMAT_RGB8, rd); ci.convert(Image.FORMAT_RGB8); ni.convert(Image.FORMAT_RGB8); ci.save_png("%s/Textures/%s colour.png" % [dir, k]); ni.save_png("%s/Textures/%s normal, object space.png" % [dir, k]); orm.save_png("%s/Textures/%s shade and roughness.png" % [dir, k])
+		mat.vertex_color_use_as_albedo = false; z[Mesh.ARRAY_COLOR] = null; mesh = ArrayMesh.new(); mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, z); mesh.surface_set_material(0, mat); mat.albedo_texture = ImageTexture.create_from_image(ci); mat.roughness = 1; mat.roughness_texture = ImageTexture.create_from_image(orm); mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	var r := Node3D.new(); r.name = k.capitalize(); var sk := Skeleton3D.new(); sk.name = "Skeleton3D"; r.add_child(sk); var skin := Skin.new(); var N: int = o.names.size()
 	for b in N: var p := Vector3(o.piv[b][0], o.piv[b][1], o.piv[b][2]); sk.add_bone(o.names[b]); sk.set_bone_rest(b, Transform3D(Basis(), p)); skin.add_bind(b, Transform3D(Basis(), -p))
 	sk.reset_bone_poses(); var mi := MeshInstance3D.new(); mi.name = "Body"; mi.mesh = mesh; mi.skin = skin; sk.add_child(mi); mi.skeleton = NodePath("..")

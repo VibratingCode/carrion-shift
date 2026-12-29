@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 // One finish for everything made in the gunsmith's shop: base, pattern, worn edges, lacquer and moving light.
+#include "res://shaders/stuff.gdshaderinc"
+uniform int grain = -1; // which sheet of real material it is made of
 uniform vec3 base : source_color = vec3(0.2);
 uniform vec3 two : source_color = vec3(0.1);
 uniform vec3 edge : source_color = vec3(0.6);
@@ -54,10 +56,18 @@ void fragment() {
 	 r += dirt * 0.35 + (fine - 0.5) * 0.05;
 	c = mix(c, edge, wn); me = mix(me, 0.95, wn); r = mix(r, 0.28, wn); e *= 1.0 - wn;
 	float gr = gore > 0.0 ? smoothstep(0.62, 0.72, big * 0.55 + n * 0.3 + gore * 0.42) : 0.0; c = mix(c, vec3(0.13, 0.003, 0.002), gr * 0.92); me = mix(me, 0.0, gr); r = mix(r, 0.16, gr);
+	vec3 lean = vec3(0.0);
+	if (grain >= 0) { // the real thing, close up and at arm's length
+		vec4 s1 = texture(stuff, vec3(q * 11.0, float(grain))), s2 = texture(stuff, vec3(q * 2.6 + 0.37, float(grain))); float bare = 1.0 - gr;
+		lean = stuff_turn(a, (s1.xy - 0.5) * 1.3 + (s2.xy - 0.5) * 0.7) * bare * (grain == 1 ? 0.45 : grain == 5 ? 0.6 : 1.0) * mix(1.0, 0.55, metal * (1.0 - coat)); float deep = s1.z * 0.6 + s2.z * 0.4;
+		c *= mix(1.0, 0.45 + deep, 0.7 * bare); r = clamp(r + ((s1.w * 0.6 + s2.w * 0.4) - 0.55) * (coat > 0.5 ? 0.3 : 0.6) * bare, 0.05, 1.0);
+		if (grain == 2) { float chip = smoothstep(0.42, 0.34, s2.z) * smoothstep(0.35, 0.5, s2.w) * wear * bare; c = mix(c, edge * 0.55, chip); me = mix(me, 0.85, chip); r = mix(r, 0.42, chip); }
+	}
 	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1.5);
 	if (irid > 0.0) c = mix(c, c * (0.6 + 1.3 * (0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + f * 1.3 + n * 0.15)))) , irid);
 	float H = (h * near + fine * 0.02 * near) * bump * 0.0016; vec3 dx = dFdx(VERTEX), dy = dFdy(VERTEX); vec3 r1 = cross(dy, NORMAL), r2 = cross(NORMAL, dx); float dt = dot(dx, r1);
 	vec3 g = sign(dt) * (dFdx(H) * r1 + dFdy(H) * r2); if (abs(dt) > 1e-12) NORMAL = normalize(abs(dt) * NORMAL - g);
+	if (grain >= 0) NORMAL = normalize(NORMAL + (VIEW_MATRIX * MODEL_MATRIX * vec4(lean, 0.0)).xyz / max(length(MODEL_MATRIX[0].xyz), 0.001));
 	c *= 1.0 + lift * (1.0 - gr) * (1.0 - wn);
 	ALBEDO = min(c, vec3(0.9)); METALLIC = me; ROUGHNESS = clamp(r, 0.05, 1.0); CLEARCOAT = coat * (1.0 - wn); CLEARCOAT_ROUGHNESS = 0.08;
 	// a little studio of its own to mirror, so metal never goes dead black in a dark corridor

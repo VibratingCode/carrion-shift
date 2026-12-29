@@ -24,6 +24,7 @@ static func mat(id: String) -> StandardMaterial3D:
 		m.roughness_texture = mats["_r"]; m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED; m.roughness = minf(1, a[2] * 1.7)
 		if id in ["chitin", "red", "navy", "violet", "teal", "yellow", "white"]: m.clearcoat_enabled = true; m.clearcoat = .7; m.clearcoat_roughness = .12
 		if id in ["flesh", "gut"]: m.rim_enabled = true; m.rim = .6; m.rim_tint = .7
+		if Stuff.FORGE.get(id, "") != "": Stuff.dress(m, Stuff.FORGE[id], 5.0, .5)
 	mats[id] = m; return m
 static func glass(c: Color, a := .28) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = Color(c, a); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.roughness = .04; m.metallic_specular = 1; m.rim_enabled = true; m.rim = 1; m.emission_enabled = true; m.emission = c; m.emission_energy_multiplier = .25; return m

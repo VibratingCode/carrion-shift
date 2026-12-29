@@ -43,7 +43,7 @@ func stop() -> void:
 	core = null; ghost = null
 func start(old: Dictionary) -> void:
 	on = true; c = g.level.centre(0); hp = old.get("core", FULL); rest = BREAK; core = generator(); core.position = v3(c); add_child(core)
-	glow = OmniLight3D.new(); glow.position = v3(c, 2.4); glow.light_color = Color(1, .72, .38); glow.omni_range = 13; glow.light_energy = 3.2; glow.shadow_enabled = true; add_child(glow)
+	glow = OmniLight3D.new(); glow.position = v3(c, 2.4); glow.light_color = Color(1, .72, .38); glow.omni_range = 13; glow.light_energy = 3.2; Lib.casts(glow); add_child(glow)
 	for w: Dictionary in CREW:
 		var n := {w = w, kind = g.lib.kinds[w.kind], p = c + w.at, home = c + w.at, yaw = atan2(w.at.x, w.at.y), hp = 220.0, t = randf(), moving = 0.0, line = "", line_t = 0.0, cd = randf(), gun = null, since = 9.0, n = randi() % 9, lvl = 0, order = 0, up_t = 0.0}
 		for a: Array in old.get("crew", []): if a[0] == w.name: n.lvl = clampi(a[1], 0, w.ups.size()); n.order = clampi(a[2], 0, 2); n.home = Vector2(a[3], a[4]); n.p = n.home

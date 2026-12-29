@@ -296,7 +296,10 @@ func make_opts() -> void:
 	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 14); a.add_child(h); var hl := Label.new(); hl.text = "Or type it"; hl.modulate = DIM; h.add_child(hl); ink_in.custom_minimum_size = Vector2(220, 46); ink_in.placeholder_text = "0,0,0"; ink_in.text_submitted.connect(ink_text); h.add_child(ink_in)
 	sets.append(func() -> void: var c: Color = g.ink(); if not ink_in.has_focus(): ink_in.text = "%d,%d,%d" % [c.r8, c.g8, c.b8])
 	preview = Slab.pane(Slab.SPLAT); preview.position = Vector2(756, 150); preview.size = Vector2(484, 484); r.add_child(preview); sets.append(func() -> void: preview.material.set_shader_parameter("level", float(g.opt.gore)))
-	var p := leaves[1]; pick(p, "Graphics", "quality", ["Low", "Medium", "High", "Ultra"]); flip(p, "Fullscreen", "full"); flip(p, "Vertical sync", "vsync"); level(p, "Screen shake", "shake"); pick(p, "View (experimental)", "view", ["From above", "Shoulder", "First person"]); level(p, "Field of view", "wide"); level(p, "Look speed", "look"); flip(p, "Invert look", "flip")
+	var p := leaves[1]; pick(p, "Graphics", "quality", ["Low", "Medium", "High", "Ultra"]); flip(p, "Fullscreen", "full"); flip(p, "Vertical sync", "vsync"); level(p, "Screen shake", "shake"); p.custom_minimum_size.x = 570
+	cams = box(r, 9); cams.position = Vector2(664, 150); cams.custom_minimum_size.x = 570; pick(cams, "View (experimental)", "view", ["From above", "Shoulder", "First person"])
+	var hd1 := Label.new(); hd1.text = "From above"; hd1.modulate = DIM; cams.add_child(hd1); level(cams, "Distance", "near"); level(cams, "Height", "tilt"); swing(cams)
+	var hd2 := Label.new(); hd2.text = "Shoulder and first person"; hd2.modulate = DIM; cams.add_child(hd2); level(cams, "Field of view", "wide"); level(cams, "Look speed", "look"); flip(cams, "Invert look", "flip")
 	var s := leaves[2]; level(s, "Everything", "master"); level(s, "Music", "music"); level(s, "Effects", "effects")
 	var c := leaves[3]; level(c, "Aim assist", "assist"); flip(c, "Vibration", "rumble"); c.custom_minimum_size.x = 1176; help.custom_minimum_size = Vector2(1176, 400); help.draw.connect(draw_help); c.add_child(help)
 	var hd := leaves[4]; hd.custom_minimum_size.x = 1176; var hb := slab(hd, "Monsters", Callable(), 26, 64); hb.slide = true; hb.step = func(x: Variant) -> void: g.set_opt("hard", tough(x))
@@ -304,12 +307,17 @@ func make_opts() -> void:
 	var ht := Label.new(); ht.add_theme_font_size_override("font_size", 22); ht.modulate = Color(BONE, .85); hd.add_child(ht); sets.append(func() -> void: ht.text = "%s\nHow hard they hit you, your crew and your walls changes at once. How much they can take\nchanges for the ones that have not arrived yet. 90%% is where the game starts." % mood_of(g.opt.hard))
 	l.back = slab(r, "Back", func() -> void: close_opts(), 28, 56, 240); l.back.position = Vector2(62, 712); l.back.size = Vector2(240, 56); l.back.tone = "ui_back"; label("optk", r, "", 19, 0, Vector2(330, 727)).modulate = DIM
 var help := Control.new()
-const KEYS := [["WASD", "Move"], ["Mouse", "Aim"], ["Left click", "Fire"], ["Right click", "Grenade"], ["Space", "Dash"], ["Shift", "Ground slam"], ["F", "Glory kill, beside a staggered monster"], ["C", "Rage, when the meter is full"], ["Q", "Use artifact"], ["E, R", "Place turret, change turret"], ["V", "Change view"], ["L", "Flashlight on or off"], ["Hold Ctrl", "Sneak, in handmade maps"], ["1 to 4, wheel", "Choose a weapon"], ["B and T", "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
-const PADS := [["Left stick", "Move"], ["Right stick", "Aim"], ["RT", "Fire"], ["LT", "Grenade"], ["LB", "Dash"], ["RB", "Next weapon"], ["A", "Ground slam, or glory kill when one is staggered"], ["Y", "Rage, when the meter is full"], ["B", "Use artifact"], ["X, View", "Place turret, change turret"], ["Click L stick", "Change view"], ["Click R stick", "Flashlight on or off"], ["D-pad", "Weapon class"], ["View, click R stick", "Build, and crew orders, in Holdout"], ["Start", "Pause"]]
+const KEYS := [["WASD", "Move"], ["Mouse", "Aim"], ["Left click", "Fire"], ["Right click", "Grenade"], ["Space", "Dash"], ["Shift", "Ground slam"], ["F", "Glory kill, beside a staggered monster"], ["C", "Rage, when the meter is full"], ["Q", "Use artifact"], ["E, R", "Place turret, change turret"], ["V", "Change view"], ["Hold wheel", "Turn and tilt the camera"], ["Ctrl and wheel", "Zoom. Home puts it back"], ["L", "Flashlight on or off"], ["Hold Ctrl", "Sneak, in handmade maps"], ["1 to 4, wheel", "Choose a weapon"], ["B and T", "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
+const PADS := [["Left stick", "Move"], ["Right stick", "Aim"], ["RT", "Fire"], ["LT", "Grenade"], ["LB", "Dash"], ["RB", "Next weapon"], ["A", "Ground slam, or glory kill when one is staggered"], ["Y", "Rage, when the meter is full"], ["B", "Use artifact"], ["X, View", "Place turret, change turret"], ["Hold View", "Right stick turns the camera, D-pad zooms"], ["Click L stick", "Change view"], ["Click R stick", "Flashlight on or off"], ["D-pad", "Weapon class"], ["View, click R stick", "Build, and crew orders, in Holdout"], ["Start", "Pause"]]
+var cams: VBoxContainer
+## Left and right change things here, so down at the foot of one column goes on at the head of the next.
+func link(a: Control, b: Control) -> void:
+	var L: Array = (a.get_children() + b.get_children()).filter(func(q: Node) -> bool: return q is Slab) + [l.back]
+	for i in L.size() - 1: L[i].focus_neighbor_bottom = L[i].get_path_to(L[i + 1]); L[i + 1].focus_neighbor_top = L[i + 1].get_path_to(L[i])
 func draw_help() -> void:
 	var L: Array = PADS if g.pad else KEYS
 	for i in L.size():
-		var o := Vector2(i / 7 * 590, 22 + i % 7 * 51); var w := maxf(44, body.get_string_size(L[i][0], 0, -1, 21).x + 26); var s := StyleBoxFlat.new(); s.bg_color = Color(.86, .81, .74); s.set_corner_radius_all(6); s.border_width_bottom = 5; s.border_color = Color(.5, .45, .4)
+		var o := Vector2(i / 9 * 590, 14 + i % 9 * 45); var w := maxf(44, body.get_string_size(L[i][0], 0, -1, 21).x + 26); var s := StyleBoxFlat.new(); s.bg_color = Color(.86, .81, .74); s.set_corner_radius_all(6); s.border_width_bottom = 5; s.border_color = Color(.5, .45, .4)
 		help.draw_style_box(s, Rect2(o, Vector2(w, 40))); help.draw_string(body, o + Vector2(0, 26), L[i][0], 1, w, 21, INK); help.draw_string(body, o + Vector2(maxf(w, 110) + 18, 26), L[i][1], 0, -1, 21, BONE)
 func pick(p: Node, t: String, k: String, names: Array) -> void:
 	var b := slab(p, t, func() -> void: g.set_opt(k, (int(g.opt[k]) + 1) % names.size()), 26, 58); b.step = func(x: int) -> void: g.set_opt(k, clampi(g.opt[k] + x, 0, names.size() - 1))
@@ -320,6 +328,11 @@ func flip(p: Node, t: String, k: String) -> void:
 func level(p: Node, t: String, k: String) -> void:
 	var b := slab(p, t, Callable(), 26, 58); b.slide = true; b.step = func(x: Variant) -> void: g.set_opt(k, x if x is float else clampf(g.opt[k] + x * .05, 0, 1))
 	sets.append(func() -> void: b.level = g.opt[k]; b.val.text = "%d%%" % roundi(g.opt[k] * 100))
+## Which way the camera from above looks. The middle is how it always was.
+func swing(p: Node) -> void:
+	var b := slab(p, "Turned", Callable(), 26, 58); b.slide = true
+	b.step = func(x: Variant) -> void: g.set_opt("turn", snappedf(clampf((x - .5) * TAU if x is float else g.opt.turn + x * PI / 12, -PI, PI), PI / 12))
+	sets.append(func() -> void: b.level = g.opt.turn / TAU + .5; b.val.text = "%d°" % roundi(rad_to_deg(g.opt.turn)))
 ## Difficulty goes from 25 to 200 percent in steps of five.
 func tough(x: Variant) -> float: return snappedf(clampf(.25 + x * 1.75 if x is float else g.opt.hard + x * .05, .25, 2.0), .05)
 func mood_of(h: float) -> String: return "A quiet night" if h < .55 else "Easier than usual" if h < .88 else "As intended" if h < 1.02 else "They are hungry" if h < 1.45 else "Nobody gets out"
@@ -333,7 +346,9 @@ func open_opts() -> void:
 func close_opts() -> void:
 	opts.visible = false; g.write_save(); back_to.visible = true; Sfx.play("it_ui_back", -8); (l.opt if back_to == title else l.res).grab_focus()
 func page(s: int) -> void:
-	leaf = posmod(leaf + s, 5); preview.visible = leaf == 0; if s: Sfx.play("it_ui_tab", -9)
+	leaf = posmod(leaf + s, 5); preview.visible = leaf == 0; cams.visible = leaf == 1; if s: Sfx.play("it_ui_tab", -9)
+	l.back.focus_neighbor_top = NodePath()
+	if leaf == 1: link(leaves[1], cams); arrive(cams, 40)
 	for i in 5: leaves[i].visible = i == leaf; leaf_tabs[i].bg.material.set_shader_parameter("on", 1.0 if i == leaf else 0.0); leaf_tabs[i].cap.modulate = Color.WHITE if i == leaf else DIM
 	arrive(leaves[leaf], 40); for q in leaves[leaf].get_children(): if q is Slab: q.grab_focus(); break
 var tab := 0
@@ -539,7 +554,7 @@ func tick(d: float) -> void:
 	if g.camp.on: bars.boss[0].size.x = 600 * maxf(0, g.camp.hp / Camp.FULL)
 	if b: bars.boss[0].size.x = 600 * maxf(0, b.hp / b.top)
 	if crewp.visible and cbody.multimesh: vt += d; cbody.rotation.y = .35 + sin(vt * .7) * .5; var cf := Lib.frame("idle", vt * .3); cbody.multimesh.set_instance_custom_data(0, Color(cf, 0, 0, 0)); var cq: Dictionary = g.camp.crew[cwho]; for h: Node3D in ckit.get_children(): h.transform = Suit.bone(cq.pose, Suit.which(h, cq.kind.names), int(cf))
-	run_toast(d); marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: map.rotation = PI / 4 if g.seen() == 0 else g.look.x - PI; cross.position = cross.get_viewport().get_visible_rect().size / 2 if g.seen() > 0 else cross.get_viewport().get_mouse_position() if not g.pad else spot_of(Vector3(p.target.x, 1.05, p.target.y))
+	run_toast(d); marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: map.rotation = g.heading() if g.seen() == 0 else g.look.x - PI; cross.position = cross.get_viewport().get_visible_rect().size / 2 if g.seen() > 0 else cross.get_viewport().get_mouse_position() if not g.pad else spot_of(Vector3(p.target.x, 1.05, p.target.y))
 	cross.queue_redraw(); map.queue_redraw()
 	post.material.set_shader_parameter("hurt", p.hurt_t); post.material.set_shader_parameter("low", clampf(1 - p.hp / 35, 0, 1) if g.state == "play" else 0.0)
 func draw_map() -> void:

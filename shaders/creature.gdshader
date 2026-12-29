@@ -10,12 +10,16 @@ uniform float detail = 30.0;
 uniform float cloth = 0.0; // 1: woven suit with rubber joints instead of skin, 2: cloth and leather
 uniform vec3 blood : source_color = vec3(0.45, 0.01, 0.008);
 uniform sampler2DArray skins : filter_linear_mipmap, repeat_enable; // slope xy, cavity, roughness
+uniform bool lean = false; // on Low: what is painted is enough, nothing is worked out on top of it
 uniform float layer = -1.0; // which sheet this creature's own skin is; below zero means none (suits)
 uniform float tile = 2.0;
 uniform vec4 eyes[14]; uniform vec3 gaze[14]; uniform int eye_n = 0; // centre and radius, and which way each one points
 uniform int pupil = 0; // 0 round, 1 slit, 2 bar, 3 facets, 4 cuttlefish W, 5 pinprick, 6 split star
 uniform vec3 iris_in : source_color = vec3(1.0, 0.8, 0.3); uniform vec3 iris_out : source_color = vec3(0.8, 0.2, 0.02); uniform vec3 white_of : source_color = vec3(0.8, 0.72, 0.6);
 uniform float iris_r = 0.66; uniform float lamp = 1.6;
+// A skin of its own, baked in Blender: which way it looks in the bind pose and how rough; colour and how deep in a crease.
+uniform bool worn = false; uniform sampler2D worn_n : filter_linear_mipmap_anisotropic, repeat_disable; uniform sampler2D worn_c : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+varying vec2 flat_uv;
 varying vec4 stuff; varying vec3 bn; varying mat3 turn; // bone, muscle, cloth, bare
 varying vec4 skin; varying vec4 inst; varying vec3 bind; varying vec3 stump; varying float gloss; varying float gone;
 mat4 bone(int b, int f) {
@@ -41,7 +45,7 @@ void vertex() {
 		NORMAL = normalize(mat3(s) * NORMAL);
 	}
 	skin = vec4(CUSTOM0.rgb * CUSTOM0.rgb, CUSTOM0.a);
-	gloss = UV2.y;
+	gloss = UV2.y; flat_uv = CUSTOM2.xy;
 	inst = vec4(INSTANCE_CUSTOM.zw, COLOR.r, COLOR.g); gone = COLOR.b;
 }
 float h3(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -81,9 +85,19 @@ void fragment() {
 	float left = 1.0; // an old body is eaten away, thin places first
 	if (gone > 0.0) { left = n3(bind * detail * 0.3 + 3.0) * 0.65 + n3(bind * detail) * 0.35 - gone * 1.05 + 0.02; if (left < 0.0) discard; }
 	float px = length(fwidth(bind)) * detail;
-	float n = n3(bind * detail), fine = n3(bind * detail * 2.7);
+	bool bare = lean && worn; bool hurt = inst.z > 0.02 || inst.y != 0.0 || stump.x > 0.02 || gone > 0.0;
+	float n = bare && !hurt ? 0.5 : n3(bind * detail), fine = bare ? 0.5 : n3(bind * detail * 2.7);
 	vec3 push = vec3(0.0); vec2 extra = vec2(0.0); float own = 0.0;
-	if (layer > -0.5) {
+	vec4 wn = worn ? texture(worn_n, flat_uv) : vec4(0.0), wc = worn ? texture(worn_c, flat_uv) : vec4(0.0);
+	if (worn && !lean) {
+		vec3 q = bind * tile, dx = dFdx(q), dy = dFdy(q); float close = clamp(1.6 - length(dx) * 800.0, 0.0, 1.0); own = clamp(1.0 - stuff.x - stuff.y - stuff.z - stuff.w, 0.0, 1.0);
+		if (close > 0.05) { // finer than any texture: only for a face right in front of yours
+			vec3 a3 = abs(bn); float l = own > 0.5 ? max(layer, 0.0) : stuff.x > 0.5 ? 4.0 : stuff.y > 0.5 ? 3.0 : 5.0, g = close * 0.75 * (1.0 - stuff.w);
+			if (a3.x > a3.y && a3.x > a3.z) { vec4 t = textureGrad(skins, vec3(q.zy * 5.3, l), dx.zy * 5.3, dy.zy * 5.3) - 0.5; push.zy += t.xy * g; extra += t.zw * g; }
+			else if (a3.y > a3.z) { vec4 t = textureGrad(skins, vec3(q.xz * 5.3, l), dx.xz * 5.3, dy.xz * 5.3) - 0.5; push.xz += t.xy * g; extra += t.zw * g; }
+			else { vec4 t = textureGrad(skins, vec3(q.xy * 5.3, l), dx.xy * 5.3, dy.xy * 5.3) - 0.5; push.xy += t.xy * g; extra += t.zw * g; }
+		}
+	} else if (!worn && layer > -0.5) {
 		vec3 q = bind * tile, dx = dFdx(q), dy = dFdy(q), w3 = pow(abs(normalize(bn)), vec3(5.0)); w3 /= w3.x + w3.y + w3.z; w3 *= step(vec3(0.12), w3); w3 /= w3.x + w3.y + w3.z;
 		vec4 k = smoothstep(vec4(0.38), vec4(0.62), stuff + (n - 0.5) * 0.25 * step(0.03, stuff)); own = clamp(1.0 - k.x - k.y - k.z - k.w, 0.0, 1.0);
 		if (own > 0.06) push += lay(layer, q, dx, dy, w3, own, extra);
@@ -100,8 +114,10 @@ void fragment() {
 	}
 	vec3 c = skin.rgb * mix(1.0, 0.72 + 0.56 * n, clamp(1.4 - px, 0.0, 1.0) * (layer > -0.5 ? 0.55 : 1.0)) * (1.0 + extra.x * 2.3);
 	c = mix(c, c * vec3(1.12, 0.86, 0.84), clamp(-extra.x * 2.4, 0.0, 1.0) * own * (1.0 - skin.a)); // creases hold blood
+	if (worn) c = wc.rgb * (1.0 + extra.x * 1.2) * 1.05;
 	c = mix(c, c.gbr, inst.w * 0.35) * 0.72;
 	float rough = mix(0.82, 0.2, gloss) + (fine - 0.5) * 0.16 + extra.y * 0.55 - extra.x * 0.12;
+	if (worn) rough = wn.a + extra.y * 0.4;
 	// wounds spread through noise as health drops
 	float wound = inst.z > 0.02 ? smoothstep(0.03, 0.1, inst.z * 1.1 - n3(bind * detail * 0.22 + 7.0)) : 0.0;
 	c = mix(c, blood * (0.3 + 0.8 * n), wound * 0.9); rough = mix(rough, 0.14, wound);
@@ -123,8 +139,9 @@ void fragment() {
 	c = mix(c, vec3(0.34, 0.6, 0.78) * (0.6 + 0.7 * n), ice * 0.85); rough = mix(rough, 0.08, ice);
 	c = mix(c, vec3(0.012, 0.01, 0.009), burn * 0.94); rough = mix(rough, 0.8, burn);
 	ALBEDO = c; ROUGHNESS = clamp(rough, 0.06, 1.0); SPECULAR = 0.55;
-	float h = (n * 0.7 + fine * 0.3) * 0.011 * clamp(1.6 - px, 0.0, 1.0) * (30.0 / detail) * (layer > -0.5 ? 0.3 : 1.0);
-	if (cloth > 0.0) {
+	if (worn) { AO = mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.75, wc.a), 1.0 - wound); AO_LIGHT_AFFECT = 0.25; }
+	float h = worn ? wound * n * 0.006 : (n * 0.7 + fine * 0.3) * 0.011 * clamp(1.6 - px, 0.0, 1.0) * (30.0 / detail) * (layer > -0.5 ? 0.3 : 1.0);
+	if (cloth > 0.0 && !bare) {
 		float rub = smoothstep(0.3, 0.45, gloss); vec3 k = bind * 330.0; float near = clamp(1.5 - length(fwidth(k)) * 0.5, 0.0, 1.0);
 		float weave = sin(k.x + k.z + k.y) * sin(k.y - k.x + k.z); float rib = pow(abs(sin(bind.y * 230.0)), 0.6); float far = clamp(1.5 - length(fwidth(bind)) * 200.0, 0.0, 1.0);
 		if (cloth > 1.5) { rub = smoothstep(0.3, 0.45, gloss); rib = 0.55 + 0.45 * n3(bind * 260.0); k = bind * 1500.0; near = clamp(1.3 - length(fwidth(k)) * 0.6, 0.0, 1.0); weave = (sin(k.x + k.z + k.y) * sin(k.y - k.x + k.z)) * 0.7 + (n3(bind * 420.0) - 0.5) * 0.6; } // the crew wear leather, not rubber
@@ -134,7 +151,8 @@ void fragment() {
 	vec3 sx = dFdx(VERTEX), sy = dFdy(VERTEX), r1 = cross(sy, NORMAL), r2 = cross(NORMAL, sx);
 	float det = dot(sx, r1);
 	NORMAL = normalize(abs(det) * NORMAL - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
-	if (ball) NORMAL = normalize(turn * push);
+	if (worn && !ball) { vec3 b3 = normalize(bn), k3 = normalize(wn.xyz * 2.0 - 1.0); k3 = normalize(k3 + (push - b3 * dot(push, b3))); vec3 own_n = normalize(turn * k3); NORMAL = normalize(mix(own_n, NORMAL, clamp(st + ice * 0.7 + wound * 0.35, 0.0, 1.0))); }
+	else if (ball) NORMAL = normalize(turn * push);
 	else if (layer > -0.5) { vec3 b3 = normalize(bn); push -= b3 * dot(push, b3); NORMAL = normalize(NORMAL + turn * push * (1.7 / max(length(turn * b3), 0.001)) * (1.0 - st) * (1.0 - ice * 0.7)); }
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	float ember = burn <= 0.0 ? 0.0 : burn * 0.5 * smoothstep(0.68, 0.95, n3(bind * detail * 0.35 + vec3(0.0, -TIME * 0.4, 0.0)));

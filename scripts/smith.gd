@@ -43,11 +43,11 @@ static func fin(id: String) -> Material:
 	if LIT.has(id):
 		var g := StandardMaterial3D.new(); g.albedo_color = Color(.05, .05, .05); g.emission_enabled = true; g.emission = Color(LIT[id][0]); g.emission_energy_multiplier = LIT[id][1]; g.roughness = .25; fins[id] = g; return g
 	if not FIN.has(id): return Forge.mat(id)
-	if shader == null: shader = load("res://shaders/gun.gdshader")
+	if shader == null: shader = load("res://shaders/gun.gdshader"); Stuff.load_all()
 	if not fins.has("_n"): fins["_n"] = Forge.noise_tex(.016, false, 11)
 	var a: Array = FIN[id]; var m := ShaderMaterial.new(); m.shader = shader; var k := ["base", "two", "edge", "metal", "metal2", "rough", "wear", "coat", "pat", "scale", "bump", "glow", "power", "irid"]
 	for i in a.size(): m.set_shader_parameter(k[i], (Color(a[i]) if a[i] != "" else Color.BLACK) if a[i] is String else a[i])
-	m.set_shader_parameter("nz", fins["_n"]); fins[id] = m; return m
+	m.set_shader_parameter("grain", Stuff.of(id, a[3], a[7], a[8])); m.set_shader_parameter("nz", fins["_n"]); fins[id] = m; return m
 ## Put a part on. Unnamed parts are fused with their neighbours later, so detail costs nothing to draw.
 static func on(n: Node3D, mesh: Mesh, f: Variant, pos := Vector3(), rot := Vector3(), size := Vector3.ONE) -> MeshInstance3D:
 	var m := MeshInstance3D.new(); m.mesh = mesh; m.material_override = fin(f) if f is String else f; m.transform = Transform3D(Basis.from_euler(rot) * Basis.from_scale(size), pos); m.set_meta("part", true); n.add_child(m); return m

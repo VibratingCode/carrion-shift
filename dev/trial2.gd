@@ -612,6 +612,29 @@ static func never(g: Node, k: Node) -> void:
 	g.to_title()
 	await g.wait(.3)
 	fresh(k)
+	# what he places himself holds, until he says it can break
+	for q: Array in [["barrel", 14], ["crate", 18], ["sofa", 22]]: k.put(q[0], C(q[1], 16))
+	var set_down: Array = k.m.things.filter(func(t: Dictionary) -> bool: return P.breaks(t.k))
+	g.tell("placed props cannot be broken", set_down.size() == 3 and set_down.all(func(t: Dictionary) -> bool: return t.get("hard", false)), str(set_down))
+	k.sel = [set_down[1]]
+	k.desk.panel()
+	await g.wait(.3)
+	await g.snap("m2_break")
+	k.set_all("hard", false)
+	k.sel = []
+	var back := Made.mend(JSON.parse_string(JSON.stringify(k.m)))
+	g.tell("saving keeps which is which", back.things.filter(func(t: Dictionary) -> bool: return P.breaks(t.k)).map(func(t: Dictionary) -> bool: return t.get("hard", false)) == [true, false, true])
+	Trial.thing(k, "crate", C(26, 16)) # as an older map has it
+	g.tell("cages and guns still break", not P.make(Pens.HOLD.keys()[0], Vector2()).has("hard") and not P.make("tgun", Vector2()).has("hard"))
+	k.play()
+	await Tour.wait(g, .5)
+	for a: Array in g.props.duplicate(): g.prop_hurt(a, 9999)
+	await Tour.wait(g, .3)
+	var stay: Array = g.props.map(func(a: Array) -> String: return a[0])
+	g.tell("only the breakable ones went", stay.size() == 2 and not stay.has("crate"), str(stay))
+	g.to_title()
+	await g.wait(.3)
+	fresh(k)
 	k.m.rules.goal = "reach"
 	k.act(func() -> void: Trial.thing(k, "forkman", C(20, 16), {never = true}))
 	k.play()

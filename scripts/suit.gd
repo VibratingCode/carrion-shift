@@ -11,25 +11,45 @@ static func box2(x: float, y: float, w: float, h: float, r: float) -> float:
 ## at(u, v) -> {p, n, ...}; edge(q) -> metres inside the outline; press(q, e) -> relief.
 static func plate(size: Vector2, at: Callable, edge: Callable, press := Callable(), thick := .012, bev := .008, wrap := false) -> ArrayMesh:
 	var nu := clampi(roundi(size.x / RES), 8, 420); var nv := clampi(roundi(size.y / RES), 6, 300); var W := nu + 1; var n := W * (nv + 1)
-	var P := PackedVector3Array(); var N := PackedVector3Array(); var C := PackedColorArray(); var E := PackedFloat32Array(); var O := PackedVector3Array(); P.resize(n); N.resize(n); C.resize(n); E.resize(n); O.resize(n); var k := 0
+	# where every grid point sits on the body (P), which way is out (O), how far inside the outline it is (E) and what is pressed into it (H)
+	var P := PackedVector3Array(); var O := PackedVector3Array(); var E := PackedFloat32Array(); var H := PackedFloat32Array(); P.resize(n); O.resize(n); E.resize(n); H.resize(n); var k := 0
+	var low := -maxf(.004, thick * .5); var cuts := [low, 0.0, bev * .12, bev * .45, bev]
 	for j in nv + 1: for i in W:
-		var q: Dictionary = at.call(float(i % nu if wrap else i) / nu, float(j) / nv); var e: float = edge.call(q); var dh := 0.0
-		if e > 0 and press.is_valid(): dh = press.call(q, e) * ss(0, bev * .7, e)
-		var x := clampf(e / bev, 0, 1); var off := thick * sqrt(1 - (1 - x) * (1 - x)) + dh if e >= 0 else maxf(-thick * 1.2, e * 2.4)
-		P[k] = q.p + q.n * off; O[k] = q.n; E[k] = e; C[k] = Color(exp(-pow((e - bev * .3) / (bev * .55), 2)) if e > -.002 else 0.0, 0, clampf(-dh / .0034, 0, 1)); k += 1
-	for j in nv + 1: for i in W:
-		var a := P[(i + 1 if i < nu else (1 if wrap else i)) + j * W]; var b := P[(i - 1 if i > 0 else (nu - 1 if wrap else 0)) + j * W]; var c := P[i + mini(j + 1, nv) * W]; var d := P[i + maxi(j - 1, 0) * W]
-		var m := (a - b).cross(c - d); var o := O[i + j * W]; N[i + j * W] = o if m.length_squared() < 1e-16 else (m if m.dot(o) > 0 else -m).normalized()
-	var I := PackedInt32Array()
+		var q: Dictionary = at.call(float(i % nu if wrap else i) / nu, float(j) / nv); var e: float = edge.call(q)
+		for l: float in cuts: if absf(e - l) < .00006: e = l
+		P[k] = q.p; O[k] = q.n; E[k] = e; H[k] = press.call(q, e) if e > 0 and press.is_valid() else 0.0; k += 1
+	# the outline is cut exactly, and the rim is rounded in bands that follow it
+	var V2 := PackedVector3Array(); var N2 := PackedVector3Array(); var C2 := PackedColorArray(); var I2 := PackedInt32Array(); var had := {}
+	var point := func(a: int, b: int, l: int) -> int:
+		var id := Vector3i(mini(a, b), maxi(a, b), l)
+		if had.has(id): return had[id]
+		var lo := id.x; var hi := id.y; var e: float = E[lo] if l < 0 else cuts[l]; var t := 0.0 if l < 0 else (e - E[lo]) / (E[hi] - E[lo])
+		var dh := lerpf(H[lo], H[hi], t) * ss(0, bev * .7, e) if e > 0 else 0.0; var x := clampf(e / bev, 0, 1); var off := thick * sqrt(1 - (1 - x) * (1 - x)) + dh if e >= 0 else maxf(-thick * 1.2, e * 2.4)
+		var o := O[lo].lerp(O[hi], t).normalized(); V2.append(P[lo].lerp(P[hi], t) + o * off); N2.append(o)
+		C2.append(Color(exp(-pow((e - bev * .3) / (bev * .55), 2)) if e > -.002 else 0.0, 0, clampf(-dh / .0034, 0, 1))); had[id] = V2.size() - 1; return had[id]
+	var piece := func(a: int, b: int, c: int) -> void:
+		var tri := [a, b, c]; var top := maxf(E[a], maxf(E[b], E[c])); var bot := minf(E[a], minf(E[b], E[c]))
+		if top <= low: return
+		for z in cuts.size():
+			var l0: float = cuts[z]; var l1: float = cuts[z + 1] if z + 1 < cuts.size() else INF
+			if top <= l0 or bot >= l1: continue
+			var ring := PackedInt32Array()
+			for s in 3:
+				var p: int = tri[s]; var q: int = tri[(s + 1) % 3]
+				if E[p] >= l0 and E[p] <= l1: ring.append(point.call(p, p, -1))
+				var over := []
+				if (E[p] < l0) != (E[q] < l0) and E[p] != l0 and E[q] != l0: over.append(z)
+				if (E[p] > l1) != (E[q] > l1) and E[p] != l1 and E[q] != l1: over.append(z + 1)
+				if over.size() == 2 and E[p] > E[q]: over.reverse()
+				for l: int in over: ring.append(point.call(p, q, l))
+			for s in range(1, ring.size() - 1): I2.append(ring[0]); I2.append(ring[s]); I2.append(ring[s + 1])
 	for j in nv: for i in nu:
-		var a := i + j * W; var b := a + 1; var c := a + W; var d := c + 1
-		if maxf(maxf(E[a], E[b]), maxf(E[c], E[d])) < -.004: continue
-		if (P[b] - P[a]).cross(P[c] - P[a]).dot(O[a]) < 0: I.append_array([a, b, c, b, d, c])
-		else: I.append_array([a, c, b, b, c, d])
-	var re := {}; var V2 := PackedVector3Array(); var N2 := PackedVector3Array(); var C2 := PackedColorArray(); var I2 := PackedInt32Array()
-	for i in I:
-		if not re.has(i): re[i] = V2.size(); V2.append(P[i]); N2.append(N[i]); C2.append(C[i])
-		I2.append(re[i])
+		var a := i + j * W; var b := (0 if wrap and i == nu - 1 else i + 1) + j * W; var c := a + W; var d := b + W
+		if (P[b] - P[a]).cross(P[c] - P[a]).dot(O[a]) < 0: piece.call(a, b, c); piece.call(b, d, c)
+		else: piece.call(a, c, b); piece.call(b, c, d)
+	var sum := PackedVector3Array(); sum.resize(V2.size())
+	for f in range(0, I2.size(), 3): var m := (V2[I2[f + 2]] - V2[I2[f]]).cross(V2[I2[f + 1]] - V2[I2[f]]); for s in 3: sum[I2[f + s]] += m
+	for f in V2.size(): if sum[f].length_squared() > 1e-22: N2[f] = sum[f].normalized() * (1.0 if sum[f].dot(N2[f]) > -.2 * sum[f].length() else -1.0)
 	return Smith.pack(V2, N2, C2, I2)
 ## A sleeve round the line a -> b. Rows: [t, half width, front, back]. th = 0 faces front, positive turns outward; q.y runs in metres from a.
 static func sleeve(a: Vector3, b: Vector3, rows: Array, front: Vector3, out: float, a0: float, a1: float, y0: float, y1: float) -> Callable:

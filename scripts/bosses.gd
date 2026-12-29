@@ -246,7 +246,7 @@ func dress_lorry() -> void:
 	Smith.on(f, Forge.lump(.16, Vector3(1.4, .5, 1), .3), "flesh", Vector3(.2, .25, 1.7)); Smith.weld(f)
 	var t := Node3D.new(); t.name = "tank"; lorry.add_child(t); Smith.on(t, Smith.turn([[-.5, 0], [-.48, .2], [-.4, .28], [.4, .28], [.48, .2], [.5, 0]], 30, .02), "flare", Vector3(0, 1.45, -1.15), Vector3(0, PI / 2, 0)); for x in [-.25, .25]: Smith.on(t, Forge.ring(.29, .025), "park", Vector3(x, 1.45, -1.15), Vector3(0, 0, PI / 2))
 	Smith.weld(t)
-	for x in [-.5, .5]: var l := SpotLight3D.new(); l.position = Vector3(x, 1.05, 1.2); l.rotation = Vector3(-.12, PI, 0); l.light_color = Color(1, .85, .55); l.light_energy = 7; l.spot_range = 15; l.spot_angle = 24; l.shadow_enabled = x > 0; lorry.add_child(l)
+	for x in [-.5, .5]: var l := SpotLight3D.new(); l.position = Vector3(x, 1.05, 1.2); l.rotation = Vector3(-.12, PI, 0); l.light_color = Color(1, .85, .55); l.light_energy = 7; l.spot_range = 15; l.spot_angle = 24; Lib.casts(l, x > 0); lorry.add_child(l)
 func wreck(m: Horde.Mon) -> void:
 	for l in lorry.find_children("*", "SpotLight3D", true, false): l.queue_free()
 	lorry.rotation.z = .35; lorry.position += Vector3(0, .1, 0); lorry.set_meta("left", true); for k in 20: g.fx.throw_bit(g.fx.meat, v3(m.p, 1), Vector3(randfn(0, 5), randf_range(3, 8), randfn(0, 5)), randf_range(.06, .2), Color(.4, .24, .03), 0)

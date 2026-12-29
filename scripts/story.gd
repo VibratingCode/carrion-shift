@@ -47,7 +47,7 @@ func begin() -> void:
 	elif g.idx < 4 and g.level.den == "stoker": for p in [Vector2(4, 4), Vector2(20, 4), Vector2(4, 20), Vector2(20, 20)]: g.prop("coolant", Vector2(54, 54) + p, 60)
 func tower(p: Vector2) -> void:
 	g.prop("tower", p, 90); if g.props.is_empty() or g.props[-1][0] != "tower": return
-	var n := SpotLight3D.new(); n.light_color = Color(.85, .93, 1); n.light_energy = 16; n.spot_range = 30; n.spot_angle = 11; n.shadow_enabled = true; n.light_volumetric_fog_energy = 5; add_child(n); n.position = Vector3(p.x, 6.6, p.y)
+	var n := SpotLight3D.new(); n.light_color = Color(.85, .93, 1); n.light_energy = 16; n.spot_range = 30; n.spot_angle = 11; Lib.casts(n); n.light_volumetric_fog_energy = 5; add_child(n); n.position = Vector3(p.x, 6.6, p.y)
 	var c := Vfx.node("maw_beam", Forge.lathe([[0, .25], [1, 1.0]], 30)); add_child(c); lights.append({n = n, cone = c, prop = g.props[-1], c = p, t = randf() * 9, hot = 0.0, wait = 0.0, at = p + Vector2(0, 3), seen = 0.0})
 func run(d: float) -> void:
 	weather(d)

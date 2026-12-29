@@ -34,7 +34,10 @@ static func go(g: Node, what: String) -> void:
 static func stroke(k: Node, a: Vector2, b: Vector2) -> void:
 	k.hover = a; k.press(a); for i in 6: k.hover = a.lerp(b, (i + 1) / 6.0); k.drag(k.hover)
 	k.release(b)
-static func thing(k: Node, id: String, p: Vector2, more := {}) -> Dictionary: var t := P.make(id, p); t.merge(more, true); k.m.things.append(t); return t
+static func thing(k: Node, id: String, p: Vector2, more := {}) -> Dictionary:
+	var t := P.make(id, p)
+	if not more.has("hard"): t.erase("hard") # these tests are about other things
+	t.merge(more, true); k.m.things.append(t); return t
 ## A map with a bit of everything on it.
 static func sample(k: Node) -> void:
 	k.fresh_map(Made.blank(), "Cold storage"); k.use("wipe"); for y in 40: for x in 40: k.grid[x + y * 40] = " ".unicode_at(0)

@@ -295,7 +295,7 @@ func draw(th: Dictionary, gore: Texture2D) -> void:
 				if randf() < th.flesh * .28: tumours.append(Transform3D(b * Basis.from_scale(Vector3(randf_range(.4, 1.1), randf_range(.4, 1.3), randf_range(.2, .45))), o + b.x * randf_range(-.7, .7) + Vector3.UP * randf_range(0, 1.9)))
 		if not edge: for q in [[1, 1], [-1, 1], [1, -1], [-1, -1]]: edge = edge or inner(i + q[0], j + q[1])
 		if edge: blocks.append(Transform3D(Basis(), Vector3((i + .5) * T, 2.5, (j + .5) * T)))
-	var backs := [[], {}] if plan.is_empty() else rear(blocks)
+	var backs := rear(blocks) # he can turn the camera round and see them
 	var bm := PlaneMesh.new(); bm.size = Vector2(T, T)
 	var wall: Color = th.wall
 	many(bm, wmat(wall * .9, th.flesh), blocks)

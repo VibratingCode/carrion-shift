@@ -46,7 +46,7 @@ static func wide(id: String) -> float:
 	if PROPS.any(func(q: Array) -> bool: return q[0] == id): return .5 if id != "car" else 1.3
 	return {portal = .9, switch = .7, card = .35, find = .4, body = 0.0, light = 0.0, text = 0.0, fire = 0.0, blood = 0.0}.get(id, 0.0 if area(id) else .35)
 const GROUND := [[".", "Floor", "Dig out somewhere to walk"], ["#", "Wall", "Solid, with this place's own wall on it"], ["~", "Water", "A basin you can wade through. They can too"], ["R", "Racks", "Tall storage racks"], ["P", "Thin wall", "A showroom partition"], ["F", "Fence", "Wire, posts and a coil on top"], ["C", "Container", "Shipping containers. Three in a row makes a full one"], ["B", "Barricade", "Concrete blocks with wire on top"], [" ", "Nothing", "Fill it back in"], ["T", "Thicket", "Trees and bushes nobody gets through. For the edge of a map outside"], ["H", "Hedge", "Clipped, and as high as he is"], ["K", "Rocks", "A bank of them"], ["I", "Iron railings", "You see through them, you do not get through them"]]
-const PROPS := [["barrel", "Barrel", "Blows up"], ["crate", "Crate", "There is usually something in it"], ["coolant", "Coolant tank", "Bursts, and cools whatever stands next to it"], ["car", "Car", "Solid, two tiles long. R turns it"],
+const PROPS := [["barrel", "Barrel", "Blows up, once you let it break"], ["crate", "Crate", "Usually has something in it, once you let it break"], ["coolant", "Coolant tank", "Once you let it break it bursts, and cools whatever stands next to it"], ["car", "Car", "Solid, two tiles long. R turns it"],
 	["sofa", "Sofa", ""], ["armchair", "Armchair", ""], ["table", "Table", ""], ["lamp", "Floor lamp", ""], ["plant", "Plant", ""], ["bed", "Bed", ""], ["drawers", "Drawers", ""], ["chair", "Chair", ""], ["telly", "Television", ""], ["cabinet", "Filing cabinet", ""],
 	["cone", "Traffic cone", ""], ["pallet", "Pallet", ""], ["lounger", "Sun lounger", ""], ["float", "Pool float", "Belongs on the water"], ["suitcase", "Suitcase", ""], ["trolley", "Luggage trolley", ""], ["feast", "Party table", ""], ["gift", "Present", ""], ["gurney", "Gurney", ""], ["boards", "Boards", ""], ["tower", "Watch tower", ""]]
 const MONSTERS := [["nest", "Nest", "Keeps making more until it is destroyed"], ["gnawer", "Gnawer", "Small, fast, never alone"], ["husk", "Husk", "Slow and stubborn"], ["skitter", "Skitter", "Jumps"], ["marrow", "Marrow", "Shoots"], ["spitter", "Spitter", "Spits from far away, bursts when it dies"], ["reaver", "Reaver", "Fast, hits hard"], ["brute", "Brute", "Charges through everything"],
@@ -134,8 +134,13 @@ static func search(s: String) -> Array:
 		elif String(q[2]).to_lower().contains(s) or (TABS[maxi(0, home(id))] + " " + GROUPS[group(maxi(0, home(id)))][0]).to_lower().contains(s): b.append(q)
 	return a + b
 ## A new thing, as it comes out of the tray.
+## Scenery that shots and blasts could take apart.
+static func breaks(id: String) -> bool:
+	if id == "car" or Stage.TALE.has(id): return false
+	return PROPS.any(func(q: Array) -> bool: return q[0] == id) or Stage.stands(id) and int(Stage.info(id)[2]) > 0 and int(Stage.info(id)[2]) < 2000
 static func make(id: String, p: Vector2) -> Dictionary:
 	var t := {k = id, p = [snappedf(p.x, .01), snappedf(p.y, .01)], r = 0}
+	if breaks(id) and not Pens.has(id) and not Stage.POSTS.has(id): t.hard = true # holds until its maker says it can break. Cages and guns are there to be broken
 	match id:
 		"zone": t.merge({q = [0, 0, 1, 1], say = "", lock = false, waves = 1, mobs = [["gnawer", 6]], opens = ""})
 		"door": t.merge({q = [0, 0, 1, 1], c = "red"})

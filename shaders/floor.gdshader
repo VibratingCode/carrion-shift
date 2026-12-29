@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley;
 #include "res://shaders/coat.gdshaderinc"
+#include "res://shaders/stuff.gdshaderinc"
 uniform sampler2D coats : filter_nearest, repeat_disable; uniform bool coated = false; // finishes painted on by hand, one dot a tile
 // The whole level's gore lives in one persistent texture: r = blood, g = ichor, b = scorch.
 uniform sampler2D tiles : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -33,7 +34,8 @@ void fragment() {
 	vec3 c = t.rgb * tint * (0.65 + 0.6 * macro);
 	float rough = 0.42 + 0.35 * macro;
 	vec3 nm = texture(bump, uv).xyz * 2.0 - 1.0;
-	rough = mix(rough, 0.82, dry);
+	rough = clamp(t.a + 0.16 * (macro - 0.5), 0.05, 1.0);
+	{ float s = dry > 0.5 ? 7.0 : 2.0; vec4 s1 = texture(stuff, vec3(wp.xz * 0.9, s)), s2 = texture(stuff, vec3(wp.xz * 0.23 + 0.4, 7.0)); nm.xy += (s1.xy - 0.5) * 0.4 + (s2.xy - 0.5) * 0.3; c *= 0.7 + s1.z * 0.4 + s2.z * 0.14; rough = clamp(rough + (s1.w - 0.62) * 0.2, 0.05, 1.0); }
 	float f = flesh * smoothstep(0.42, 0.62, n2(wp.xz * 0.6 + 4.0) * 0.7 + n2(wp.xz * 2.6) * 0.3);
 	float vein = abs(n2(wp.xz * 2.2) * 2.0 - 1.0);
 	c = mix(c, mix(vec3(0.2, 0.012, 0.012), vec3(0.09, 0.016, 0.02), smoothstep(0.0, 0.25, vein)), f); rough = mix(rough, 0.28, f);
@@ -55,7 +57,7 @@ void fragment() {
 	c = mix(c, gorec, a * 0.95); rough = mix(rough, 0.09 + 0.12 * n2(wp.xz * 5.0), a);
 	nm = mix(nm, vec3(0.0, 0.0, 1.0), a * 0.75);
 	nm.xy -= gr * 1.5 * a;
-	ALBEDO = c; ROUGHNESS = rough; METALLIC = met >= 0.0 ? met * (1.0 - a) : 0.25 * (1.0 - dry) * (1.0 - a) * (1.0 - f); SPECULAR = 0.5;
+	ALBEDO = c; ROUGHNESS = rough; METALLIC = met >= 0.0 ? met * (1.0 - a) : 0.35 * (1.0 - dry) * (1.0 - smoothstep(0.6, 0.8, rough)) * (1.0 - a) * (1.0 - f); SPECULAR = 0.5;
 	vec3 n = normalize(vec3(nm.x, max(nm.z, 0.2), nm.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	if (coated) NORMAL = coat_bump(VERTEX, NORMAL, high * (1.0 - a * 0.7), pw);

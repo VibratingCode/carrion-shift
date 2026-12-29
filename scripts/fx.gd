@@ -104,7 +104,7 @@ func _init() -> void:
 	var wi := MultiMeshInstance3D.new(); wi.multimesh = walls; wi.material_override = wm; wi.custom_aabb = AABB(Vector3(-20, -5, -20), Vector3(140, 20, 140)); wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(wi)
 	for i in 5:
-		var l := OmniLight3D.new(); l.visible = false; l.omni_range = 9; l.shadow_enabled = i == 0; add_child(l); lights.append([l, 0.0, 1.0, 0.0])
+		var l := OmniLight3D.new(); l.visible = false; l.omni_range = 9; Lib.casts(l, i == 0); add_child(l); lights.append([l, 0.0, 1.0, 0.0])
 func wet() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = false; m.roughness = .16; m.metallic_specular = .7
 	return m

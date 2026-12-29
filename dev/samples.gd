@@ -27,6 +27,7 @@ static func ground(rooms: Array, extra := []) -> String:
 ## A thing in the middle of a tile.
 static func at(L: Array, id: String, x: float, y: float, more := {}) -> void:
 	var t := P.make(id, Vector2(x + .5, y + .5) * 2)
+	t.erase("hard") # the examples were built with things that break
 	t.merge(more, true)
 	L.append(t)
 ## A thing that covers tiles.

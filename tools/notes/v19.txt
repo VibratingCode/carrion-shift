@@ -1,0 +1,10 @@
+The map maker looks and works all new: tools on the left, pieces beside them, and on the right whatever you picked
+Search finds any piece by name, place or mood. Try school, cowboy or scary
+Every place has a picture under New map, and a short tour shows you round the first time
+Open skies: 21 kinds of weather, any hour of the day, and days that go by while you play
+Ceilings and walls as high or low as you like, for the whole map or just one room
+Barriers nobody can see, for you, for monsters or for shots
+Smoke, steam, sparks, embers, mist, dripping water, fireflies and more, and any of them can be switched on by a lever or an event
+Sounds, wind, and places that hurt or heal
+Counters, clocks, delays, dice and gates, for machines and puzzles of your own
+132 new pieces in twelve worlds: school, prison, church, war, farm, funfair, harbour, railway, diner, space, castle and Wild West

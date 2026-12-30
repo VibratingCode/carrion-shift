@@ -158,6 +158,7 @@ func add(kind: String, p: Vector2, rise := true) -> Mon:
 	return m
 ## ---------- friends ----------
 var fair := false # this harm comes from somebody who may hurt his friends
+var tally := false # what is hurt now, he did
 var mine := false # he is shooting: his friends are not there for him
 ## On his side from now on, with a ring under its feet to say so.
 func befriend(m: Mon) -> void:
@@ -433,7 +434,7 @@ func run(d: float) -> void:
 				if m.t < 0: # paws the ground and lines you up; this is the moment to move
 					m.dash = m.dash.slerp(to / maxf(far, .01), minf(1, d * 5)) if m.dash.dot(to) > 0 else m.dash; m.yaw = lerp_angle(m.yaw, atan2(m.dash.x, m.dash.y), d * 8)
 					if randf() < d * 14: g.fx.puff(Vector3(m.p.x, .1, m.p.y), .45, Color(.13, .11, .1, .5), .7, Vector3(-m.dash.x * 3, .8, -m.dash.y * 3))
-					m.p = lv.slide(m.p, minf(k.r, .95)); continue
+					m.p = lv.slide(m.p, minf(k.r, .95), 2); continue
 				m.yaw = atan2(m.dash.x, m.dash.y); m.p += m.dash * 11.5 * d * slow
 				for o: Mon in near(m.p, 2.2): # it does not go round its friends
 					if o != m and not o.dead and o.k.mass < 3 and o.y <= 0 and o.p.distance_to(m.p) < k.r + o.k.r: o.push += (o.p - m.p).normalized() * 9; o.vy = 4; o.y = .01; hurt(o, 30, Vector3(m.dash.x, .5, m.dash.y), Vector3(o.p.x, 1, o.p.y), "slam"); if o.dead: g.deeds.add("limpet")
@@ -463,7 +464,7 @@ func run(d: float) -> void:
 							add(["gnawer", "gnawer", "skitter", "husk"].pick_random(), lv.slide(m.p + Vector2(cos(a), sin(a)) * 4, .5))
 				if m.t >= 1: m.state = "walk"; m.cd = 1.4
 		if m.push.length_squared() > .01: m.p += m.push * d; m.push *= exp(-7 * d)
-		m.p = lv.slide(m.p, minf(k.r, .95))
+		m.p = lv.slide(m.p, minf(k.r, .95), 2)
 		if not lv.bad.is_empty() and m.y <= 0 and m.push.length_squared() < 6: m.p = lv.keep_out(stood, m.p)
 	mons.assign(mons.filter(func(m: Mon) -> bool: return not m.dead))
 	run_shots(d, pl, lv)
@@ -651,7 +652,7 @@ func run_shots(d: float, pl: Player, lv: Level) -> void:
 					s[3] = 0
 		if g.chase.on: hit = pl.hp > 0 and p.distance_to(Vector3(pl.p.x, g.chase.at.y + g.chase.deck + 1.1, pl.p.y)) < 1.1
 		if hit and s[3] > 0: pl.hurt(s[3], Vector2(p.x - v.x, p.z - v.z))
-		if hit or lv.solid(p.x, p.z) or p.y < .05 or s[4] > 4:
+		if hit or lv.stops(p.x, p.z) or p.y < .05 or s[4] > 4:
 			if g.camp.on: g.camp.strike(Vector2(p.x, p.z), s[3] * .6)
 			if s[2] == "box":
 				(s[5] as Node3D).queue_free(); g.items.snd("ruin", Vector2(p.x, p.z), -4, 1.3); g.fx.boom_dust(Vector3(p.x, 0, p.z)); for q in 12: g.fx.throw_bit(g.fx.meat, p, Vector3(randfn(0, 3), randf_range(1, 5), randfn(0, 3)), randf_range(.05, .14), Color(.5, .34, .17), 0)
@@ -676,7 +677,7 @@ func clear() -> void:
 	for s: Array in shots:
 		if s[2] == "box": s[5].queue_free()
 	for m in mons: unmark(m)
-	mons.clear(); dead.clear(); shots.clear(); puddles.clear()
+	mons.clear(); dead.clear(); shots.clear(); puddles.clear(); if g.ui: g.ui.hits.clear()
 func run_dead(d: float, lv: Level) -> void:
 	for c in dead:
 		if c.age < STAY or c.busy <= 0 and c.claim < tick: c.age += d # not while a colleague is on it
@@ -723,6 +724,7 @@ func hurt(m: Mon, dmg: float, dir: Vector3, pos: Vector3, how := "bullet") -> vo
 		dmg = g.bosses.wound(m, dmg, dir, how) if m.kind != "firstborn" else g.chase.wound(m, dmg, dir, how)
 		if dmg <= 0 or m.dead: return
 	m.hp -= dmg
+	if tally: g.ui.hits.struck(m, dmg, how)
 	if m.kind in ["clerk", "stocker"] and not m.mad: for o: Mon in near(m.p, 5): if o.kind in ["clerk", "stocker"]: o.mad = true # an unhappy customer
 	if m.kind == "lurk": m.heard = g.player.p; m.rush = 3.0
 	if how == "ice":

@@ -86,6 +86,7 @@ var f := 0.0
 var hit := 0.0
 var seen := false
 var inset := 26.0
+var slip := 14.0 # how far the words move over when it lights up
 var step := Callable() # (direction) for switches and sliders
 var slide := false
 var level := 0.0
@@ -103,7 +104,7 @@ func _process(d: float) -> void:
 	if not is_visible_in_tree(): return
 	var want := 1.0 if has_focus() or is_hovered() and focus_mode == FOCUS_NONE else 0.0; f = lerpf(f, want, 1 - exp(-d * (13 if want > f else 8))); hit = maxf(0, hit - d * 5)
 	if absf(f - want) < .003: f = want
-	bg.material.set_shader_parameter("flood", f); bg.material.set_shader_parameter("hit", hit * .5); cap.offset_left = inset + 14 * f
+	bg.material.set_shader_parameter("flood", f); bg.material.set_shader_parameter("hit", hit * .5); cap.offset_left = inset + slip * f
 	if slide: bg.material.set_shader_parameter("fill", level)
 func _gui_input(e: InputEvent) -> void:
 	if not step.is_valid(): return

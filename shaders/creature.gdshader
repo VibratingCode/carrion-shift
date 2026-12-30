@@ -18,7 +18,7 @@ uniform int pupil = 0; // 0 round, 1 slit, 2 bar, 3 facets, 4 cuttlefish W, 5 pi
 uniform vec3 iris_in : source_color = vec3(1.0, 0.8, 0.3); uniform vec3 iris_out : source_color = vec3(0.8, 0.2, 0.02); uniform vec3 white_of : source_color = vec3(0.8, 0.72, 0.6);
 uniform float iris_r = 0.66; uniform float lamp = 1.6;
 // A skin of its own, baked in Blender: which way it looks in the bind pose and how rough; colour and how deep in a crease.
-uniform bool worn = false; uniform sampler2D worn_n : filter_linear_mipmap_anisotropic, repeat_disable; uniform sampler2D worn_c : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform bool worn = false; uniform sampler2D worn_n : filter_linear_mipmap_anisotropic, repeat_disable; uniform sampler2D worn_a : filter_linear_mipmap_anisotropic, repeat_disable; uniform sampler2D worn_c : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 varying vec2 flat_uv;
 varying vec4 stuff; varying vec3 bn; varying mat3 turn; // bone, muscle, cloth, bare
 varying vec4 skin; varying vec4 inst; varying vec3 bind; varying vec3 stump; varying float gloss; varying float gone;
@@ -139,7 +139,7 @@ void fragment() {
 	c = mix(c, vec3(0.34, 0.6, 0.78) * (0.6 + 0.7 * n), ice * 0.85); rough = mix(rough, 0.08, ice);
 	c = mix(c, vec3(0.012, 0.01, 0.009), burn * 0.94); rough = mix(rough, 0.8, burn);
 	ALBEDO = c; ROUGHNESS = clamp(rough, 0.06, 1.0); SPECULAR = 0.55;
-	if (worn) { AO = mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.75, wc.a), 1.0 - wound); AO_LIGHT_AFFECT = 0.25; }
+	if (worn) { AO = mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.75, texture(worn_a, flat_uv).r), 1.0 - wound); AO_LIGHT_AFFECT = 0.25; }
 	float h = worn ? wound * n * 0.006 : (n * 0.7 + fine * 0.3) * 0.011 * clamp(1.6 - px, 0.0, 1.0) * (30.0 / detail) * (layer > -0.5 ? 0.3 : 1.0);
 	if (cloth > 0.0 && !bare) {
 		float rub = smoothstep(0.3, 0.45, gloss); vec3 k = bind * 330.0; float near = clamp(1.5 - length(fwidth(k)) * 0.5, 0.0, 1.0);

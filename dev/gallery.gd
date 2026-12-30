@@ -52,6 +52,7 @@ static func round_(g: Node, k: Node, from: int, to: int, only := [], tag := "x")
 			l.light_energy *= .5
 		var a := Studio.bounds(n)
 		var mid := a.get_center()
+		print("SIZE %s %.2f %.2f %.2f low %.2f" % [id, a.size.x, a.size.y, a.size.z, a.position.y])
 		c.size = a.size.length() * .82 + .1
 		for w in 4:
 			var u: Vector3 = [Vector3(1.2, 1.0, 3.0), Vector3(3.2, .5, -.6), Vector3(-1.2, .8, -3.0), Vector3(.3, 4.0, 1.6)][w]
@@ -113,3 +114,5 @@ static func steps(g: Node, k: Node, styles: Array) -> void:
 		n.queue_free()
 		sheet.save_png("res://shots/steps_%d.png" % st)
 	v.queue_free()
+## One of the story sets, from all sides: "worlds_School" and so on.
+static func world(g: Node, k: Node, i: int) -> void: await round_(g, k, 0, 99, Stage.SETS[21 + i].keys(), "w%d_" % i)

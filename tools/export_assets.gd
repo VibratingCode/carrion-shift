@@ -50,8 +50,9 @@ func creature(k: String, o: Dictionary, dir: String) -> void:
 	var mat := StandardMaterial3D.new(); mat.vertex_color_use_as_albedo = true; mat.roughness = .45; mesh.surface_set_material(0, mat)
 	if skinned:
 		var ci: Image = (load("res://models/%s_c.res" % k) as Image).duplicate(); var ni: Image = (load("res://models/%s_n.res" % k) as Image).duplicate(); ci.decompress(); ni.decompress(); ci.clear_mipmaps(); ni.clear_mipmaps(); ci.convert(Image.FORMAT_RGBA8); ni.convert(Image.FORMAT_RGBA8)
+		var ai: Image = (load("res://models/%s_a.res" % k) as Image).duplicate(); ai.decompress(); ai.clear_mipmaps(); ai.convert(Image.FORMAT_R8); ai.resize(ci.get_width(), ci.get_height(), Image.INTERPOLATE_BILINEAR); var ad := ai.get_data()
 		DirAccess.make_dir_recursive_absolute(dir + "/Textures"); var cd := ci.get_data(); var nd := ni.get_data(); var rd := PackedByteArray(); rd.resize(cd.size() / 4 * 3)
-		for i in cd.size() / 4: rd[i * 3] = cd[i * 4 + 3]; rd[i * 3 + 1] = nd[i * 4 + 3]; rd[i * 3 + 2] = 0 # shade in the creases, roughness, no metal
+		for i in cd.size() / 4: rd[i * 3] = ad[i]; rd[i * 3 + 1] = nd[i * 4 + 3]; rd[i * 3 + 2] = 0 # shade in the creases, roughness, no metal
 		var orm := Image.create_from_data(ci.get_width(), ci.get_height(), false, Image.FORMAT_RGB8, rd); ci.convert(Image.FORMAT_RGB8); ni.convert(Image.FORMAT_RGB8); ci.save_png("%s/Textures/%s colour.png" % [dir, k]); ni.save_png("%s/Textures/%s normal, object space.png" % [dir, k]); orm.save_png("%s/Textures/%s shade and roughness.png" % [dir, k])
 		mat.vertex_color_use_as_albedo = false; z[Mesh.ARRAY_COLOR] = null; mesh = ArrayMesh.new(); mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, z); mesh.surface_set_material(0, mat); mat.albedo_texture = ImageTexture.create_from_image(ci); mat.roughness = 1; mat.roughness_texture = ImageTexture.create_from_image(orm); mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	var r := Node3D.new(); r.name = k.capitalize(); var sk := Skeleton3D.new(); sk.name = "Skeleton3D"; r.add_child(sk); var skin := Skin.new(); var N: int = o.names.size()

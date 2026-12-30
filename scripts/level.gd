@@ -41,7 +41,7 @@ func ring_in(q: Rect2i) -> Array:
 	var r := q.grow(1); var o := []
 	for y in range(r.position.y, r.end.y): for x in range(r.position.x, r.end.x): if not q.has_point(Vector2i(x, y)) and at(x, y): o.append(Vector2i(x, y))
 	return o
-func remake() -> void: nav.stop(); nav.setup(open, N); nav.fence(rails); nav.dirty = true; last_cell = -1
+func remake() -> void: nav.stop(); nav.setup(walks(), N); nav.fence(rails); nav.dirty = true; last_cell = -1
 func shut(cells: Array) -> void:
 	closed = cells; shutter = Node3D.new(); add_child(shutter); var xs := []
 	for c: Vector2i in cells:
@@ -76,7 +76,16 @@ var cars: Array = [] # [tiles, middle, way round, model]
 var doors: Array = [] # [place, which way it opens]
 var path: Array[Vector2] = [] # the way down the red corridor
 var nooks: Array = []
-func sky() -> bool: return style in [3, 4]
+func sky() -> bool: return style in [3, 4] or bare
+var bare := false # a handmade floor with no ceiling at all, whatever place it is
+var heights := PackedFloat32Array() # a room with a ceiling of its own: how high, tile by tile. 0 is the usual, below 0 has walls that high and nothing on top
+var veto := PackedByteArray() # invisible barriers: 1 for him, 2 for monsters, 4 for shots
+func vetoed(i: int, j: int, who: int) -> bool: return not veto.is_empty() and i >= 0 and j >= 0 and i < N and j < N and veto[i + j * N] & who != 0
+## Where a shot ends: at a wall, or a barrier that keeps shots out.
+func stops(x: float, z: float) -> bool: return solid(x, z) or vetoed(floori(x / T), floori(z / T), 4)
+## Is there any sky to be seen from in here?
+func airy() -> bool: return sky() or not heights.is_empty() and Array(heights).any(func(h: float) -> bool: return h < 0)
+func height_at(i: int, j: int) -> float: return top() if heights.is_empty() or i < 0 or j < 0 or i >= N or j >= N or heights[i + j * N] == 0 else absf(heights[i + j * N])
 func pool(p: Vector2) -> bool: return not wet.is_empty() and wet[clampi(floori(p.x / T), 0, N - 1) + clampi(floori(p.y / T), 0, N - 1) * N] == 1
 func low(p: Vector2) -> float: return Rooms.DEEP if pool(p) else 0.0 if flights.is_empty() else -climb(p)
 ## Staircases to the floors next door, see Stack. Higher than this floor on the way up, lower on the way down.
@@ -124,7 +133,7 @@ func carve(r: Rect2i) -> void:
 func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
 	seed(sd)
 	open.resize(N * N); open.fill(0); dist.resize(M * M); what.resize(N * N); what.fill(0); style = th.get("style", 0)
-	if not plan.is_empty(): Made.lay(self)
+	if not plan.is_empty(): Lofts.read(self); Made.lay(self)
 	elif style == 3: Outside.plan(self)
 	elif style == 4: carve(Rect2i(1, 1, N - 2, N - 2)); rooms.append(Rect2i(1, 1, N - 2, N - 2))
 	elif style > 4: Rooms.plan(self)
@@ -170,7 +179,7 @@ func build(th: Dictionary, arena: bool, sd: int, gore: Texture2D) -> void:
 	if fixed: seed(77)
 	elif plan.is_empty(): randomize()
 	else: seed(sd)
-	nav.setup(open, N)
+	nav.setup(walks(), N)
 	nav.fence(rails)
 	draw(th, gore)
 	if not plan.is_empty() and not fixed: randomize()
@@ -250,7 +259,7 @@ func many(mesh: Mesh, mat: Material, xs: Array, shadow := true) -> void:
 	add_child(n)
 func wmat(tint: Color, flesh: float, metal := .4, glow := Color.BLACK, power := 0.0) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/wall.gdshader")
-	for p in [["style", 0 if sky() else 2 if style == 11 else style], ["tint", tint], ["flesh", flesh], ["metal", metal], ["glow", glow], ["glow_power", power]]: m.set_shader_parameter(p[0], p[1])
+	for p in [["style", 0 if style in [3, 4] else 2 if style == 11 else style], ["tint", tint], ["flesh", flesh], ["metal", metal], ["glow", glow], ["glow_power", power]]: m.set_shader_parameter(p[0], p[1])
 	if style == 11 or not plan.is_empty(): skins.append(m)
 	return m
 func draw(th: Dictionary, gore: Texture2D) -> void:
@@ -306,7 +315,7 @@ func draw(th: Dictionary, gore: Texture2D) -> void:
 		if style > 4: Rooms.hall_lamps(self); Rooms.dress(self, th, faces, f, gore)
 	else: box(st, Vector3(0, 1.25, -.03), Vector3(T, 2.5, .06)); box(st, Vector3(0, .14, .06), Vector3(T, .28, .14)); box(st, Vector3(0, 2.38, .07), Vector3(T, .24, .18)); box(st, Vector3(-.92, 1.25, .05), Vector3(.16, 2.5, .13)); box(st, Vector3(.92, 1.25, .05), Vector3(.16, 2.5, .13))
 	if style != 7 and not wet.is_empty(): Rooms.basin(self, f, gore)
-	if not plan.is_empty(): Made.lights(self)
+	if not plan.is_empty(): Made.lights(self); Lofts.shine(self)
 	if coats:
 		Coat.spread(self, f.material_override); if houses: houses.setup(self); Roofs.lamps(self); houses.run(Vector2(-9, -9), 0, 0.0)
 	if not flights.is_empty(): lamps.assign(lamps.filter(func(p: Vector3) -> bool: return not flights.any(func(e: Dictionary) -> bool: return Stack.covers(e, Vector2(p.x, p.z), .4))))
@@ -389,7 +398,7 @@ func rear(blocks: Array) -> Array:
 		else: plain.append(xf)
 	return [plain, by]
 ## Distance to the first wall along a ray: [distance, wall normal], or [] when clear.
-func ray(p: Vector2, d: Vector2, far: float, body := false) -> Array:
+func ray(p: Vector2, d: Vector2, far: float, body := false, shot := false) -> Array:
 	var i := floori(p.x / T); var j := floori(p.y / T)
 	var sx := 1 if d.x > 0 else -1; var sy := 1 if d.y > 0 else -1
 	var ix := absf(T / d.x) if absf(d.x) > 1e-5 else 1e9; var iy := absf(T / d.y) if absf(d.y) > 1e-5 else 1e9
@@ -401,7 +410,7 @@ func ray(p: Vector2, d: Vector2, far: float, body := false) -> Array:
 		var n := Vector2(-sx, 0) if tx < ty else Vector2(0, -sy)
 		if tx < ty: tx += ix; i += sx
 		else: ty += iy; j += sy
-		if not at(i, j) and (body or not hollow(i, j)): return [t, n]
+		if not at(i, j) and (body or not hollow(i, j)) or shot and vetoed(i, j, 4): return [t, n]
 	return []
 func sees(a: Vector2, b: Vector2) -> bool:
 	var d := b - a; var l := d.length()
@@ -416,9 +425,15 @@ func hides(p: Vector3, eye: Vector3) -> bool:
 			continue
 		if solid(q.x, q.z) and not inner(floori(q.x / T), floori(q.z / T)) and q.y < {1: 3.05, 8: 1.0}.get(what[clampi(floori(q.x / T), 0, N - 1) + clampi(floori(q.z / T), 0, N - 1) * N], 2.5): return true
 	return false
-func slide(p: Vector2, r: float) -> Vector2:
+## The ground as monsters see it.
+func walks() -> PackedByteArray:
+	if veto.is_empty(): return open
+	var o := open.duplicate()
+	for i in o.size(): if veto[i] & 2: o[i] = 0
+	return o
+func slide(p: Vector2, r: float, who := 0) -> Vector2:
 	for j in range(floori((p.y - r) / T), floori((p.y + r) / T) + 1): for i in range(floori((p.x - r) / T), floori((p.x + r) / T) + 1):
-		if at(i, j): continue
+		if at(i, j) and (who == 0 or not vetoed(i, j, who)): continue
 		var c := Vector2(clampf(p.x, i * T, i * T + T), clampf(p.y, j * T, j * T + T)); var d := p - c; var l := d.length()
 		if l < 1e-4: continue
 		if l < r: p = c + d / l * r
@@ -442,13 +457,22 @@ func flow(p: Vector2) -> void:
 static var fixed := false # the self-test wants the same crates every time
 ## The other views look up, so the walls carry on and there is a ceiling. Built the first time it is wanted.
 var upper: Array = []
+var tall := 0.0 # how high the ceiling hangs, or the walls stand under the open sky, if the map says so
 var roof: Node3D
 func top() -> float:
+	if bare: return 40.0
+	if tall > 0 and not sky(): return tall
 	if stacked and not sky(): return Stack.ceiling(style)
 	return Rooms.TOP[style] if style > 4 else 40.0 if style > 2 else 3.0 if style == 2 else 7.5 if rooms.size() == 1 or style == 1 else 5.0
+func lid(th: Dictionary) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/ceiling.gdshader")
+	if stacked and Stack.open_up(self): m.set_shader_parameter("wells", Stack.holes(self, false)); m.set_shader_parameter("holed", true)
+	for q in [["tint", th.wall * .55 if style == 0 else {1: Color(.5, .5, .5), 2: Color(.8, .74, .52), 5: Color(.2, .21, .22), 6: Color(.12, .09, .07), 7: Color(.75, .8, .8), 8: Color(.42, .34, .26), 9: Color(.62, .56, .46), 10: Color(.3, .26, .23), 11: Color(.5, .45, .3)}[style]], ["lamp", th.lamp], ["style", style]]: m.set_shader_parameter(q[0], q[1])
+	return m
 func indoors(on: bool) -> void:
 	if roof: roof.visible = on
-	if roof or not on or upper.is_empty() or sky(): return
+	if roof or not on or upper.is_empty() or sky() and tall <= 2.5: return
+	if not plan.is_empty() and (sky() or tall > 0 or not heights.is_empty()): Lofts.raise(self); return
 	roof = Node3D.new(); var th: Dictionary = upper[2]; var h := top(); var n0 := get_child_count(); var xs := []
 	var y := 2.5
 	while y < h - .01:
@@ -461,9 +485,7 @@ func indoors(on: bool) -> void:
 			for f: Transform3D in upper[3][id]: ys.append(Transform3D(f.basis * Basis.from_scale(Vector3(1, minf(2.5, h - y) / 2.5, 1)), f.origin + Vector3.UP * y))
 			y += 2.5
 		many(Coat.sheet(self), Coat.skin(self, id), ys, false)
-	var pm := PlaneMesh.new(); pm.size = Vector2(SIZE, SIZE); pm.flip_faces = true; var m := ShaderMaterial.new(); m.shader = load("res://shaders/ceiling.gdshader")
-	if stacked and Stack.open_up(self): m.set_shader_parameter("wells", Stack.holes(self, false)); m.set_shader_parameter("holed", true)
-	for q in [["tint", th.wall * .55 if style == 0 else {1: Color(.5, .5, .5), 2: Color(.8, .74, .52), 5: Color(.2, .21, .22), 6: Color(.12, .09, .07), 7: Color(.75, .8, .8), 8: Color(.42, .34, .26), 9: Color(.62, .56, .46), 10: Color(.3, .26, .23), 11: Color(.5, .45, .3)}[style]], ["lamp", th.lamp], ["style", style]]: m.set_shader_parameter(q[0], q[1])
+	var pm := PlaneMesh.new(); pm.size = Vector2(SIZE, SIZE); pm.flip_faces = true; var m := lid(th)
 	var c := MeshInstance3D.new(); c.mesh = pm; c.material_override = m; c.position = Vector3(SIZE / 2, h, SIZE / 2); c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(c)
 	if style > 0: # the tubes the light comes from
 		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); box(st, Vector3(), Vector3(1.7, .05, .55) if style in [1, 2, 5, 10] else Vector3(.6, .06, .6)); var at_ := []
@@ -484,11 +506,17 @@ func lane(a: Vector2, b: Vector2, r: float) -> bool:
 	if not bad.is_empty() and crosses(a, b): return false
 	u /= l; var s := Vector2(-u.y, u.x) * r
 	if not rails.is_empty() and (barred(a, b) or barred(a + s, b + s) or barred(a - s, b - s)): return false
+	if not veto.is_empty():
+		for k in int(l) + 2: var q := a + u * minf(k, l); if vetoed(floori(q.x / T), floori(q.y / T), 2): return false
 	return ray(a + s, u, l, true).is_empty() and ray(a - s, u, l, true).is_empty() and not solid(a.x + s.x, a.y + s.y) and not solid(a.x - s.x, a.y - s.y)
 ## Where the ground itself does harm: one byte a tile, empty when it does not anywhere.
 func covered(p: Vector2) -> bool: return houses != null and houses.at(p) > 0
 ## The same, above one place: under a roof it is lower than under the sky.
-func top_at(p: Vector2) -> float: return Roofs.H if covered(p) else top()
+func top_at(p: Vector2) -> float:
+	if covered(p): return Roofs.H
+	if heights.is_empty(): return top()
+	var h := heights[clampi(floori(p.x / T), 0, N - 1) + clampi(floori(p.y / T), 0, N - 1) * N]
+	return top() if h == 0 else 40.0 if h < 0 else h
 var bad := PackedByteArray()
 func harm(p: Vector2) -> bool: return not bad.is_empty() and p.x > 0 and p.y > 0 and p.x < N * T and p.y < N * T and bad[int(p.x / T) + int(p.y / T) * N] == 1
 func crosses(a: Vector2, b: Vector2) -> bool:
@@ -569,7 +597,7 @@ func _process(d: float) -> void:
 		v.resize(12); var h := lerpf(-Rooms.DEEP + .02, -.14, full); surf.position.y = h; var m := surf.material_override as ShaderMaterial; m.set_shader_parameter("rings", v); m.set_shader_parameter("full", full); bed.set_shader_parameter("water", h)
 	var t := Time.get_ticks_msec() / 1000.0
 	for l: OmniLight3D in get_tree().get_nodes_in_group("lamps"):
-		if sky() or stacked and not is_ancestor_of(l): continue
+		if style in [3, 4] or stacked and not is_ancestor_of(l): continue
 		if l.has_meta("out"): l.light_energy = 2.2 * float(l.get_meta("out") == 1 and sin(t * 31 + l.position.x) * sin(t * 5.1 + l.position.z) > .2); continue
 		if style > 0:
 			var bad: bool = l.get_meta("bad") and style in [2, 5, 6, 8, 11]; var on := power if power >= 1 or power <= 0 else power * float(sin(t * 47 + l.position.x * 3) > -.2)

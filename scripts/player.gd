@@ -113,9 +113,9 @@ func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
 	var sp := speed * (float(w().get("slow", 1.0)) if fire and rage <= 0 else 1.0) * (1.35 if rage > 0 else 1.0) * (.5 if snare > 0 and dash <= 0 else 1.0) * (.25 if land > 0 else 1.0) * (.68 if sink > .3 and lv.wade(p) else 1.0)
 	v = v.lerp(move * sp, minf(1, d * 14))
 	p += (v + push) * d; push *= exp(-9 * d)
-	p = g.props_push(lv.slide(p, R), R)
+	p = g.props_push(lv.slide(p, R, 1), R)
 	if g.camp.on: p = g.camp.block(p, R)
-	p = lv.slide(p, R)
+	p = lv.slide(p, R, 1)
 	var to := target - p
 	if to.length() > .5: aim = to.normalized()
 	yaw = lerp_angle(yaw, atan2(aim.x, aim.y), minf(1, d * 22))

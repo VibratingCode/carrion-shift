@@ -27,7 +27,9 @@ static func go(g: Node, what: String) -> void:
 		"maker_save": await save(g, k)
 		"maker_pad": await pad(g, k)
 		"maker_place", "maker_floors", "maker_haz", "maker_story", "maker_shots", "maker_ex", "maker_camp", "maker_old", "maker_group", "maker_never", "maker_sides", "maker_pets", "maker_world", "maker_eyes", "maker_chase", "maker_turns", "maker_ed", "maker_guns", "maker_speed", "maker_mine", "maker_climb", "maker_ride", "maker_fall", "maker_climb2", "maker_ride2": await load("res://dev/trial2.gd").go(g, k, what)
-		"maker_out", "maker_rooms", "maker_sky", "maker_walk", "maker_paint", "maker_mouths", "maker_solid", "maker_still", "maker_every1", "maker_every2", "maker_every3", "maker_every4", "maker_buttons", "maker_time": await load("res://dev/trial3.gd").go(g, k, what)
+		"maker_out", "maker_keep", "maker_rooms", "maker_sky", "maker_walk", "maker_paint", "maker_mouths", "maker_solid", "maker_still", "maker_every1", "maker_every2", "maker_every3", "maker_every4", "maker_every5", "maker_every6", "maker_buttons", "maker_time": await load("res://dev/trial3.gd").go(g, k, what)
+		"maker_w0", "maker_w1", "maker_w2", "maker_w3", "maker_w4", "maker_w5", "maker_w6", "maker_w7", "maker_w8", "maker_w9", "maker_w10", "maker_w11": await load("res://dev/gallery.gd").world(g, k, int(what.substr(7)))
+		"maker_desk", "maker_skies", "maker_bars", "maker_places1", "maker_places2", "maker_places3", "maker_windows": await load("res://dev/trial4.gd").go(g, k, what)
 		"maker_a": await places(g, k, [0, 1, 2, 3, 4])
 		"maker_b": await places(g, k, [7, 8, 5, 6, 10])
 		"maker_c": await places(g, k, [11, 12, 13, 14, 15, 16])
@@ -89,7 +91,7 @@ static func draw_(g: Node, k: Node) -> void:
 		await say_mouse(g, g.cam.unproject_position(Vector3(40, 0, 42)), 0, false); await g.wait(.3); g.tell("shows %s first" % q[0], k.ghost.multimesh.visible_instance_count > 0 or q[0] == "husk", str(k.ghost.multimesh.visible_instance_count)); await g.snap("mk_g_" + q[0])
 	k.stamp = {}; k.choose("#"); k.use("brush")
 	await click(g, a, MOUSE_BUTTON_RIGHT); g.tell("the right button erases", char(k.grid[16 + 16 * 40]) == " "); k.desk.panel(); await g.wait(.1)
-	var before: String = k.m.rules.goal; var row: Slab = k.desk.rows.get_children().filter(func(q: Node) -> bool: return q is Slab and q.cap.text == "To win")[0]; await click(g, row.get_global_rect().end - Vector2(20, 17)); g.tell("settings change", k.m.rules.goal != before, k.m.rules.goal)
+	k.desk.page = "rules"; k.desk.panel(); await g.wait(.1); var before: String = k.m.rules.goal; var row: Slab = k.desk.rows.get_children().filter(func(q: Node) -> bool: return q is Slab and q.cap.text == "To win")[0]; await click(g, row.get_global_rect().end - Vector2(20, 17)); g.tell("settings change", k.m.rules.goal != before, k.m.rules.goal)
 static func say_mouse(g: Node, p: Vector2, b: int, on: bool, held := 0) -> void:
 	var f := func(q: Vector2) -> Vector2: return g.get_viewport().get_screen_transform() * q
 	var mv := InputEventMouseMotion.new(); mv.position = f.call(p); mv.global_position = mv.position; mv.relative = Vector2(3, 0); mv.button_mask = held; Input.parse_input_event(mv); await g.get_tree().process_frame

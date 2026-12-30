@@ -1,6 +1,7 @@
 class_name Sfx extends Node
 ## Random takes, throttled per sound so a hundred deaths in a frame stay a crunch and not a wall of noise.
 static var me: Sfx
+static var hear := Callable() # whoever writes down what there was to hear
 var takes := {}
 var last := {}
 var pool: Array[AudioStreamPlayer] = []
@@ -39,7 +40,7 @@ static func loud(bus: String, k: float) -> void: var i := AudioServer.get_bus_in
 func hush() -> void:
 	set_process(false)
 	for p in pool + [calm, hot, flame, shop, hum, place]: p.stop(); p.stream = null
-	takes.clear()
+	takes.clear(); hear = Callable()
 func _process(d: float) -> void:
 	heat = move_toward(heat, want, d * (.8 if want > heat else .15))
 	for q in [[shop, tune, -11], [hum, buzz, -20]]:
@@ -59,9 +60,11 @@ static func play(k: String, db := 0.0, pitch := 1.0, gap := .035) -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	if not me.takes.has(k) or t - me.last.get(k, -9.0) < gap: return
 	me.last[k] = t
+	if hear.is_valid(): hear.call(k)
 	me.at = (me.at + 1) % me.pool.size()
 	var p := me.pool[me.at]
 	p.stream = me.takes[k].pick_random(); p.volume_db = db; p.pitch_scale = pitch * randf_range(.94, 1.06); p.play()
 static func hit(k: String, pos: Vector2, db := 0.0, pitch := 1.0, gap := .05) -> void:
 	var d := pos.distance_to(me.ear)
+	if d < 32 and hear.is_valid(): hear.call(k, pos)
 	if d < 32: play(k, db - d * .7, pitch, gap)

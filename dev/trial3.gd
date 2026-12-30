@@ -11,6 +11,7 @@ static func go(g: Node, k: Node, what: String) -> void:
 		"maker_out": await out(g, k)
 		"maker_rooms": await rooms(g, k)
 		"maker_sky": await sky(g, k)
+		"maker_keep": await mine(g, k)
 		"maker_walk": await walk(g, k)
 		"maker_paint": await paint(g, k)
 		"maker_mouths": await mouths(g, k)
@@ -20,6 +21,8 @@ static func go(g: Node, k: Node, what: String) -> void:
 		"maker_every2": await every(g, k, [6, 8, 11, 9, 0, 7, 21, 22, 12])
 		"maker_every3": await every(g, k, [24, 30, 25, 17, 15])
 		"maker_every4": await every(g, k, [28, 14, 3, 16, 26, 27, 18, 20, 19])
+		"maker_every5": await every(g, k, [31, 32, 33, 34, 35, 36, 37, 38])
+		"maker_every6": await every(g, k, [39, 40, 41, 42, 43, 44, 45])
 		"maker_buttons": await buttons(g, k)
 		"maker_time": await time(g, k)
 static func out(g: Node, k: Node) -> void:
@@ -132,6 +135,29 @@ static func fresh_box(k: Node) -> void:
 				k.grid[x + y * 40] = 35
 	k.write_grid()
 	k.changed()
+## Two rooms with one thin wall between them: painting one side leaves the other alone.
+static func one_side(g: Node, k: Node) -> void:
+	var was: String = JSON.stringify(k.m)
+	k.choose("#")
+	k.use("line")
+	Trial.stroke(k, C(20, 12), C(20, 27))
+	var wl := func(x: int, y: int, d: int) -> int: return k.wl[(x + y * 40) * 4 + d] - 64
+	k.choose("cw_5")
+	k.use("brush")
+	Trial.stroke(k, Vector2(40.4, 31), Vector2(40.4, 41)) # the left half of the wall itself
+	g.tell("one side is painted", range(15, 21).all(func(y: int) -> bool: return wl.call(20, y, 3) == 5))
+	g.tell("the other side is not", range(15, 21).all(func(y: int) -> bool: return wl.call(20, y, 1) != 5))
+	k.choose("cw_7")
+	Trial.stroke(k, Vector2(42.4, 31), Vector2(42.4, 41)) # from the floor on the right
+	g.tell("each side its own", range(15, 21).all(func(y: int) -> bool: return wl.call(20, y, 1) == 7 and wl.call(20, y, 3) == 5))
+	k.use("fill")
+	Trial.stroke(k, C(25, 20), C(25, 20))
+	g.tell("a room fills only its own sides", wl.call(20, 22, 1) == 7 and wl.call(20, 22, 3) != 7)
+	k.press(Vector2(40.4, 35), true)
+	k.release(Vector2(40.4, 35))
+	g.tell("so does taking it off", wl.call(20, 17, 3) <= 0 and wl.call(20, 17, 1) == 7)
+	k.take(JSON.parse_string(was))
+	k.changed()
 static func paint(g: Node, k: Node) -> void:
 	fresh_box(k)
 	var fl := func(x: int, y: int) -> int: return k.fl[x + y * 40] - 64
@@ -166,6 +192,7 @@ static func paint(g: Node, k: Node) -> void:
 	k.use("brush")
 	Trial.stroke(k, C(15, 11), C(18, 11))
 	g.tell("one wall by itself", wl.call(16, 11, 0) == 15 and wl.call(22, 11, 0) == 8)
+	one_side(g, k)
 	var t: String = JSON.stringify(k.m)
 	var b := Made.mend(JSON.parse_string(t))
 	g.tell("it is kept in the file", b.fl == k.m.fl and b.wl == k.m.wl and b.fl != "")
@@ -469,14 +496,19 @@ static func buttons(g: Node, k: Node) -> void:
 	k.sel = []
 	k.desk.panel()
 	n = 0
-	for i in 60:
+	for i in 160:
+		if i % 40 == 0:
+			k.sel = []
+			k.desk.page = k.desk.PAGES[i / 40][0]
+			k.desk.panel()
 		var all: Array = k.desk.rows.find_children("*", "Control", true, false).filter(func(c: Node) -> bool: return c is Slab)
-		if i >= all.size():
-			break
-		if all[i].step.is_valid():
-			all[i].step.call(1)
+		var at: int = i % 40
+		if at >= all.size():
+			continue
+		if all[at].step.is_valid():
+			all[at].step.call(1)
 		else:
-			all[i].pressed.emit()
+			all[at].pressed.emit()
 		n += 1
 		await g.wait(.05)
 		if k.desk.modal:
@@ -511,3 +543,32 @@ static func time(g: Node, k: Node) -> void:
 		await g.get_tree().process_frame
 		printerr("   one change ", Time.get_ticks_msec() - t)
 		g.tell("an edit does not hold him up: " + q[0], Time.get_ticks_msec() - t < 900, "%d ms" % (Time.get_ticks_msec() - t))
+
+## A room he made himself: taken with one click, put down again, kept, renamed and thrown away.
+static func mine(g: Node, k: Node) -> void:
+	for f in DirAccess.get_files_at(k.dir() + "/rooms"): DirAccess.remove_absolute(k.dir() + "/rooms/" + f)
+	k.fresh_map(Made.blank()); await g.wait(.5)
+	for y in 40: for x in 40: k.ink(Vector2i(x, y), "#")
+	for y in range(4, 11): for x in range(4, 12): k.ink(Vector2i(x, y), ".")
+	for x in range(12, 18): k.ink(Vector2i(x, 7), ".")
+	k.act(func() -> void:
+		for q: Array in [["sofa", 6, 6, 0], ["lever", 9, 5, 0], ["crate", 10, 9, 0], ["husk", 7, 9, 0], ["barrel", 15.5, 7.5, 0]]:
+			var t: Dictionary = P.make(q[0], Vector2(q[1], q[2]) * 2); t.r = q[3]; k.m.things.append(t)
+		k.m.things[1].sends = 3
+		var d: Dictionary = P.make("door", Vector2(25, 15)); d.q = [12, 7, 1, 1]; d.how = "wire"; d.on = 3; k.m.things.append(d))
+	await g.wait(1.5); k.use("copy"); k.hover = Vector2(14, 14); var n: int = k.m.things.size()
+	k.press(Vector2(14, 14)); k.release(Vector2(14, 14)); await g.wait(.4)
+	var s: Dictionary = k.stamp; g.tell("one click takes the room", not s.is_empty() and s.w == 10 and s.h == 9, "%s by %s" % [s.get("w"), s.get("h")])
+	g.tell("with what is in it and its door", s.things.size() == 5 and s.things.any(func(t: Dictionary) -> bool: return t.k == "door"), str(s.things.map(func(t: Dictionary) -> String: return t.k)))
+	g.tell("nothing taken from the map", k.m.things.size() == n); g.tell("photographed", k.stamp_pic != null); await g.snap("mine_1")
+	k.press(Vector2(50, 50)); k.release(Vector2(50, 50)); await g.wait(.8)
+	var levers: Array = k.m.things.filter(func(t: Dictionary) -> bool: return t.k == "lever"); var doors: Array = k.m.things.filter(func(t: Dictionary) -> bool: return t.k == "door")
+	g.tell("put down again", levers.size() == 2 and doors.size() == 2); g.tell("each lever works its own door", int(levers[0].sends) != int(levers[1].sends) and int(doors[1].on) == int(levers[1].sends) and int(doors[0].on) == 3, "%s %s" % [levers, doors])
+	k.spin(1); k.desk.ask_room(); await g.wait(.3); await g.snap("mine_2"); k.desk.shut(); k.keep_room("Cell"); await g.wait(.3)
+	var L: Array = k.rooms().filter(func(d: Dictionary) -> bool: return d.has("file")); g.tell("kept under its name", L.size() == 1 and L[0].name == "Cell" and FileAccess.file_exists(L[0].file.get_basename() + ".png")); if L.is_empty(): return
+	g.tell("turned with its picture", L[0].w == 9 and Image.load_from_file(L[0].file.get_basename() + ".png").get_width() < Image.load_from_file(L[0].file.get_basename() + ".png").get_height())
+	k.desk.next_room(-1); await g.wait(.4); await g.snap("mine_3"); k.desk.room_menu(L[0]); await g.wait(.3); await g.snap("mine_4"); k.desk.shut()
+	k.call_room(L[0], "Quarantine"); k.stamp.name = ""; k.keep_room("Quarantine"); L = k.rooms().filter(func(d: Dictionary) -> bool: return d.has("file")); var names := L.map(func(d: Dictionary) -> String: return d.name); g.tell("renamed, and no two alike", "Quarantine" in names and "Quarantine 2" in names, str(names))
+	k.fresh_map(Made.blank()); k.pick_room(L[0]); k.put_stamp(Vector2(40, 40)); g.tell("works on another map", k.m.things.filter(func(t: Dictionary) -> bool: return t.k == "sofa").size() == 1)
+	for d: Dictionary in L: k.bin_room(d)
+	g.tell("thrown away", k.rooms().all(func(d: Dictionary) -> bool: return not d.has("file")) and DirAccess.get_files_at(k.dir() + "/rooms").is_empty())

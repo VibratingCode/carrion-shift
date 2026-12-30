@@ -101,7 +101,7 @@ func dress(q: int) -> void:
 		if not ResourceLoader.exists("res://models/%s_n.res" % k): continue
 		var m: ShaderMaterial = kinds[k].mat
 		m.set_shader_parameter("worn", true); m.set_shader_parameter("lean", q == 0)
-		for t: String in ["n", "c"]: m.set_shader_parameter("worn_" + t, ImageTexture.create_from_image(smaller(load("res://models/%s_%s.res" % [k, t]), skip)))
+		for t: String in ["n", "c", "a"]: m.set_shader_parameter("worn_" + t, ImageTexture.create_from_image(smaller(load("res://models/%s_%s.res" % [k, t]), skip)))
 static func smaller(i: Image, skip: int) -> Image:
 	if skip == 0: return i
 	return Image.create_from_data(i.get_width() >> skip, i.get_height() >> skip, true, i.get_format(), i.get_data().slice(i.get_mipmap_offset(skip)))

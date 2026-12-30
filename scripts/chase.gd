@@ -2,7 +2,7 @@ class_name Chase extends Node3D
 ## The way out. Something drives, you hold the gun, and everything that is left comes after you.
 const WAVES := [[3, "gnawer", 13, 0.22], [11, "skitter", 10, 0.3], [18, "gnawer", 13, 0.15], [20, "husk", 7, 0.45], [28, "reaver", 4, 0.75], [30, "gnawer", 11, 0.19], [38, "marrow", 6, 0.6], [40, "skitter", 11, 0.22], [49, "brute", 3, 1.88], [51, "gnawer", 13, 0.22], [60, "spitter", 6, 0.6], [62, "reaver", 6, 0.68], [71, "gnawer", 25, 0.12], [80, "brute", 3, 1.12], [82, "skitter", 13, 0.22], [84, "marrow", 4, 0.6]]
 const V := 17.0
-const RIDES := {truck = ["Technical", "A pickup with a fifty on the bed. Low, loud, and they can reach you. G drops a fuel drum."], bird = ["Kite 2", "A helicopter with a minigun in the door. Higher up, until they start hanging off it. G fires rockets."]}
+const RIDES := {truck = ["Technical", "A pickup with a fifty on the bed. Low, loud, and they can reach you. Your grenades are fuel drums."], bird = ["Kite 2", "A helicopter with a minigun in the door. Higher up, until they start hanging off it. Your grenades are rockets."]}
 var g: Node
 var on := false
 var ride := "truck"

@@ -39,7 +39,7 @@ Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/lat
 
 ## Map maker
 
-`Carrion Shift Map Maker.exe` stands next to the launcher from v16 on, and the launcher has a button for it. Draw a map, press Play to walk into it, press F5 to be back at the table. There are over 400 pieces, floors on top of each other in one world, signals, waves, bosses, secrets, hazards and spawn points, and maps can be strung together into a campaign. Props hold against everything until you let them break. Your maps are plain files in the `maps` folder beside it. Help is on the bar at the top.
+`Carrion Shift Map Maker.exe` stands next to the launcher from v16 on, and the launcher has a button for it. Draw a map, press Play to walk into it, press F5 to be back at the table. There are over 550 pieces, twelve worlds of story props from a school to the Wild West, open skies with weather and hours, ceilings as high or low as you like, invisible barriers, smoke and sound, floors on top of each other in one world, signals, waves, bosses, secrets, hazards and spawn points, and maps can be strung together into a campaign. Props hold against everything until you let them break. Your maps are plain files in the `maps` folder beside it. Help is on the bar at the top.
 
 ![The map maker](docs/map-maker.jpg)
 
@@ -68,6 +68,8 @@ Before each new game you choose a sidearm, a main gun, an artifact, armour and a
 | Holdout: build | B | View |
 | Holdout: talk, start the wave | F | A |
 | Holdout: crew and orders | T | Click right stick |
+
+Every key and button can be changed under Options, Controls. The Comfort page has bigger text, colours for colour-blind eyes and captions for important sounds.
 
 ## Graphics settings
 

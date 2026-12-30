@@ -3,6 +3,10 @@ class_name Trials
 static func go(g: Node, what: String) -> void:
 	if what == "out": await outside(g)
 	elif what == "limbs": await limbs(g)
+	elif what == "gore_walls": await gore_walls(g)
+	elif what == "marks": await marks(g)
+	elif what == "binds": await binds(g)
+	elif what == "read": await read(g)
 	elif what == "climb": await climb(g)
 	elif what == "misc": await misc(g)
 	elif what == "speed": await speed(g)
@@ -236,3 +240,100 @@ static func speed(g: Node) -> void:
 	g.leg = 1; g.enter(9); g.ui.show_only(g.ui.hud); g.chase.start("bird")
 	await g.wait(14); for q in [0, 1, 2, 3]: g.set_quality(q); await g.wait(.8); var n := Engine.get_frames_drawn(); await g.wait(2); print("SPEED road quality %d fps %d with %d monsters" % [q, (Engine.get_frames_drawn() - n) / 2, g.horde.mons.size()])
 	print(g.get_window().size, g.get_viewport().get_visible_rect().size); g.bot = true
+
+static func ring(g: Node, kinds: Array, far: float) -> Array:
+	var o := []; g.horde.mons.clear()
+	for i in kinds.size(): var m: Horde.Mon = g.horde.add(kinds[i], g.player.p + Vector2.from_angle(i * TAU / kinds.size()) * far); m.state = "walk"; m.y = 0; m.nap = 0; o.append(m)
+	return o
+## Hits, numbers and arrows, in all three views.
+static func marks(g: Node) -> void:
+	await g.arena(); g.opt.numbers = true; g.player.give("rifle", 500); var h: Hits = g.ui.hits; g.player.p = g.level.slide(g.level.centre(0), .6); await g.wait(.3)
+	var m: Horde.Mon = ring(g, ["husk"], 3.0)[0]; g.horde.hurt(m, 5, Vector3(1, 0, 0), Vector3(m.p.x, 1, m.p.y), "bullet"); g.tell("others' hits say nothing", h.sums.is_empty() and h.tick == 0)
+	g.player.target = m.p; g.player.aim = (m.p - g.player.p).normalized() if "aim" in g.player else Vector2(); g.horde.tally = true; g.player.st().since = 0.0
+	g.horde.hurt(m, 7, Vector3(1, 0, 0), Vector3(m.p.x, 1, m.p.y), "bullet"); g.horde.hurt(m, 8, Vector3(1, 0, 0), Vector3(m.p.x, 1, m.p.y), "bullet"); g.horde.tally = false
+	g.tell("his do, added up", h.sums.size() == 1 and h.sums.values()[0].n > 10, str(h.sums)); g.tell("mark on the crosshair", h.tick > 0 and not h.fell); await g.snap("marks_hit")
+	g.horde.tally = true; g.player.st().since = 0.0; g.horde.hurt(m, 9999, Vector3(1, 0, 0), Vector3(m.p.x, 1, m.p.y), "bullet"); g.horde.tally = false; g.tell("red when it falls", h.fell); await g.snap("marks_kill"); await g.wait(2.5); g.tell("gone again", h.sums.is_empty() and h.tick == 0)
+	var all := ring(g, ["husk", "gnawer", "spitter", "husk", "husk", "gnawer", "husk", "brute"], 4.0); for w in 30: g.horde.tally = true; g.horde.hurt(all[w % 8], 9.0 + w, Vector3(1, 0, 0), Vector3(all[w % 8].p.x, 1, all[w % 8].p.y), "bullet"); g.horde.tally = false
+	g.tell("one number for each", h.sums.size() == 8, str(h.sums.size())); await g.snap("marks_many"); g.opt.numbers = false
+	for v in 3:
+		while g.seen() != v: g.next_view(); await g.wait(.1)
+		await g.wait(.6); ring(g, ["husk", "husk", "gnawer", "gnawer", "spitter", "husk"], 15.0 if v == 0 else 6.0); await g.get_tree().process_frame; await g.get_tree().process_frame
+		g.tell("arrows in view %d" % v, h.shown > 0 and h.shown <= 6, str(h.shown)); await g.snap("marks_view%d" % v)
+	g.opt.arrows = false; h.shown = 0; await g.wait(.1); g.tell("arrows can be off", h.shown == 0)
+static func press(g: Node, c: int) -> void:
+	for on in [true, false]:
+		if c > 0: var e := InputEventKey.new(); e.keycode = c; e.physical_keycode = c; e.pressed = on; Input.parse_input_event(e)
+		else: var e := InputEventMouseButton.new(); e.button_index = -c; e.pressed = on; e.position = Vector2(5, 5); Input.parse_input_event(e)
+		await g.wait(.07)
+## Other keys and other buttons, through the menu and in play.
+static func binds(g: Node) -> void:
+	await g.wait(.5); var u: Ui = g.ui; g.pad = false; g.to_title(); await g.wait(.3); u.open_opts(); u.page(3 - u.leaf); await g.wait(.2); await g.snap("binds_help"); u.open_binds(); await g.wait(.4); await g.snap("binds_keys")
+	g.tell("every key is there", u.bind_b.size() == Binds.ACTS.filter(func(a: Array) -> bool: return a[2] != 0).size(), str(u.bind_b.size()))
+	u.ask_key("dash"); await g.wait(.1); await g.snap("binds_ask"); await press(g, KEY_X); g.tell("dash on X", Binds.now[0].dash == KEY_X and u.asking == "", u.l.bindn.text)
+	u.ask_key("rage"); await press(g, KEY_F); g.tell("they trade places", Binds.now[0].rage == KEY_F and Binds.now[0].use == KEY_C, u.l.bindn.text); await g.snap("binds_trade")
+	u.ask_key("nade"); await press(g, -MOUSE_BUTTON_XBUTTON1); g.tell("a mouse button", Binds.now[0].nade == -MOUSE_BUTTON_XBUTTON1)
+	u.ask_key("light"); await press(g, KEY_ESCAPE); g.tell("Esc leaves it", Binds.now[0].light == KEY_L and u.asking == "" and u.bindp.visible)
+	u.ask_key("light"); await press(g, KEY_F11); g.tell("not a key of the menus", Binds.now[0].light == KEY_L and u.asking == "light"); u.stop_asking("")
+	u.ask_key("light"); await press(g, -MOUSE_BUTTON_RIGHT); u.ask_key("up"); await press(g, KEY_I)
+	g.tell("written down", g.opt.keys.size() == 6 and Binds.now[0].size() == 27 - 0 or Binds.now[0].size() == u.bind_b.size(), str(g.opt.keys)); var kept: Dictionary = JSON.parse_string(JSON.stringify({k = g.opt.keys})).k; var was: Dictionary = Binds.now[0].duplicate(); Binds.load_(kept, {}); g.tell("the same after a restart", Binds.now[0] == was); g.opt.keys = Binds.own[0]; g.opt.pads = Binds.own[1]
+	Binds.load_({dash = 70, up = 70, rage = "x"}, {}); g.tell("a spoiled file does no harm", Binds.now[0].values().size() == u.bind_b.size() and Binds.now[0].up != Binds.now[0].dash); Binds.load_(kept, {}); g.opt.keys = Binds.own[0]; g.opt.pads = Binds.own[1]
+	await press(g, KEY_ESCAPE); g.tell("Esc goes back to the options", not u.bindp.visible and u.opts.visible); u.close_opts()
+	await g.arena(); g.pad = false; g.god = true; var lit: bool = g.player.dark if "dark" in g.player else false; await g.wait(.3); await g.snap("binds_hud")
+	var v: int = g.seen(); await press(g, KEY_V); g.tell("what stayed still works", g.seen() != v); while g.seen() != 0: g.next_view()
+	var on := InputEventKey.new(); on.keycode = KEY_I; on.physical_keycode = KEY_I; on.pressed = true; var p: Vector2 = g.player.p; Input.parse_input_event(on); await g.wait(.5); on = on.duplicate(); on.pressed = false; Input.parse_input_event(on); g.tell("walks with the new key", g.player.p.distance_to(p) > .8, str(g.player.p.distance_to(p)))
+	p = g.player.p; on = on.duplicate(); on.keycode = KEY_W; on.physical_keycode = KEY_W; on.pressed = true; Input.parse_input_event(on); await g.wait(.4); on = on.duplicate(); on.pressed = false; Input.parse_input_event(on); g.tell("and not with the old one", g.player.p.distance_to(p) < .4, str(g.player.p.distance_to(p)))
+	Binds.reset(0); g.tell("back to how it was", Binds.own[0].is_empty() and Binds.now[0].dash == KEY_SPACE and g.opt.keys.is_empty())
+	# --- the controller
+	g.pad = true; g.to_title(); u.device(); u.open_opts(); u.page(3 - u.leaf); await g.wait(.2); await g.snap("binds_help_pad"); u.open_binds(); await g.wait(.4); await g.snap("binds_pad")
+	u.ask_key("view"); await g.tap(JOY_BUTTON_LEFT_SHOULDER); g.tell("LB changes the view", Binds.now[1].view == JOY_BUTTON_LEFT_SHOULDER and Binds.now[1].dash == JOY_BUTTON_LEFT_STICK, u.l.bindn.text)
+	u.ask_key("next"); g.joy(JOY_AXIS_TRIGGER_LEFT, 1.0); await g.wait(.1); g.joy(JOY_AXIS_TRIGGER_LEFT, 0.0); await g.wait(.1); g.tell("a trigger can do it too", Binds.now[1].next == Binds.LT and Binds.now[1].nade == JOY_BUTTON_RIGHT_SHOULDER)
+	await g.tap(JOY_BUTTON_B); g.tell("B goes back", not u.bindp.visible); u.close_opts(); await g.arena(); g.pad = true; g.player.give("rifle", 90); g.player.give("shotgun", 90); await g.wait(.3); await g.snap("binds_hud_pad")
+	v = g.seen(); await g.tap(JOY_BUTTON_LEFT_SHOULDER); g.tell("LB in play", g.seen() != v); while g.seen() != 0: g.next_view()
+	var gun: Variant = g.player.cur; g.joy(JOY_AXIS_TRIGGER_LEFT, 1.0); await g.wait(.2); g.joy(JOY_AXIS_TRIGGER_LEFT, 0.0); await g.wait(.1); g.tell("the trigger changes the gun", g.player.cur != gun, "%s %s" % [gun, g.player.cur]); Binds.reset(1)
+## Bigger words, other colours, written sounds.
+static func read(g: Node) -> void:
+	await g.arena(); var u: Ui = g.ui; g.player.give("rifle", 200); g.pad = false
+	for s in 3:
+		g.set_opt("text", s); g.pad = s == 2; u.device(); u.say("Another wave is coming") if u.has_method("say") else null; ring(g, ["husk", "gnawer", "spitter"], 4.0); await g.wait(.5); await g.snap("read_text%d" % s)
+		var S: Vector2 = g.get_viewport().get_visible_rect().size; var r := u.hud.get_global_rect(); g.tell("the picture over the game still fits, %d" % s, r.position.length() < 2 and (r.size * u.hud.scale if r.size.x < S.x - 2 else r.size).distance_to(S) < 4, "%s %s" % [r, S])
+		var m: Horde.Mon = g.horde.mons[0]; var a: Vector2 = u.spot_of(Vector3(m.p.x, 1, m.p.y)) * u.big_by; g.tell("things are marked where they are, %d" % s, a.distance_to(g.cam.unproject_position(Vector3(m.p.x, 1, m.p.y))) < 1)
+	g.horde.mons.clear(); g.pad = false; u.device(); u.open_opts()
+	for p in 6: await g.wait(.15); await g.snap("read_opts%d" % u.leaf); u.page(1)
+	u.close_opts(); u.open_binds(); await g.wait(.3); await g.snap("read_binds"); u.close_binds(); u.close_opts(); g.to_title(); await g.wait(.4); await g.snap("read_title"); g.player.cash = 5000; g.to_shop(); await g.wait(.4); await g.snap("read_shop"); g.set_opt("text", 0); await g.arena()
+	for i in 3:
+		g.set_opt("sight", i); ring(g, ["husk", "nest", "husk"], 5.0)[2].ally = true; g.horde.puddles.append([g.player.p + Vector2(-3, 1), 1.4, 9.0]); g.fx.splat(g.player.p.x - 3, g.player.p.y + 1, 1.4, true, .8)
+		for k in 2: var n := Vfx.node("warn"); g.level.add_child(n); n.position = Vector3(g.player.p.x + 2.5 + k * 3, .08, g.player.p.y + 1); n.scale = Vector3.ONE * 1.3; n.set_instance_shader_parameter("age", .3 + k * .6)
+		await g.wait(.4); await g.snap("read_sight%d" % i)
+	g.set_opt("sight", 0); g.horde.puddles.clear(); Sfx.play("alarm", -40); g.tell("no captions unless asked", u.hits.lines.is_empty()); g.set_opt("captions", true); await g.wait(.3); await g.wait(.3); Sfx.play("alarm", -40); Sfx.hit("roar", g.player.p + Vector2(8, 0), -40); Sfx.hit("it_boss_maw", g.player.p + Vector2(0, -9), -40); g.tell("written down", u.hits.lines.size() == 3, str(u.hits.lines)); await g.wait(.1); await g.snap("read_captions"); await g.wait(3.0); g.tell("and gone", not u.hits.lines.any(func(q: Array) -> bool: return q[0] in ["Alarm", "The Gatekeeper bellows"]), str(u.hits.lines)); g.set_opt("captions", false)
+
+## Blood on walls lies on them, round every corner, and hangs nowhere in the air.
+static func gore_walls(g: Node) -> void:
+	await g.arena()
+	g.player.p = g.level.slide(g.level.centre(0), .6)
+	await g.wait(.3)
+	var q: Vector2 = g.player.p
+	var best := []
+	for i in 720:
+		var a := q + Vector2.from_angle(i * 2.4) * (.5 + i * .03)
+		if g.level.solid(a.x, a.y): continue
+		for u: Vector2 in [Vector2(0, -1), Vector2(-1, 0), Vector2(1, 0)]:
+			var h: Array = g.level.ray(a, u, 3.0)
+			if not h.is_empty() and h[0] < 1.4: best.append([a, u])
+		if best.size() > 60: break
+	for w: Array in best:
+		for k in 3: g.fx.spray(Vector3(w[0].x, 1.3, w[0].y), Vector3(w[1].x, .12, w[1].y), 40, 7.0, false, .55, .09)
+	await g.wait(1.5)
+	g.tell("walls took blood", g.fx.wall_at != 0, str(best.size()))
+	await g.snap("gore_top")
+	for v: int in [1, 2]:
+		while g.seen() != v:
+			g.next_view()
+			await g.wait(.1)
+		g.player.p = g.level.slide(Vector2(best[0][0]) - Vector2(best[0][1]) * .9, .5)
+		await g.wait(.8)
+		for i in 5: # along whatever it is he looks at, up to the corner
+			var f: Vector3 = -g.cam.global_transform.basis.z
+			var u: Vector2 = Vector2(f.x, f.z).normalized().rotated((i - 2) * .22)
+			for k in 3: g.fx.spray(Vector3(g.player.p.x, 1.3, g.player.p.y), Vector3(u.x, .12, u.y), 30, 8.0, false, .3, .09)
+		await g.wait(1.6)
+		await g.snap("gore_view%d" % v)

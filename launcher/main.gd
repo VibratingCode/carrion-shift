@@ -5,9 +5,9 @@ const DIM := Color(.66, .58, .53)
 const GOLD := Color(.97, .77, .26)
 const LIST := "https://github.com/VibratingCode/carrion-shift/releases/latest/download/versions.json"
 const FILES := "https://github.com/VibratingCode/carrion-shift/releases/download/"
-const BUILD := 6 # raise this with every change to the launcher, or nobody gets it
+const BUILD := 8 # raise this with every change to the launcher, or nobody gets it
 const PARTS := {data = ".pck", engine = ".exe"}
-const PICS := {v4 = "store", v5 = "crew", v6 = "loadout", v7 = "campaign", v8 = "v8", v9 = "v9", v10 = "v10", v11 = "v11", v12 = "v12", v13 = "v13", v14 = "v14", v15 = "v15", v16 = "v16", v17 = "v17"}
+const PICS := {v4 = "store", v5 = "crew", v6 = "loadout", v7 = "campaign", v8 = "v8", v9 = "v9", v10 = "v10", v11 = "v11", v12 = "v12", v13 = "v13", v14 = "v14", v15 = "v15", v16 = "v16", v17 = "v17", v18 = "v18", v19 = "v19"}
 const LOOK := 2.0 # seconds between looks in the folder
 const ASK := 600.0 # and between looks on the internet
 var store: Store

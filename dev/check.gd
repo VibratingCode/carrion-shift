@@ -31,6 +31,8 @@ static func reach(m: Dictionary, careful := false) -> Dictionary:
 				cells = Made.car_cells(t)
 			elif careful and deadly(t):
 				cells = Tale.tiles(t)
+			elif t.k == "unseen" and t.get("him", true) and not t.get("off", false):
+				cells = Tale.tiles(t)
 			for c: Vector2i in cells:
 				if not d.has(c):
 					d[c] = []
@@ -187,6 +189,10 @@ static func run(m: Dictionary) -> Array:
 				senders[int(t.wrong)] = true
 			if int(t.get("on", 0)) > 0:
 				hearers[int(t.on)] = true
+			if t.k == "s_dice":
+				for w: String in ["b", "c"]: if int(t.get(w, 0)) > 0: senders[int(t[w])] = true
+			if t.k == "s_gate_" and int(t.get("key", 0)) > 0:
+				hearers[int(t.key)] = true
 			for x: Dictionary in t.get("acts", []):
 				if x.a == "wire":
 					senders[int(x.n)] = true
@@ -218,6 +224,12 @@ static func run(m: Dictionary) -> Array:
 			add.call(1, "%s waits for signal %d, and nothing sends it" % [name_, on], p, i)
 		if int(t.get("sends", 0)) > 0 and not hearers.has(int(t.sends)):
 			add.call(1, "%s sends signal %d, and nothing listens" % [name_, int(t.sends)], p, i)
+		if Gadgets.is_logic(t.k):
+			if on == 0 and t.k != "s_clock_": add.call(1, "%s hears no signal, so it never does anything" % name_, p, i)
+			if int(t.get("sends", 0)) == 0: add.call(1, "%s sends no signal, so nothing comes of it" % name_, p, i)
+			continue
+		if t.k == "unseen" and not (t.get("him", true) or t.get("them", true) or t.get("shots", false)):
+			add.call(1, "A barrier that stops nobody", p, i)
 		match t.k:
 			"door":
 				door(t, s, all, p, i, add)

@@ -7,7 +7,7 @@ const Trips := preload("res://dev/campaign.gd")
 const Desk := preload("res://dev/desk.gd")
 const N := 40
 const T := 2.0
-const TOOLS := [["pick", "Select", "V", "Click a thing to change it. Drag to move it, drag a white grip to resize it. Ctrl click picks more, Shift click everything up to there. Drag over nothing for a box"], ["brush", "Paint", "B", "Drag to paint. A thing goes down once: hold to slide it, hold Shift to aim it. [ and ] change the size"], ["box", "Box", "R", "Drag out a solid block of whatever is picked"], ["frame", "Room", "O", "Drag out a room: floor inside, wall round it"], ["line", "Line", "L", "Drag a straight line"], ["fill", "Fill", "F", "Fills everything joined to where you click"], ["wipe", "Erase", "X", "Drag to clear things away. On bare floor it fills the ground back in"], ["copy", "Copy", "C", "Drag over a piece of the map, then click to put it down again. T turns it, Y mirrors it"], ["scatter", "Scatter", "U", "Drag to strew a thing about, turned every which way. [ and ] change how widely"], ["wire", "Connect", "J", "Click what sends the signal, then what it sets off. Again to unplug it"]]
+const TOOLS := [["pick", "Select", "V", "Click a thing to change it. Drag to move it, drag a white grip to resize it. Ctrl click picks more, Shift click everything up to there. Drag over nothing for a box"], ["brush", "Paint", "B", "Drag to paint. A thing goes down once: hold to slide it, hold Shift to aim it. [ and ] change the size"], ["box", "Box", "R", "Drag out a solid block of whatever is picked"], ["frame", "Room", "O", "Drag out a room: floor inside, wall round it"], ["line", "Line", "L", "Drag a straight line"], ["fill", "Fill", "F", "Fills everything joined to where you click"], ["wipe", "Erase", "X", "Drag to clear things away. On bare floor it fills the ground back in"], ["copy", "Copy", "C", "Click in a room to take all of it, doors and furniture too, or drag over a piece. Then click to put it down again. T turns it, Y mirrors it"], ["scatter", "Scatter", "U", "Drag to strew a thing about, turned every which way. [ and ] change how widely"], ["wire", "Connect", "J", "Click what sends the signal, then what it sets off. Again to unplug it"]]
 const AROUND := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const LAYERS := ["Scenery", "Monsters", "Pickups", "Areas, hazards", "Lights, marks"]
 var g: Node
@@ -81,6 +81,7 @@ var vis: Array = [] # [what it was built from, node]
 var bodies: Array = []
 var sheet: MeshInstance3D
 var ghost: MultiMeshInstance3D
+const AIDS := 1 << 18 # the layer of what only helps drawing, and stays out of pictures
 var ghost_key := ""
 var idle := 0.0
 var clock := 0.0
@@ -96,9 +97,9 @@ func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS; get_window().title = "Carrion Shift Map Maker"; trip.k = self; for d in ["", "/rooms", "/old", "/campaigns"]: DirAccess.make_dir_recursive_absolute(dir() + d)
 	var pm := PlaneMesh.new(); pm.size = Vector2(80, 80); sheet = MeshInstance3D.new(); sheet.mesh = pm; sheet.position = Vector3(40, .045, 40); sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var sm := ShaderMaterial.new(); sm.shader = Shader.new()
 	sm.shader.code = "shader_type spatial; render_mode unshaded, depth_draw_never, shadows_disabled, fog_disabled; varying vec3 w; void vertex() { w = VERTEX + vec3(40.0, 0.0, 40.0); } void fragment() { vec2 e = abs(fract(w.xz / 2.0 + 0.5) - 0.5) * 2.0; vec2 d = fwidth(w.xz) * 1.1; float a = max(1.0 - smoothstep(0.0, 1.0, e.x / d.x), 1.0 - smoothstep(0.0, 1.0, e.y / d.y)); vec2 e5 = abs(fract(w.xz / 10.0 + 0.5) - 0.5) * 10.0; float b = max(1.0 - smoothstep(0.0, 1.0, e5.x / d.x), 1.0 - smoothstep(0.0, 1.0, e5.y / d.y)); vec2 m = abs(w.xz - 40.0); float c = 1.0 - smoothstep(0.0, 1.6, min(m.x, m.y) / d.x); ALBEDO = vec3(0.95, 0.88, 0.8); ALPHA = max(max(a * 0.13, b * 0.2), c * 0.3); }"
-	sheet.material_override = sm; g.add_child(sheet)
+	sheet.material_override = sm; sheet.layers = AIDS; g.add_child(sheet)
 	var gm := MultiMesh.new(); gm.transform_format = MultiMesh.TRANSFORM_3D; gm.use_colors = true; var bm := BoxMesh.new(); bm.size = Vector3(1.96, 1, 1.96); gm.mesh = bm; gm.instance_count = N * N; gm.visible_instance_count = 0
-	ghost = MultiMeshInstance3D.new(); ghost.multimesh = gm; ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var gh := StandardMaterial3D.new(); gh.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; gh.vertex_color_use_as_albedo = true; gh.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; gh.disable_fog = true; ghost.material_override = gh; ghost.custom_aabb = AABB(Vector3(-5, -2, -5), Vector3(90, 9, 90)); g.add_child(ghost)
+	ghost = MultiMeshInstance3D.new(); ghost.layers = AIDS; ghost.multimesh = gm; ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var gh := StandardMaterial3D.new(); gh.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; gh.vertex_color_use_as_albedo = true; gh.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; gh.disable_fog = true; ghost.material_override = gh; ghost.custom_aabb = AABB(Vector3(-5, -2, -5), Vector3(90, 9, 90)); g.add_child(ghost)
 	under = MeshInstance3D.new()
 	var um := PlaneMesh.new()
 	um.size = Vector2(80, 80)
@@ -120,7 +121,7 @@ func show_up() -> void:
 	for n: Node3D in g.player.relics.values() + g.player.wears.values() + [g.player.torch]: n.visible = false
 	for n in g.player.get_children(): if n is Node3D and n != g.player.torch: n.visible = false
 	for l: Node in g.get_tree().get_nodes_in_group("showlights"): l.visible = false
-	for q: Control in [g.ui.hud, g.ui.title, g.ui.shop, g.ui.pause, g.ui.over, g.ui.opts, g.ui.modes, g.ui.files, g.ui.crewp, g.ui.loadp, g.ui.ridep]: q.visible = false
+	for q: Control in [g.ui.hud, g.ui.title, g.ui.shop, g.ui.pause, g.ui.over, g.ui.opts, g.ui.modes, g.ui.files, g.ui.crewp, g.ui.loadp, g.ui.bindp, g.ui.ridep]: q.visible = false
 	g.ui.cross.visible = false; Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; g.env.volumetric_fog_enabled = false; g.cam.far = 400; g.cam.near = .3
 	if m.is_empty():
 		var old := Made.read(dir() + "/last.json"); var o: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir() + "/last.txt")) if FileAccess.file_exists(dir() + "/last.txt") else null
@@ -128,7 +129,7 @@ func show_up() -> void:
 		if saved_as == "" and old.is_empty(): saved_as = text()
 	rebuild(); if desk == null: desk = Desk.new(); desk.k = self; g.ui.add_child(desk); desk.setup()
 	desk.visible = true; ready_ = true; sheet.visible = lines; ghost.visible = true; desk.names(); desk.panel()
-	if not prefs.seen and g.part == "": desk.tour(0)
+	if int(prefs.seen) < 19 and g.part == "": desk.tour(0)
 func play(here := false) -> void:
 	if not ready_ or g.state != "make": return
 	settle(); keep(); var bad := faults.filter(func(q: Array) -> bool: return q[0] == 2 and q[1].begins_with("The start")); if not bad.is_empty() and not here: desk.say(bad[0][1]); return
@@ -279,10 +280,77 @@ func daub(c: Vector2i, id: int) -> void:
 			daubed[Vector3i(q.x, q.y, -1)] = true
 			touched = true
 		else:
-			for f: Vector3i in sides_of(q):
-				wl[idx(Vector2i(f.x, f.y)) * 4 + f.z] = 64 + id if id > 0 else 32
-				daubed[f] = true
-				touched = true
+			for f: Vector3i in sides_of(q): put_side(f, id)
+func put_side(f: Vector3i, id: int) -> void:
+	wl[idx(Vector2i(f.x, f.y)) * 4 + f.z] = 64 + id if id > 0 else 32
+	daubed[f] = true
+	touched = true
+## ---------- one side of a wall ----------
+var facing := Vector3i(-1, -1, -1) # the side of a wall right under the cursor: its tile, and which way it looks
+var facing_at := Vector2.INF # where the cursor was then
+var way := -1 # the way the side looks that this stroke is about
+var last_side := Vector3i(-1, -1, -1)
+func bare(c: Vector2i, d: int) -> bool: return inside(c) and not floor_(c) and floor_(c + Coat.WAYS[d])
+## The side of a wall that is seen at this spot of the screen. None on top of a wall or on the floor.
+func side_seen(s: Vector2) -> Vector3i:
+	var none := Vector3i(-1, -1, -1)
+	var o: Vector3 = g.cam.project_ray_origin(s)
+	var u: Vector3 = g.cam.project_ray_normal(s)
+	var flat := Vector2(u.x, u.z)
+	if u.y > -.02 or flat.length() < .02: return none
+	var a := o + u * maxf(0, (o.y - 2.5) / -u.y)
+	var p := Vector2(a.x, a.z)
+	if not floor_(cell(p)): return none
+	var hit: Array = g.level.ray(p, flat.normalized(), a.y / -u.y * flat.length(), true)
+	if hit.is_empty(): return none
+	var c := cell(p + flat.normalized() * hit[0] - hit[1] * .02)
+	var d := Coat.WAYS.find(Vector2i(hit[1]))
+	return Vector3i(c.x, c.y, d) if d >= 0 and bare(c, d) else none
+## The one side that is meant here: what the cursor is on, else the one this stroke began with, else the nearest.
+func side_at(p: Vector2) -> Vector3i:
+	if facing.x >= 0 and facing_at.distance_to(p) < .001: return facing
+	var best := Vector3i(-1, -1, -1)
+	var bl := 1e9
+	for f: Vector3i in sides_of(cell(p)):
+		if down and f.z == way: return f
+		var l := p.distance_to((Vector2(f.x, f.y) + Vector2(.5, .5) + Vector2(Coat.WAYS[f.z]) * .5) * T)
+		if l < bl: bl = l; best = f
+	return best
+## The sides the brush takes here, along the wall when it is a wide one.
+func sides_under(p: Vector2) -> Array:
+	var f := side_at(p)
+	if f.x < 0: return []
+	var o := []
+	var along: Vector2i = (Coat.WAYS[f.z] as Vector2i).abs()
+	along = Vector2i(along.y, along.x)
+	var from := Vector2i(last_side.x, last_side.y) if down and last_side.x >= 0 and last_side.z == f.z else Vector2i(f.x, f.y)
+	for c: Vector2i in between(from, Vector2i(f.x, f.y)):
+		for i in size:
+			var q := c + along * (i - (size - 1) / 2)
+			var s := Vector3i(q.x, q.y, f.z)
+			if bare(q, f.z) and s not in o: o.append(s)
+	return o
+## The sides a box or a line takes. A box over floor does the walls round that floor; a line keeps to one side.
+func sides_in(list: Array) -> Array:
+	var o := []
+	var f := side_at(began if down else hover)
+	var room: bool = tool == "box" and list.any(func(q: Array) -> bool: return floor_(q[0]))
+	for q: Array in list:
+		if room and not floor_(q[0]): continue
+		for s: Vector3i in sides_of(q[0]):
+			if (room or s.z == f.z) and s not in o: o.append(s)
+	return o
+func other_sides(f: Vector3i) -> Array:
+	var o := [f]
+	if mirror & 1: o.append(Vector3i(N - 1 - f.x, f.y, [0, 3, 2, 1][f.z]))
+	if mirror & 2: for q: Vector3i in o.duplicate(): o.append(Vector3i(q.x, N - 1 - q.y, [2, 1, 0, 3][q.z]))
+	return o.filter(func(q: Vector3i) -> bool: return bare(Vector2i(q.x, q.y), q.z))
+func daub_sides(list: Array, id: int) -> void: for f: Vector3i in list: for q: Vector3i in other_sides(f): put_side(q, id)
+func daub_here(p: Vector2, id: int) -> void:
+	daub_sides(sides_under(p), id)
+	last_side = side_at(p)
+	if last_side.x >= 0: way = last_side.z
+func wallish() -> bool: return piece.begins_with("cw_")
 ## How far it is from wall to wall here, the short way.
 func girth(c: Vector2i) -> int:
 	var o := N
@@ -326,16 +394,16 @@ func room_of(c: Vector2i) -> Array:
 				todo.append(n)
 		if ok and bit.size() <= 16: seen.merge(bit)
 	return seen.keys()
+## The room to fill: the one a wall looks into, when a wall is what was clicked.
+func room_here(p: Vector2) -> Array:
+	var f := side_at(p) if wallish() else Vector3i(-1, -1, -1)
+	return room_of(cell(p) if f.x < 0 or floor_(cell(p)) and facing.x < 0 else Vector2i(f.x, f.y) + Coat.WAYS[f.z])
 func coat_at(p: Vector2) -> String:
 	var c := cell(p)
 	if floor_(c) and not piece.begins_with("cw_"): return "cf_%d" % (fl[idx(c)] - 64) if fl[idx(c)] > 64 else ""
-	var best := ""
-	var bl := 2.0
-	for f: Vector3i in sides_of(c):
-		var l := p.distance_to((Vector2(f.x, f.y) + Vector2(.5, .5) + Vector2(Coat.WAYS[f.z]) * .5) * T)
-		var w := wl[idx(Vector2i(f.x, f.y)) * 4 + f.z]
-		if w > 64 and l < bl: bl = l; best = "cw_%d" % (w - 64)
-	return best
+	var f := side_at(p)
+	var w := wl[idx(Vector2i(f.x, f.y)) * 4 + f.z] if f.x >= 0 else 32
+	return "cw_%d" % (w - 64) if w > 64 else ""
 func brush_cells(c: Vector2i) -> Array:
 	var o := []; var a := -(size - 1) / 2; for y in size: for x in size: o.append(c + Vector2i(a + x, a + y))
 	return o
@@ -347,9 +415,9 @@ static func boxed(a: Vector2i, b: Vector2i) -> Rect2i: return Rect2i(Vector2i(mi
 func planned() -> Array:
 	var a := cell(began); var b := cell(hover); var o := []
 	match tool:
-		"box": var r := boxed(a, b) if down else Rect2i(b, Vector2i.ONE); for y in range(r.position.y, r.end.y): for x in range(r.position.x, r.end.x): o.append([Vector2i(x, y), piece if ground() or coat() else "h" if P.hazard(piece) else "."])
+		"box": var r := boxed(a, b) if down else Rect2i(b, Vector2i.ONE); for y in range(r.position.y, r.end.y): for x in range(r.position.x, r.end.x): o.append([Vector2i(x, y), piece if ground() or coat() else "h" if P.paint(piece) else "."])
 		"frame": var r := boxed(a, b) if down else Rect2i(b, Vector2i.ONE); for y in range(r.position.y, r.end.y): for x in range(r.position.x, r.end.x): o.append([Vector2i(x, y), (piece if ground() and piece not in [".", "~", " "] else "#") if x in [r.position.x, r.end.x - 1] or y in [r.position.y, r.end.y - 1] else "~" if piece == "~" else "."])
-		"line": for c: Vector2i in (between(a, b) if down else [b]): for q: Vector2i in brush_cells(c): o.append([q, piece if ground() or coat() else "h" if P.hazard(piece) else "."])
+		"line": for c: Vector2i in (between(a, b) if down else [b]): for q: Vector2i in brush_cells(c): o.append([q, piece if ground() or coat() else "h" if P.paint(piece) else "."])
 	return o
 func floor_(c: Vector2i) -> bool: return inside(c) and Made.CODE[char(grid[idx(c)])][0] == 1
 ## The nearest bit of wall to hang something on: [where, which way it faces].
@@ -449,6 +517,9 @@ func near(p: Vector2, r := .9) -> Variant:
 func is_sel(t: Dictionary) -> bool: return sel.any(func(q: Dictionary) -> bool: return is_same(q, t) or q.k == t.k and t.k in ["start", "exit"])
 func drop_out(list: Array) -> void: m.things = m.things.filter(func(t: Dictionary) -> bool: return not list.any(func(q: Dictionary) -> bool: return is_same(q, t))); if list.any(func(q: Dictionary) -> bool: return q.k == "exit"): m.exit = null
 func erase_at(p: Vector2) -> void:
+	if wallish() and tool != "wipe":
+		daub_here(p, 0)
+		return
 	if coat() and tool != "wipe": # only the paint
 		for c: Vector2i in brush_cells(cell(p)): daub(c, 0)
 		return
@@ -457,7 +528,7 @@ func erase_at(p: Vector2) -> void:
 		var gone: Array = m.things.filter(func(t: Dictionary) -> bool: return not t.has("q") and free_to(t) and cell(Made.v2(t.p)) == q)
 		if not gone.is_empty(): drop_out(gone); some = true; touched = true
 		for t: Dictionary in m.things.duplicate():
-			if P.hazard(t.k) and free_to(t) and Made.rect(t).has_point(q) and not wiping_ground:
+			if P.paint(t.k) and free_to(t) and Made.rect(t).has_point(q) and not wiping_ground:
 				var L := Tale.tiles(t)
 				if q in L: L.erase(q); set_cells(t, L); some = true; touched = true
 	if not some and last == Vector2.INF or wiping_ground:
@@ -546,7 +617,7 @@ func connect_(t: Variant) -> void:
 	touched = true; wire_from = null
 func press(p: Vector2, wipe := false) -> void:
 	if down or g.state != "make": return
-	down = true; wiping = wipe or tool == "wipe"; began = p; last = Vector2.INF; stroke = JSON.stringify(m); touched = false; before_grid = grid.duplicate(); moving = []; fresh = []; painting = null; grip = null; refused = ""; picked_late = false; clicked = null; wiping_ground = false; daubed.clear()
+	way = side_at(p).z; last_side = Vector3i(-1, -1, -1); down = true; wiping = wipe or tool == "wipe"; began = p; last = Vector2.INF; stroke = JSON.stringify(m); touched = false; before_grid = grid.duplicate(); moving = []; fresh = []; painting = null; grip = null; refused = ""; picked_late = false; clicked = null; wiping_ground = false; daubed.clear()
 	if wiping and coat() and tool != "wipe": erase_at(p); last = p; return
 	if wiping:
 		var t: Variant = near(p, .35) if wipe or tool == "wipe" else null
@@ -575,8 +646,8 @@ func press(p: Vector2, wipe := false) -> void:
 			desk.panel()
 		"copy": if not stamp.is_empty(): put_stamp(p)
 		"fill":
-			if coat(): for c: Vector2i in room_of(cell(p)): daub(c, int(piece.substr(3)))
-			elif P.hazard(piece): spread(joined(cell(p)))
+			if coat(): for c: Vector2i in room_here(p): daub(c, int(piece.substr(3)))
+			elif P.paint(piece): spread(filled(cell(p)))
 			else: flood(cell(p))
 		_ : drag(p)
 func drag(p: Vector2) -> void:
@@ -607,9 +678,10 @@ func drag(p: Vector2) -> void:
 	if tool != "brush": return
 	if ground():
 		for c: Vector2i in between(cell(last if last != Vector2.INF else p), cell(p)): for q: Vector2i in brush_cells(c): ink(q, piece)
+	elif wallish(): daub_here(p, int(piece.substr(3)))
 	elif coat():
 		for c: Vector2i in between(cell(last if last != Vector2.INF else p), cell(p)): for q: Vector2i in brush_cells(c): daub(q, int(piece.substr(3)))
-	elif P.hazard(piece):
+	elif P.paint(piece):
 		var L := []
 		for c: Vector2i in between(cell(last if last != Vector2.INF else p), cell(p)): L.append_array(brush_cells(c))
 		spread(L)
@@ -640,10 +712,17 @@ func release(p: Vector2) -> void:
 		match tool:
 			"box", "frame", "line":				
 				down = true; var list := planned(); down = false
-				if coat(): for q: Array in list: daub(q[0], int(piece.substr(3)))
-				elif P.hazard(piece): spread(list.map(func(q: Array) -> Vector2i: return q[0]))
+				if wallish():
+					down = true
+					var sides := sides_in(list)
+					down = false
+					daub_sides(sides, int(piece.substr(3)))
+				elif coat(): for q: Array in list: daub(q[0], int(piece.substr(3)))
+				elif P.paint(piece): spread(list.map(func(q: Array) -> Vector2i: return q[0]))
 				else: for q: Array in list: ink(q[0], q[1])
-			"copy": if stamp.is_empty() and a != b: stamp = lift(boxed(a, b)); desk.say("Copied. Click to put it down, T turns it, Y mirrors it"); desk.sync()
+			"copy":
+				if stamp.is_empty() and a == b: take_room(a)
+				elif stamp.is_empty(): stamp = lift(boxed(a, b)); photo(boxed(a, b), stamp); desk.say("Copied. Click to put it down, T turns it, Y mirrors it"); desk.sync()
 			"pick":
 				if clicked != null and not touched and sel.size() > 1 and p.distance_to(began) < .3 and not Input.is_key_pressed(KEY_ALT): sel = [clicked]; desk.panel() # only a click: that one alone
 				if grip == null and moving.is_empty() and not picked_late and p.distance_to(began) > .6:
@@ -677,6 +756,8 @@ func flood(c: Vector2i) -> void:
 	while not todo.is_empty():
 		var q: Vector2i = todo.pop_back(); grid[idx(q)] = piece.unicode_at(0); touched = true
 		for u: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]: var n := q + u; if inside(n) and not seen.has(n) and grid[idx(n)] == was: seen[n] = true; todo.append(n)
+## What Fill takes: a hazard runs on through every doorway, a ceiling or a barrier stays in its room.
+func filled(c: Vector2i) -> Array: return joined(c) if P.hazard(piece) else room_of(c)
 func joined(c: Vector2i) -> Array:
 	if not floor_(c): return []
 	var todo := [c]
@@ -698,17 +779,76 @@ func lift(r: Rect2i) -> Dictionary:
 		var c := t.duplicate(true); c.p = [t.p[0] - r.position.x * T, t.p[1] - r.position.y * T]; o.things.append(c)
 		if c.has("q"): c.q[0] -= r.position.x; c.q[1] -= r.position.y
 	return o
+## The whole room somebody clicked in: its floor, the walls and doors round it, and everything inside. What lies next door stays behind.
+func take_room(c: Vector2i) -> void:
+	var L := room_of(c)
+	if L.is_empty(): desk.say("Click on the floor of a room, or drag a box over what you want"); Sfx.play("nope", -14); return
+	var own := {}
+	for q: Vector2i in L: own[q] = true
+	for q: Vector2i in L:
+		for y in range(-1, 2):
+			for x in range(-1, 2):
+				var n := q + Vector2i(x, y)
+				if inside(n) and not floor_(n): own[n] = true
+	for t: Dictionary in m.things:
+		if t.k != "door": continue
+		var its: Array = Tale.tiles(t)
+		if its.any(func(q: Vector2i) -> bool: return AROUND.any(func(u: Vector2i) -> bool: return q + u in L)):
+			for q: Vector2i in its: own[q] = true
+	var r := Rect2i(c, Vector2i.ONE)
+	for q: Vector2i in own: r = r.merge(Rect2i(q, Vector2i.ONE))
+	var o := lift(r)
+	for y in r.size.y:
+		var s := ""
+		for x in r.size.x: s += String(o.rows[y])[x] if own.has(r.position + Vector2i(x, y)) else " "
+		o.rows[y] = s
+	o.things = o.things.filter(func(t: Dictionary) -> bool: return own.has(cell(Made.v2(t.p)) + r.position))
+	stamp = o; photo(r, o); desk.say("The whole room and %d thing%s in it. Click to put it down" % [o.things.size(), "" if o.things.size() == 1 else "s"]); Sfx.play("it_ui_ok", -12); desk.sync()
+var pic_no := 0
+var stamp_pic: Image # what was copied last, seen from above
+func photo(r: Rect2i, of: Dictionary) -> void:
+	stamp_pic = null
+	pic_no += 1; var no := pic_no; var per := 320 / maxi(r.size.x, r.size.y); var v := SubViewport.new(); v.size = r.size * per; v.world_3d = get_viewport().find_world_3d(); v.msaa_3d = Viewport.MSAA_4X; v.render_target_update_mode = SubViewport.UPDATE_ONCE; add_child(v)
+	var c := Camera3D.new(); c.projection = Camera3D.PROJECTION_ORTHOGONAL; c.size = r.size.y * T; c.far = 90; c.cull_mask = 0xFFFFF & ~AIDS; c.position = Vector3((r.position.x + r.size.x / 2.0) * T, 60, (r.position.y + r.size.y / 2.0) * T); c.rotation.x = -PI / 2; v.add_child(c)
+	var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color.BLACK; e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color.WHITE; e.ambient_light_energy = .9; e.tonemap_mode = Environment.TONE_MAPPER_ACES; c.environment = e
+	var rows: Array = of.rows.duplicate(); await RenderingServer.frame_post_draw
+	if not is_inside_tree(): return
+	var im := v.get_texture().get_image(); v.queue_free(); im.convert(Image.FORMAT_RGBA8)
+	for y in rows.size(): for x in String(rows[y]).length(): if rows[y][x] == " ": im.fill_rect(Rect2i(x * per, y * per, per, per), Color(0, 0, 0, 0))
+	if no == pic_no: stamp_pic = im
+## Two of the same room must not work each other's doors: a signal that starts and ends inside gets a number of its own.
+func own_wires(L: Array) -> void:
+	var sent := {}
+	for t: Dictionary in L:
+		if int(t.get("sends", 0)) > 0: sent[int(t.sends)] = true
+		for a: Dictionary in t.get("acts", []): if a.a == "wire": sent[int(a.n)] = true
+	for n: int in sent:
+		if not taken_wire(n, L): continue
+		var to := 0
+		for i in range(1, 21): if to == 0 and not sent.has(i) and not taken_wire(i, []): to = i
+		if to == 0: desk.say("All twenty signals are in use: this room shares its signals with another"); return
+		for t: Dictionary in L:
+			if int(t.get("sends", 0)) == n: t.sends = to
+			if int(t.get("on", 0)) == n: t.on = to
+			for a: Dictionary in t.get("acts", []): if a.a == "wire" and int(a.n) == n: a.n = to
+func taken_wire(n: int, but: Array) -> bool:
+	for i in m.floors.size():
+		for t: Dictionary in Made.things_on(m, i):
+			if but.any(func(q: Dictionary) -> bool: return is_same(q, t)): continue
+			if int(t.get("sends", 0)) == n or int(t.get("on", 0)) == n or t.get("acts", []).any(func(a: Dictionary) -> bool: return a.a == "wire" and int(a.n) == n): return true
+	return false
 func corner(p: Vector2) -> Vector2i: return cell(p) - Vector2i(int(stamp.w) / 2, int(stamp.h) / 2)
 func put_stamp(p: Vector2) -> void:
 	var o := corner(p); m.things = m.things.filter(func(t: Dictionary) -> bool: return t.has("q") or not under_stamp(cell(Made.v2(t.p)) - o))
 	for y in int(stamp.h): for x in int(stamp.w): var c := o + Vector2i(x, y); if inside(c) and stamp.rows[y][x] != " ": stamp_tile(c, x, y)
+	var put := []
 	for t: Dictionary in stamp.things:
 		var c := t.duplicate(true); c.p = [t.p[0] + o.x * T, t.p[1] + o.y * T]
 		if c.has("q"):
 			var r := Rect2i(int(c.q[0]) + o.x, int(c.q[1]) + o.y, int(c.q[2]), int(c.q[3])).intersection(Rect2i(1, 1, N - 2, N - 2)); if r.get_area() == 0: continue
 			c.q = [r.position.x, r.position.y, r.size.x, r.size.y]; var w := (Vector2(r.position) + Vector2(r.size) / 2) * T; c.p = [w.x, w.y]
-		if inside(cell(Made.v2(c.p))): m.things.append(c)
-	touched = true; Sfx.play("it_ui_ok", -12)
+		if inside(cell(Made.v2(c.p))): m.things.append(c); put.append(c)
+	own_wires(put); touched = true; Sfx.play("it_ui_ok", -12)
 func stamp_tile(c: Vector2i, x: int, y: int) -> void:
 	grid[idx(c)] = String(stamp.rows[y]).unicode_at(x)
 	fl[idx(c)] = String(stamp.fl[y]).unicode_at(x) if stamp.has("fl") else 32
@@ -730,17 +870,21 @@ func twin_sel() -> void:
 		if t.has("q"): t.q[0] += 1; t.q[1] += 1; t.p = [t.p[0] + 1.0, t.p[1] + 1.0]
 func bin_sel() -> void: if not sel.is_empty(): act(func() -> void: drop_out(sel)); sel = []; desk.panel(); Sfx.play("it_ui_back", -10)
 func spin(k: int) -> void:
-	if tool == "copy" and not stamp.is_empty(): stamp = P.turned(stamp); return
+	if tool == "copy" and not stamp.is_empty():
+		stamp = P.turned(stamp)
+		if stamp_pic: stamp_pic.rotate_90(CLOCKWISE)
+		return
 	if not sel.is_empty() and tool == "pick": act(turn_sel.bind(k)); desk.sync()
 	else: turn = posmod(turn + k * (15 if piece != "car" else 90), 360); desk.sync()
 func turn_sel(k: int) -> void: for t: Dictionary in sel: t.r = fposmod((90 if int(t.get("r", 0)) == 0 else 0) if t.k == "car" else t.get("r", 0) + k * 15, 360)
 func choose(id: String) -> void:
 	piece = id; stamp = {}; if tool in ["pick", "wipe", "copy", "wire"] or P.area(id) and id not in P.AREAS and tool in ["frame", "scatter"] or id in P.AREAS and tool != "box" or tool == "scatter" or not ground() and not P.area(id) and tool in ["box", "line", "fill", "frame"]: tool = "brush"
+	if id == "ceil": tool = "fill" # one click, one room
 	sel = []; desk.panel(); desk.sync()
 func use(t: String) -> void:
 	settle(); tool = t; wire_from = null; if t != "copy": stamp = {}
 	if t != "pick" and not sel.is_empty(): sel = []; desk.panel()
-	if t in ["box", "line", "fill", "frame"] and not ground() and not ((P.hazard(piece) or coat()) and t != "frame"): piece = "."; tab = 0; desk.tray()
+	if t in ["box", "line", "fill", "frame"] and not ground() and not ((P.paint(piece) or coat()) and t != "frame"): piece = "."; tab = 0; desk.tray()
 	if t == "scatter" and (ground() or P.area(piece)): piece = "barrel"; tab = 1; desk.tray()
 	desk.sync()
 func eyedrop(p: Vector2) -> void:
@@ -751,7 +895,7 @@ func eyedrop(p: Vector2) -> void:
 		tab = P.home(piece)
 		desk.tray(); desk.sync()
 		return
-	piece = t.k if t != null and (not t.has("q") or P.hazard(t.k)) else char(grid[idx(cell(p))]); tool = "brush"; if P.home(piece) >= 0: tab = P.home(piece)
+	piece = t.k if t != null and (not t.has("q") or P.paint(t.k)) else char(grid[idx(cell(p))]); tool = "brush"; if P.home(piece) >= 0: tab = P.home(piece)
 	if t != null: turn = int(t.get("r", 0))
 	desk.tray(); desk.sync()
 const FREE := ["never", "no", "every", "least", "sly", "most", "all", "from", "up", "style", "turned", "r", "n", "on", "sends", "style", "how", "back", "scans", "card", "mobs", "say", "off", "hard", "name", "cmd", "w", "out", "beat", "dmg", "s", "side", "arc", "hit", "then", "must", "role", "code", "wrong", "c", "hint", "quiet", "again", "secs", "when", "f"]
@@ -777,10 +921,27 @@ func set_these(who: Array, key: String, w: Variant) -> void:
 	desk.sync()
 func set_all(key: String, w: Variant) -> void: act(set_each.bind(key, w)); desk.sync()
 func set_each(key: String, w: Variant) -> void: for t: Dictionary in sel: if t.has(key) or key in FREE: t[key] = w
-func keep_room() -> void:
+func keep_room(called := "") -> void:
 	if stamp.is_empty(): return
 	var n := 1; while FileAccess.file_exists("%s/rooms/room-%d.json" % [dir(), n]): n += 1
-	stamp.name = "Mine %d" % n; if store("%s/rooms/room-%d.json" % [dir(), n], JSON.stringify(stamp, "\t")): tab = P.ROOMS_TAB; desk.tray(); desk.say("Kept. It is under Rooms now")
+	var f := "%s/rooms/room-%d" % [dir(), n]; stamp.name = room_name(called if called.strip_edges() != "" else "Mine %d" % n)
+	if stamp_pic: stamp_pic.save_png(f + ".png")
+	if store(f + ".json", JSON.stringify(stamp, "\t")): tab = P.ROOMS_TAB; desk.tray(); desk.say("%s is kept. You find it under Rooms, on every map" % stamp.name)
+	else: stamp.name = ""; desk.say("It could not be saved. Is the disk full?")
+## No two rooms go by the same name.
+func room_name(s: String, but := "") -> String:
+	var o := s.strip_edges(); var i := 2
+	while rooms().any(func(d: Dictionary) -> bool: return d.name == o and d.get("file", "ready-made") != but): o = "%s %d" % [s.strip_edges(), i]; i += 1
+	return o
+func call_room(d: Dictionary, s: String) -> void:
+	if s.strip_edges() == "": return
+	var c := d.duplicate(true); c.erase("file"); c.name = room_name(s, d.file); if stamp.get("name", "") == d.name: stamp.name = c.name
+	store(d.file, JSON.stringify(c, "\t")); desk.tray(); desk.sync()
+func bin_room(d: Dictionary) -> void:
+	var at := "%s/old/%d-" % [dir(), int(Time.get_unix_time_from_system())]
+	for f: String in [d.file, d.file.get_basename() + ".png"]: if FileAccess.file_exists(f): DirAccess.rename_absolute(f, at + f.get_file())
+	if stamp.get("name", "") == d.name: stamp = {}
+	desk.tray(); desk.sync()
 ## ---------- several at once ----------
 func line_up(axis: int) -> void:
 	var c := 0.0
@@ -906,10 +1067,11 @@ func pick_room(d: Dictionary) -> void: tool = "copy"; stamp = d.duplicate(true);
 func rebuild() -> void:
 	stale = false; var t0 := Time.get_ticks_msec(); write_grid(); if g.level: g.level.queue_free(); g.level = null
 	var i: int = m.theme; g.idx = i; var L := Level.new(); g.level = L; L.plan = m.duplicate(true); g.add_child(L); L.build(Level.THEMES[i], false, m.seed, g.fx.vp.get_texture()); L.power = m.rules.power; L.unlock(); if L.door: L.door.visible = m.exit != null and int(m.at) == int(m.ef)
-	g.fx.reset(L); g.mood(); mood(); seed(m.seed); var had := vis; vis = []; bodies.clear()
+	g.fx.reset(L); g.mood(); mood(); seed(m.seed); var had := vis; vis = []; bodies.clear(); airs.clear()
 	for t: Dictionary in m.things:
 		if not shown(t): continue
 		if t.k == "body": bodies.append(t); continue
+		if Gadgets.is_air(t.k): airs.append({t = t, p = Vector2(), due = 0.0}); continue
 		if Horde.KIND.has(t.k) or t.k in ["zone", "car", "event", "secret", "fog", "roof"]: continue
 		var key := JSON.stringify(t) + str(i if t.k in ["find", "med"] else "%d %d" % [i, m.at] if t.k.begins_with("stair") else 0); var node: Node3D = null; var old_: Array = []
 		if t.k not in ["door", "blood", "fire"]: for q: Array in had: if q[0] == key and is_instance_valid(q[1]) and not q[1].is_queued_for_deletion(): node = q[1]; old_ = q; had.erase(q); break
@@ -928,6 +1090,7 @@ func rebuild() -> void:
 			other_ends.append(n)
 	if L.houses: L.houses.run(Vector2(-9, -9), 0, 0, true)
 	randomize(); g.lib.hi_range = 60.0; show_under(); built_ms = Time.get_ticks_msec() - t0
+var airs := []
 var other_ends: Array[Node3D] = []
 func model(t: Dictionary, L: Level) -> Node3D:
 	var n: Node3D; var p := Made.v2(t.p)
@@ -936,6 +1099,11 @@ func model(t: Dictionary, L: Level) -> Node3D:
 		var low := int(m.at) - int(t.k == "stairdown")
 		n = Stack.model(m, clampi(low, 0, maxi(0, m.floors.size() - 1)), e)
 		n.position.y = -Stack.TALL if t.k == "stairdown" else 0.0
+		g.add_child(n)
+		return n
+	if t.k in P.PAINTED:
+		n = Gadgets.curtain(t, Tale.tiles(t), true)
+		n.material_override.set_shader_parameter("on", .55 if t.get("off", false) or t.k == "ceil" else 1.0)
 		g.add_child(n)
 		return n
 	if t.k == "door": var c := Made.cells_of(Made.rect(t), L); return Made.gate(L, c, Made.COLS[t.c], int(t.get("style", 0)))
@@ -952,13 +1120,17 @@ func model(t: Dictionary, L: Level) -> Node3D:
 	g.add_child(n); return n
 ## Working light, so that a dark map can still be drawn.
 func mood() -> void:
-	g.air(m.theme == 8 and not bright); g.mood(); g.env.volumetric_fog_enabled = false
+	g.air(g.level.airy() and not bright); g.mood(); g.env.volumetric_fog_enabled = false
 	if bright: g.env.ambient_light_energy = .5; g.env.ambient_light_color = Color(.86, .84, .82); g.sun.light_energy = maxf(g.sun.light_energy, .9); g.sun.light_color = Color(1, .97, .92)
 	for l: OmniLight3D in g.get_tree().get_nodes_in_group("lamps"): l.distance_fade_enabled = not bright and far > 60; l.distance_fade_begin = 90
 func v(p: Vector2, y := 0.0) -> Vector3: return Vector3(p.x, y, p.y)
 func floor_at(s: Vector2) -> Vector2:
 	var o: Vector3 = g.cam.project_ray_origin(s); var u: Vector3 = g.cam.project_ray_normal(s); if u.y > -.02: return hover
 	var h := o - u * (o.y / u.y); return Vector2(h.x, h.z).clamp(Vector2(.1, .1), Vector2(79.9, 79.9))
+func look_at_(s: Vector2) -> void:
+	hover = floor_at(s)
+	facing = side_seen(s) if wallish() else Vector3i(-1, -1, -1)
+	facing_at = hover
 ## Creatures, machines and flickering lights stand still while you draw, unless you ask for them (More). They always move when you play.
 func beat() -> float: return clock if prefs.moves else 0.0
 func run(d: float) -> void:
@@ -985,25 +1157,30 @@ func run(d: float) -> void:
 		if q[2].k == "person": q[4].p = Made.v2(q[2].p); q[4].t0 = beat() * .3; Tale.show_(lib, q[4], g.level.low(q[4].p))
 		if prefs.moves and P.hazard(q[2].k) and not q[2].get("off", false): Tale.smoke(g.fx, q[2].k, Tale.tiles(q[2]), d)
 	for q: Array in vis: if is_instance_valid(q[1]) and q[2].k == "light": var l: OmniLight3D = q[1].get_node("L"); l.light_energy = q[2].e * (1.0 if int(q[2].f) == 0 or not prefs.moves else (1.0 if sin(clock * 23 + q[2].p[0]) * sin(clock * 7.3 + q[2].p[1]) > -.25 else .15) if int(q[2].f) == 1 else .25 + .75 * absf(sin(clock * 1.6 + q[2].p[0])))
+	for q: Dictionary in airs: # smoke and the like: whatever is picked, and all of it once things may move
+		if (prefs.moves or is_sel(q.t)) and not q.t.get("off", false): q.p = Made.v2(q.t.p); Gadgets.puff(g.fx, q, d)
 	phantom(lib); desk.tick(d)
 func beast(lib: Lib, t: Dictionary, i: int) -> void:
 	var K: Dictionary = Horde.KIND[t.k]; var p := Made.v2(t.p); if i > 0: p = g.level.slide(p + Vector2.from_angle(i * 2.4) * .75 * sqrt(i) * (1.0 + K.r), K.r)
 	var ambush := int(t.get("wake", 0)) == 2 or Made.BOSSES.has(t.k)
 	lib.put(lib.kinds[t.k], true, Transform3D(Basis(Vector3.UP, deg_to_rad(t.get("r", 0)) + i * 1.3).scaled(Vector3.ONE * K.size), v(p, -g.level.low(p))), Lib.frame("idle", beat() * .32 + p.x * .37 + i * .21), 0, (.25 + .1 * sin(clock * 3)) if is_sel(t) else 0.0, .35 if ambush else 0.0)
 ## What is about to happen, in see-through.
-var roomy := Vector2i(-1, -1)
+var roomy := Vector3i(-1, -1, -1)
 var roomed := []
 func phantom(lib: Lib) -> void:
 	var o := []; var c := cell(hover); var on: bool = desk.clear_() or down
-	if on and tool in ["box", "frame", "line"] and not wiping:
+	var glow := []
+	if on and wallish() and tool == "brush": glow = sides_under(hover)
+	elif on and wallish() and tool in ["box", "line"] and not wiping: glow = sides_in(planned())
+	elif on and tool in ["box", "frame", "line"] and not wiping:
 		for q: Array in planned(): for w: Vector2i in mirrored(q[0]): if inside(w): o.append([w, q[1]])
 	elif on and coat() and tool == "wipe":
 		for q: Vector2i in brush_cells(c): for w: Vector2i in mirrored(q): if inside(w): o.append([w, "!"])
 	elif on and coat() and tool in ["brush", "fill"]:
-		if tool == "fill" and (c != roomy or stale): roomy = c; roomed = room_of(c)
+		if tool == "fill" and (Vector3i(c.x, c.y, facing.z) != roomy or stale): roomy = Vector3i(c.x, c.y, facing.z); roomed = room_here(hover)
 		for q: Vector2i in (brush_cells(c) if tool == "brush" else roomed): for w: Vector2i in mirrored(q): if inside(w): o.append([w, piece])
-	elif on and tool in ["brush", "fill"] and P.hazard(piece) and not wiping:
-		for q: Vector2i in (brush_cells(c) if tool == "brush" else joined(c)): for w: Vector2i in mirrored(q): if floor_(w): o.append([w, "h"])
+	elif on and tool in ["brush", "fill"] and P.paint(piece) and not wiping:
+		for q: Vector2i in (brush_cells(c) if tool == "brush" else filled(c)): for w: Vector2i in mirrored(q): if floor_(w): o.append([w, "h"])
 	elif on and (tool in ["brush", "fill"] and ground() or tool == "wipe"):
 		for q: Vector2i in (brush_cells(c) if tool != "fill" else [c]): for w: Vector2i in mirrored(q): if inside(w): o.append([w, piece if tool != "wipe" else "!"])
 	elif on and tool == "copy" and not stamp.is_empty():
@@ -1014,6 +1191,7 @@ func phantom(lib: Lib) -> void:
 		if not Coat.is_(q[1]): z.append(q)
 		elif q[1].begins_with("cf_"): if floor_(q[0]): z.append([q[0], "f"])
 		else: for f: Vector3i in sides_of(q[0]): z.append([Vector2i(f.x, f.y), "w", f.z])
+	for f: Vector3i in glow: for w: Vector3i in other_sides(f): z.append([Vector2i(w.x, w.y), "w", w.z])
 	for f: Vector3i in daubed: z.append([Vector2i(f.x, f.y), "f"] if f.z < 0 else [Vector2i(f.x, f.y), "w", f.z])
 	o = z
 	var mm := ghost.multimesh; mm.visible_instance_count = mini(o.size(), N * N)
@@ -1068,6 +1246,7 @@ func pad_press(b: int, on: bool) -> bool:
 		JOY_BUTTON_B:
 			if tool == "copy" and not stamp.is_empty(): stamp = {}
 			else: press(hover, true)
+		JOY_BUTTON_X when tool == "copy" and not stamp.is_empty() and stamp.get("name", "") == "": desk.ask_room()
 		JOY_BUTTON_X: use("pick"); var t: Variant = near(hover); sel = [t] if t != null else []; desk.panel(); desk.take_pad()
 		JOY_BUTTON_Y: spin(1)
 		JOY_BUTTON_LEFT_SHOULDER: undo()
@@ -1096,6 +1275,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		return
 	var ctrl: bool = e.ctrl_pressed; var c: int = e.keycode
 	if desk.busy() and c == KEY_ESCAPE: desk.step_back(); get_viewport().set_input_as_handled(); return
+	if typing() and c == KEY_ESCAPE: get_viewport().gui_get_focus_owner().release_focus(); return
 	if desk.busy() or typing(): return
 	get_viewport().set_input_as_handled()
 	if ctrl:
@@ -1119,12 +1299,13 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		KEY_PAGEUP: to_floor(int(m.at) + 1)
 		KEY_PAGEDOWN: to_floor(int(m.at) - 1)
 		KEY_SLASH: desk.seek()
+		KEY_QUOTELEFT: desk.fold()
 		KEY_F5: play()
 		KEY_F6: play(true)
 		KEY_F1, KEY_H: desk.help()
 		KEY_F11: DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		KEY_T: spin(-1 if e.shift_pressed else 1)
-		KEY_Y: if tool == "copy" and not stamp.is_empty(): stamp = P.flipped(stamp)
+		KEY_Y: if tool == "copy" and not stamp.is_empty(): stamp = P.flipped(stamp); if stamp_pic: stamp_pic.flip_x()
 		KEY_I: eyedrop(hover)
 		KEY_G: lines = not lines; sheet.visible = lines; desk.sync()
 		KEY_N: bright = not bright; mood(); desk.sync()
@@ -1149,15 +1330,14 @@ func mouse(e: InputEvent) -> void:
 		if e.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			if e.shift_pressed or e.alt_pressed: want_yaw -= e.relative.x * .007; want_tilt = clampf(want_tilt + e.relative.y * .006, .35, 1.5); over_top = false
 			else: want_at = (want_at - (Vector2(e.relative.x, e.relative.y / maxf(.4, sin(tilt)))).rotated(-yaw) * far * .00072).clamp(Vector2(2, 2), Vector2(78, 78)); at = want_at
-		hover = floor_at(e.position); if down: drag(hover)
+		look_at_(e.position); if down: drag(hover)
 	elif e is InputEventMouseButton:
 		if e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and e.pressed:
 			var up: bool = e.button_index == MOUSE_BUTTON_WHEEL_UP
-			if e.ctrl_pressed: size = clampi(size + (1 if up else -1), 1, 5); desk.sync()
-			elif up: zoom(.86, hover)
+			if up: zoom(.86, hover)
 			else: zoom(1.16)
 		elif e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
-			hover = floor_at(e.position)
+			look_at_(e.position)
 			if not e.pressed: release(hover)
 			elif e.alt_pressed and tool != "pick": desk.let_go(); eyedrop(hover)
 			else: desk.let_go(); press(hover, e.button_index == MOUSE_BUTTON_RIGHT)

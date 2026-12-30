@@ -9,7 +9,7 @@ const HURT := [["Stings", 7.0], ["Burns", 20.0], ["Hurts badly", 45.0], ["Deadly
 const USUAL := {h_void = 4, h_fire = 2, h_acid = 2, h_lava = 3, h_steam = 2, h_shock = 2, h_gas = 1, fire = 2}
 const SOUNDS := [["alarm", "Alarm"], ["roar", "Roar"], ["squeal", "Squeal"], ["it_tannoy", "Loudspeaker"], ["it_thunder", "Thunder"], ["it_knock", "Knocking"], ["it_creak", "Creak"], ["it_bell", "Bell"], ["it_static", "Static"], ["it_heart", "Heartbeat"], ["it_horn", "Horn"], ["it_choir", "Choir"], ["it_gurgle", "Gurgle"], ["it_clock", "Clock"]]
 ## What an event can do: id, name, kind of value (t text, c colour, m monsters, s sound, u music, n number, i item, w signal, l lights, - nothing)
-const ACTS := [["say", "Say", "t"], ["title", "Title card", "t"], ["goal", "New goal", "t"], ["wait", "Wait", "n"], ["mobs", "Monsters come", "m"], ["open", "Open doors", "c"], ["shut", "Shut doors", "c"], ["wire", "Send signal", "w"], ["lights", "Lights", "l"], ["sound", "Sound", "s"], ["tune", "Music", "u"], ["shake", "Shake", "-"], ["give", "Give him", "i"], ["heal", "Heal him", "n"], ["hurt", "Hurt him", "n"], ["look", "Look here", "n"], ["here", "Bring him here", "-"], ["win", "He wins", "-"], ["lose", "He loses", "-"]]
+const ACTS := [["say", "Say", "t"], ["title", "Title card", "t"], ["goal", "New goal", "t"], ["wait", "Wait", "n"], ["mobs", "Monsters come", "m"], ["open", "Open doors", "c"], ["shut", "Shut doors", "c"], ["wire", "Send signal", "w"], ["lights", "Lights", "l"], ["sound", "Sound", "s"], ["tune", "Music", "u"], ["shake", "Shake", "-"], ["give", "Give him", "i"], ["heal", "Heal him", "n"], ["hurt", "Hurt him", "n"], ["sky", "Weather", "y"], ["hour", "Time of day", "h"], ["look", "Look here", "n"], ["here", "Bring him here", "-"], ["win", "He wins", "-"], ["lose", "He loses", "-"]]
 const LOADS := ["cell", "cargo", "cryo", "repel"]
 const ROUND := {tgun = [11.0, 9.0], tflame = [5.2, 30.0], tlaser = [17.0, 34.0], trocket = [16.0, 40.0], tshock = [4.6, 24.0]} # how far, how hard
 static var shaders := {}
@@ -30,6 +30,8 @@ var folk: Array = []
 var shells: Array = [] # [place, speed, life, mine, trail]
 var leds: Array = [] # [node, colour]
 var loose: Array = [] # things to carry: {t, p, n}
+var gad := Gadgets.new()
+var mists: Array = [] # fog: {t, m, on, k}
 var by_node := {} # the piece a solid thing came from
 var scan := {}
 var heard := {}
@@ -158,6 +160,7 @@ func use_(t: Dictionary, p: Vector2, r: float, say: Variant, act: Callable) -> D
 	uses.append(u)
 	return u
 func place(t: Dictionary, L: Level) -> bool:
+	if gad.place(t): return true
 	var p := Made.v2(t.p)
 	if t.k in HAZ:
 		haz.append({t = t, k = t.k, cells = tiles(t).filter(func(c: Vector2i) -> bool: return L.at(c.x, c.y) or not m.doors.is_empty()), on = not t.get("off", false), dmg = harm(t), beat = float(t.get("beat", 0)), tick = 0.0, live = true, n = null})
@@ -304,6 +307,8 @@ func fog(t: Dictionary) -> void:
 	f.position = v3(r.get_center(), 1.2)
 	var fm := FogMaterial.new()
 	fm.density = .12 + .16 * float(t.get("s", 2))
+	mists.append({t = t, m = fm, d = fm.density, on = not t.get("off", false), k = 0.0 if t.get("off", false) else 1.0})
+	fm.density *= mists[-1].k
 	fm.edge_fade = .25
 	var c: Color = Made.COLS.get(t.get("c", "white"), Color.WHITE)
 	fm.albedo = c.lerp(Color(.7, .75, .8), .7)
@@ -320,6 +325,7 @@ func begin(L: Level) -> void:
 		if t.k == "secret":
 			secrets.append({t = t, cells = Made.solid_cells(t), open = false})
 			hint(t, L)
+	gad.begin()
 	warn()
 	safe = g.player.p
 	heard = {}
@@ -372,6 +378,9 @@ func hear(n: int) -> void:
 	if n <= 0:
 		return
 	heard[n] = m.wires.get(n, 0)
+	gad.hear(n)
+	for q: Dictionary in mists:
+		if int(q.t.get("on", 0)) == n: q.on = not q.on
 	for q: Dictionary in m.doors:
 		if int(q.t.get("on", 0)) == n:
 			if q.open:
@@ -454,7 +463,7 @@ func shot(p: Vector2, u: Vector2) -> void:
 	for s: Dictionary in secrets:
 		if s.open or int(s.t.get("how", 0)) == 2:
 			continue
-		var h: Array = g.level.ray(p, u, 26)
+		var h: Array = g.level.ray(p, u, 26, false, true)
 		if h.is_empty():
 			return
 		var w: Vector2 = p + u * (float(h[0]) + .3)
@@ -878,7 +887,7 @@ func run_guns(d: float) -> void:
 		var p := Vector2(s[0].x, s[0].z)
 		g.fx.puff(was, .16, Color(.5, .48, .45, .4), .6)
 		g.fx.spawn(g.fx.glow, was, Vector3(), .2, .12, Color(1, .5, .15), 0, 0, 0, 0, 0, 1)
-		if s[2] > 0 and not g.level.solid(p.x, p.y) and not (s[3] != 1 and p.distance_to(pl.p) < .7) and not (s[3] != 0 and not g.horde.near(p, .8).is_empty()):
+		if s[2] > 0 and not g.level.stops(p.x, p.y) and not (s[3] != 1 and p.distance_to(pl.p) < .7) and not (s[3] != 0 and not g.horde.near(p, .8).is_empty()):
 			continue
 		shells.erase(s)
 		g.fx.boom(v3(p, .4), 2.4)
@@ -897,7 +906,7 @@ func bolt(a: Vector3, b: Vector3) -> void:
 		g.fx.tracer(was, q, Color(.5, .8, 1) * 2.0)
 		was = q
 func reach_(p: Vector2, u: Vector2, far: float) -> float:
-	var h: Array = g.level.ray(p, u, far)
+	var h: Array = g.level.ray(p, u, far, false, true)
 	return far if h.is_empty() else float(h[0])
 func ray_(q: Dictionary, o: Vector3, u: Vector2, far: float, dmg: float, c: Color, wide := .1) -> void:
 	var l := reach_(q.p, u, far)
@@ -1021,7 +1030,7 @@ func run_foe(q: Dictionary, d: float) -> void:
 	dir = dir.normalized()
 	q.moving = move_toward(q.moving, 1.0 if dir != Vector2() else 0.0, d * 6)
 	var sp: float = 3.7 * (1 - o.ice * .7)
-	q.p = L.keep_out(q.p, L.slide(g.props_push(q.p + (dir * sp + o.push) * d, .35), .35))
+	q.p = L.keep_out(q.p, L.slide(g.props_push(q.p + (dir * sp + o.push) * d, .35), .35, 2))
 	o.push *= exp(-7 * d)
 	if dir != Vector2():
 		q.t0 += d * sp * .1
@@ -1092,7 +1101,7 @@ func run_folk(d: float) -> void:
 			dir = (q.home - q.p).normalized()
 		q.moving = move_toward(q.moving, 1.0 if dir != Vector2() else 0.0, d * 6)
 		if dir != Vector2():
-			q.p = L.keep_out(q.p, L.slide(g.props_push(q.p + dir * sp * d, .35), .35))
+			q.p = L.keep_out(q.p, L.slide(g.props_push(q.p + dir * sp * d, .35), .35, 1))
 			q.t0 += d * sp * .1
 			q.yaw = lerp_angle(q.yaw, atan2(dir.x, dir.y), d * 9)
 		if foe:
@@ -1209,6 +1218,14 @@ func act(x: Dictionary, a: Dictionary) -> void:
 			Sfx.play("powerup", -8)
 		"hurt":
 			pl.hurt(n, a.at)
+		"sky", "hour":
+			if x.a == "sky": g.level.plan.sky = clampi(int(n), 0, Skies.LIST.size() - 1); m.data.sky = g.level.plan.sky
+			else: g.level.plan.hour = clampf(n, -1, 24); m.data.hour = g.level.plan.hour
+			if g.level.airy():
+				g.air(true)
+				g.mood()
+				if g.story.drops_ == null: g.story.open_air()
+				Skies.fall(g)
 		"look":
 			m.gaze = a.at
 			m.gaze_t = n
@@ -1307,6 +1324,10 @@ func run_mouths(d: float) -> void:
 func run(d: float) -> void:
 	clock += d
 	run_mouths(d)
+	gad.run(d)
+	for q: Dictionary in mists:
+		q.k = move_toward(q.k, 1.0 if q.on else 0.0, d * .6)
+		q.m.density = q.d * q.k
 	var pl: Player = g.player
 	Stage.move(lives, g.clock, v3(pl.p, 1.5))
 	look_about()
@@ -1342,7 +1363,7 @@ func render(lib: Lib) -> void:
 		if q.p.distance_to(g.player.p) < 30:
 			q.s.hit = Pens.put(lib, q.hub, q.t, g.clock, see, q.s)
 func draw(u: Ui) -> void:
-	var key := "A" if g.pad else "F"
+	var key := u.key("use")
 	if not near_.is_empty():
 		u.bubble(v3(near_.p, 1.9), key + "   " + near_.say)
 	elif not m.carry.is_empty():

@@ -9,7 +9,7 @@ func go() -> void:
 	var lib := Lib.new(); root.add_child(lib); await process_frame
 	for id: String in a.slice(3):
 		var k: Lib.Kind = lib.kinds[id]; var mt: ShaderMaterial = k.mat
-		if FileAccess.file_exists(a[1] + "/%s_n.res" % id): mt.set_shader_parameter("worn", true); for m in ["n", "c"]: mt.set_shader_parameter("worn_" + m, ImageTexture.create_from_image(load(a[1] + "/%s_%s.res" % [id, m])))
+		if FileAccess.file_exists(a[1] + "/%s_n.res" % id): mt.set_shader_parameter("worn", true); for m in ["n", "c", "a"]: mt.set_shader_parameter("worn_" + m, ImageTexture.create_from_image(load(a[1] + "/%s_%s.res" % [id, m])))
 		var im := Image.create(2700, 900, false, Image.FORMAT_RGB8)
 		k.hi.mm.mesh = load(a[1] + "/%s_0.res" % id); var b := k.hi.mm.mesh.get_aabb(); var eye := Vector3(0, b.end.y - b.size.y * .13, b.end.z * .6)
 		if k.meta.has("eyes") and not k.meta.eyes.is_empty(): eye = Vector3(k.meta.eyes[0][0] * .3, k.meta.eyes[0][1], k.meta.eyes[0][2])

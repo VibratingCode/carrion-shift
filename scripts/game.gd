@@ -327,7 +327,7 @@ func mood() -> void:
 	var dim := .22 if level and story.up and idx == 3 else lerpf(.25, 1, k) if s == 0 else 1.0
 	sun.light_energy = [.85 * dim, lerpf(.05, 1.0, k), lerpf(.02, .5, k), .42, .5, .32, .16, .5, .3, lerpf(.12, .75, k), .22, .5][s]; sun.light_color = [Color(.75, .82, 1), Color(1, .97, .9), Color(1, .92, .68), Color(.62, .74, 1), Color(.62, .74, 1), Color(.7, .82, 1), Color(1, .6, .3), Color(.88, 1, .98), Color(1, .72, .45), Color(1, .5, .45).lerp(Color(1, .95, .88), k), Color(1, .3, .2), Color(1, .9, .65)][s]
 	env.ambient_light_color = [Color(.5, .48, .55), Color(.8, .8, .8).lerp(Color(.25, .35, .8), 1 - k), Color(.95, .87, .6), Color(.36, .44, .62), Color(.36, .44, .62), Color(.42, .5, .58), Color(.55, .42, .32), Color(.72, .92, .92), Color(.8, .58, .44), Color(.7, .16, .14).lerp(Color(.92, .84, .8), k), Color(.6, .2, .16), Color(.92, .82, .55)][s]; env.ambient_light_energy = [.75 * dim, lerpf(.35, .8, k), lerpf(.12, .7, k), .62, .6, .5, .5, .5, .72, lerpf(.4, .72, k), .55, .7][s]; env.volumetric_fog_density = [.012, .004, .014, .009, .006, .03, .022, .008, .009, .005, .024, .014][s]
-	if s == 3 and not level.plan.is_empty(): Skies.light(self)
+	if level and not level.plan.is_empty() and level.airy(): Skies.light(self)
 ## Under the sky, or under a ceiling.
 func air(on: bool) -> void:
 	env.background_mode = Environment.BG_SKY if on else Environment.BG_COLOR; env.sky = null if not on else Skies.over(level) if made.on or state == "make" else Outside.sky(); env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
@@ -457,7 +457,7 @@ func goal_text() -> String:
 	return "Get to the lift" if exit_open else "Destroy %d nest%s" % [nests, "" if nests == 1 else "s"]
 ## ---------- save and settings ----------
 ## Everything the options menu can change, with its defaults.
-var opt := {quality = 2, gore = 2, blood = "red", ink = Color(1, .25, .62), full = true, vsync = true, shake = 1.0, rumble = true, assist = 1.0, hard = .9, master = 1.0, music = .8, effects = 1.0, view = 0, wide = .4, look = .5, flip = false, near = .5, tilt = .5, turn = 0.0}
+var opt := {quality = 2, gore = 2, blood = "red", ink = Color(1, .25, .62), full = true, vsync = true, shake = 1.0, rumble = true, assist = 1.0, hard = .9, master = 1.0, music = .8, effects = 1.0, view = 0, wide = .4, look = .5, flip = false, near = .5, tilt = .5, turn = 0.0, text = 0, sight = 0, captions = false, hits = true, numbers = false, arrows = true, keys = {}, pads = {}}
 func load_save() -> void:
 	if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU: opt.quality = 0 # a handheld or a thin laptop starts light, until its owner says otherwise
 	var c := ConfigFile.new()
@@ -469,6 +469,8 @@ func load_save() -> void:
 	if r.load(RUNS) == OK: var L: Array = r.get_value("runs", "slots", []); slot = clampi(r.get_value("runs", "last", 0), 0, SLOTS - 1); for i in SLOTS: runs[i] = L[i] if i < L.size() and L[i] is Dictionary else {}
 	saved = runs[slot]
 	if part != "": opt.hard = .9
+	if part != "" or bot: opt.merge({text = 0, sight = 0, captions = false, hits = true, numbers = false, arrows = true, keys = {}, pads = {}}, true)
+	Binds.load_(opt.keys, opt.pads)
 	if part != "" or bot: opt.view = 0; opt.wide = .4; opt.near = .5; opt.tilt = .5; opt.turn = 0.0
 	eyes = Vector3(opt.near, opt.tilt, opt.turn)
 	if part == "" and not bot: apply_opt()
@@ -500,6 +502,8 @@ func apply_opt(k := "") -> void:
 	if k in ["", "vsync"]: DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if opt.vsync else DisplayServer.VSYNC_DISABLED)
 	for q in [["master", "Master"], ["music", "Music"], ["effects", "Effects"]]: if k in ["", q[0]]: Sfx.loud(q[1], opt[q[0]])
 	rumble = opt.rumble
+	if k in ["", "text"]: ui.enlarge()
+	if k in ["", "sight"]: Hues.set_(opt.sight); Vfx.recolour(); ui.recolour()
 	if k == "rumble" and rumble and pad: Input.start_joy_vibration(pad_id, .5, .6, .2)
 ## A saved colour that is no longer on the list goes back to red.
 func tidy_blood() -> void:
@@ -649,7 +653,9 @@ var rumble := true
 ## ---------- frame ----------
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
-		if ui.opts.visible and e.keycode in [KEY_ESCAPE, KEY_Q, KEY_E]:
+		if ui.bindp.visible:
+			if e.keycode == KEY_ESCAPE: ui.close_binds()
+		elif ui.opts.visible and e.keycode in [KEY_ESCAPE, KEY_Q, KEY_E]:
 			if e.keycode == KEY_ESCAPE: ui.close_opts()
 			else: ui.page(-1 if e.keycode == KEY_Q else 1)
 		elif e.keycode == KEY_ESCAPE and (ui.modes.visible or ui.files.visible): ui.shut()
@@ -657,35 +663,18 @@ func _unhandled_input(e: InputEvent) -> void:
 			if e.keycode == KEY_ESCAPE: ui.close_kit()
 			elif e.keycode in [KEY_Q, KEY_E]: ui.turn_kit(-1 if e.keycode == KEY_Q else 1)
 		elif ui.crewp.visible:
-			if e.keycode in [KEY_ESCAPE, KEY_T]: ui.close_crew()
+			if e.keycode == KEY_ESCAPE or Binds.key(e.keycode) == KEY_T: ui.close_crew()
 		elif e.keycode == KEY_ESCAPE and camp.building: camp.toggle()
 		elif e.keycode == KEY_ESCAPE:
 			if state in ["play", "pause"]: set_pause(state == "play")
 		elif e.keycode == KEY_F11 or (e.keycode == KEY_ENTER and e.alt_pressed): DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED else DisplayServer.WINDOW_MODE_FULLSCREEN)
-		elif e.keycode == KEY_M: AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
-		elif state == "play":
-			match e.keycode:
-				_ when chase.on:
-					if e.keycode == KEY_V: next_view()
-				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
-					if camp.building: camp.cycle(e.keycode - KEY_1 - camp.pick)
-					elif e.keycode < KEY_5: player.pick(e.keycode - KEY_1)
-				KEY_Q: player.use_relic()
-				KEY_E: player.use_turret()
-				KEY_R: player.next_turret()
-				KEY_T: if camp.on: camp.shout()
-				KEY_B: if camp.on: camp.toggle()
-				KEY_F:
-					if not (made.on and made.tale.use()) and not camp.use(): player.use_glory()
-				KEY_L: player.switch_light()
-				KEY_SHIFT: player.use_slam()
-				KEY_C: player.use_rage()
-				KEY_V: next_view()
-				KEY_HOME: if seen() == 0: straighten()
+		elif Binds.key(e.keycode) == KEY_M: AudioServer.set_bus_mute(0, not AudioServer.is_bus_mute(0))
+		elif state == "play": key_press(Binds.key(e.keycode), e.keycode)
 		elif state == "shop" and e.keycode in [KEY_Q, KEY_E]: ui.turn(-1 if e.keycode == KEY_Q else 1)
-	if e is InputEventJoypadButton and not e.pressed and e.button_index == JOY_BUTTON_BACK: back_up()
+	if e is InputEventJoypadButton and not e.pressed and Binds.button(e.button_index) == JOY_BUTTON_BACK: back_up()
 	if e is InputEventJoypadButton and e.pressed: pad_id = e.device; pad_press(e.button_index)
 	if e is InputEventMouseButton and e.pressed and state == "play":
+		if e.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and not camp.building: key_press(Binds.key(-e.button_index))
 		if e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and not chase.on:
 			var s := -1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1
 			if e.ctrl_pressed and seen() == 0: nudge("near", s * .08)
@@ -694,7 +683,37 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.button_index == MOUSE_BUTTON_RIGHT and camp.building: camp.sell()
 	if e is InputEventMouseMotion and e.relative.length() > 2 or e is InputEventKey and e.pressed or e is InputEventMouseButton: set_pad(false)
 	if e is InputEventJoypadButton or e is InputEventJoypadMotion and absf(e.axis_value) > .5: pad_id = e.device; set_pad(true)
+## A key or a mouse button, already turned into the key the game was made for.
+func key_press(k: int, real_key := 0) -> void:
+	if chase.on:
+		if k == KEY_V: next_view()
+		return
+	if camp.building and real_key >= KEY_1 and real_key <= KEY_5: camp.cycle(real_key - KEY_1 - camp.pick); return
+	match k:
+		KEY_1, KEY_2, KEY_3, KEY_4: player.pick(k - KEY_1)
+		KEY_Q: player.use_relic()
+		KEY_E: player.use_turret()
+		KEY_R: player.next_turret()
+		KEY_T: if camp.on: camp.shout()
+		KEY_B: if camp.on: camp.toggle()
+		KEY_F:
+			if not (made.on and made.tale.use()) and not camp.use(): player.use_glory()
+		KEY_L: player.switch_light()
+		KEY_SHIFT: player.use_slam()
+		KEY_C: player.use_rage()
+		KEY_V: next_view()
+		KEY_HOME: if seen() == 0: straighten()
+var pulled := [false, false] # the two triggers, when they have been given something other than shooting
+func triggers() -> void:
+	for i in 2:
+		var on := Input.get_joy_axis(pad_id, [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT][i]) > .5
+		if on == pulled[i]: continue
+		pulled[i] = on; var b := Binds.button(Binds.LT + i)
+		if b < 0 or b >= Binds.LT: continue
+		if on: pad_play(b)
+		elif b == JOY_BUTTON_BACK: back_up()
 func _input(e: InputEvent) -> void: # menus swallow events, so device changes are noticed here
+	if ui.asking != "" and ui.heard(e): get_viewport().set_input_as_handled(); return
 	if e is InputEventMouseMotion and state == "play" and seen() == 0 and e.button_mask & MOUSE_BUTTON_MASK_MIDDLE: nudge("turn", -e.relative.x * .006); nudge("tilt", e.relative.y * .0025)
 	if grabbed and e is InputEventMouseMotion: turn_to(e.relative * lerpf(.0006, .0044, opt.look))
 	if e is InputEventJoypadButton or e is InputEventJoypadMotion and absf(e.axis_value) > .5: pad_id = e.device; set_pad(true)
@@ -711,6 +730,9 @@ func pad_ui() -> void:
 		var e := InputEventJoypadMotion.new(); e.axis = q[1]; e.axis_value = q[2]; e.device = -1
 		if not InputMap.action_has_event(q[0], e): InputMap.action_add_event(q[0], e)
 func pad_press(b: int) -> void:
+	if ui.bindp.visible:
+		if b in [JOY_BUTTON_B, JOY_BUTTON_START]: ui.close_binds()
+		return
 	if ui.opts.visible:
 		if b in [JOY_BUTTON_B, JOY_BUTTON_START]: ui.close_opts()
 		elif b == JOY_BUTTON_LEFT_SHOULDER: ui.page(-1)
@@ -728,8 +750,12 @@ func pad_press(b: int) -> void:
 	if ui.crewp.visible:
 		if b in [JOY_BUTTON_B, JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_START]: ui.close_crew()
 		return
+	if state == "play" and not camp.building: b = Binds.button(b)
+	pad_play(b)
+func pad_play(b: int) -> void:
+	if b < 0: return
 	if b == JOY_BUTTON_BACK: back_used = state != "play"; return
-	if state == "play" and seen() == 0 and Input.is_joy_button_pressed(pad_id, JOY_BUTTON_BACK): # held: the camera has the pad's attention
+	if state == "play" and seen() == 0 and Binds.held("swap", pad_id): # held: the camera has the pad's attention
 		if b == JOY_BUTTON_RIGHT_STICK: back_used = true; straighten(); return
 		if b in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]: back_used = true; nudge("near", -.1 if b == JOY_BUTTON_DPAD_UP else .1); return
 	if state == "play" and b == JOY_BUTTON_LEFT_STICK and not camp.building: next_view(); return
@@ -788,17 +814,17 @@ func pad_read(d: float) -> Array:
 		if mark and absf(off) < .2 and (b.length() > .05 or a.length() > .2): look.x -= off * minf(1, d * 2.6 * opt.assist) # leans towards what you are nearly pointing at
 		if mark and absf(off) < .2 and absf(b.y) < .05: var up := atan2(mark.y + (mark.lib.meta.h as float) * mark.size * .6 - cam.position.y, (mark.p - Vector2(cam.position.x, cam.position.z)).length()); if absf(up - look.y) < .35: look.y = lerpf(look.y, up, minf(1, d * 3 * opt.assist))
 		pad_aim = f; var q := point_at(); player.target = mark.p if mark and absf(off) < .09 * opt.assist else q; var go := want_dash; want_dash = false
-		return [f * -a.y + Vector2(-f.y, f.x) * a.x, Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT) > .25, Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_LEFT) > .4, go]
-	if Input.is_joy_button_pressed(pad_id, JOY_BUTTON_BACK) and b.length() > .05: back_used = true; nudge("turn", b.x * absf(b.x) * 2.4 * d); nudge("tilt", -b.y * absf(b.y) * d); b = Vector2()
+		return [f * -a.y + Vector2(-f.y, f.x) * a.x, Binds.held("fire", pad_id), Binds.held("nade", pad_id), go]
+	if Binds.held("swap", pad_id) and b.length() > .05: back_used = true; nudge("turn", b.x * absf(b.x) * 2.4 * d); nudge("tilt", -b.y * absf(b.y) * d); b = Vector2()
 	var turn := func(v: Vector2) -> Vector2: return across() * v.x + closer() * v.y
-	var mv: Vector2 = turn.call(a); var am: Vector2 = turn.call(b); var fire := Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT) > .25; var free := am.length() < .05
+	var mv: Vector2 = turn.call(a); var am: Vector2 = turn.call(b); var fire := Binds.held("fire", pad_id); var free := am.length() < .05
 	if not free: pad_aim = am.normalized()
 	elif mv.length() > .15 and not (fire and mark): pad_aim = mv.normalized()
 	mark = aim_help(pad_aim, (.5 if free else .24) * maxf(.02, opt.assist)); var far: float = 4 + 9 * am.length() if not free else 8.0
 	var want: Vector2 = player.p + pad_aim * far
 	if mark: want = mark.p if absf((mark.p - player.p).angle_to(pad_aim)) < (.5 if free else .16) * float(opt.assist) else want
 	player.target = player.p + (player.target - player.p).lerp(want - player.p, minf(1, d * 26)); var dash := want_dash; want_dash = false
-	return [mv, fire, Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_LEFT) > .4, dash]
+	return [mv, fire, Binds.held("nade", pad_id), dash]
 ## The mouse on somebody who stands higher or lower than he does, on a staircase: that is who is meant, not the spot behind.
 func on_stairs(o: Vector3, u: Vector3) -> void:
 	for m in horde.mons:
@@ -879,8 +905,8 @@ func aim_view(d: float) -> void:
 		if moved_view <= 0: write_opt()
 	if state != "play" or seen() > 0: return
 	if pad: return
-	var key := func(a: int, b: int) -> float: return float(Input.is_key_pressed(b)) - float(Input.is_key_pressed(a))
-	nudge("turn", key.call(KEY_COMMA, KEY_PERIOD) * d * 1.8); nudge("tilt", key.call(KEY_PAGEDOWN, KEY_PAGEUP) * d * .8); nudge("near", key.call(KEY_EQUAL, KEY_MINUS) * d * .8)
+	var key := func(a: String, b: String) -> float: return float(Binds.down(b)) - float(Binds.down(a))
+	nudge("turn", key.call("turn_l", "turn_r") * d * 1.8); nudge("tilt", key.call("tilt_d", "tilt_u") * d * .8); nudge("near", key.call("zoom_i", "zoom_o") * d * .8)
 func covered() -> bool:
 	var side := Vector3(across().x, 0, across().y) * .28
 	for y: float in [.35, 1.0, 1.7]: for s: float in [-1.0, 0.0, 1.0]: if level.hides(Vector3(player.p.x, y, player.p.y) + side * s, cam.position): return true
@@ -966,21 +992,22 @@ func step(d: float) -> void:
 	if bot:
 		var b := think(d); mv = b[0]; fire = b[1]; nade = b[2]; if seen() > 0: look.x = lerp_angle(look.x, atan2(player.target.x - player.p.x, player.target.y - player.p.y), minf(1, d * 9))
 	elif state == "play":
-		var x := float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)); var y := float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))
-		if pad: var b := pad_read(d); mv = b[0]; fire = b[1]; nade = b[2]; evade = b[3]
-		if not pad: mv = (across() * x - closer() * y).normalized(); fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or bot_fire; nade = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_G); evade = Input.is_key_pressed(KEY_SPACE)
+		var way := func(a: String, arrow: int) -> float: return float(Binds.down(a) or Binds.free_key(arrow) and Input.is_key_pressed(arrow))
+		var x: float = way.call("right", KEY_RIGHT) - way.call("left", KEY_LEFT); var y: float = way.call("up", KEY_UP) - way.call("down", KEY_DOWN)
+		if pad: triggers(); var b := pad_read(d); mv = b[0]; fire = b[1]; nade = b[2]; evade = b[3]
+		if not pad: mv = (across() * x - closer() * y).normalized(); fire = Binds.down("fire") or bot_fire; nade = Binds.down("nade") or Binds.free_key(KEY_G) and Input.is_key_pressed(KEY_G); evade = Binds.down("dash")
 		if not pad and seen() > 0: var f := ahead(); mv = (f * y + Vector2(-f.y, f.x) * x).normalized()
 		if seen() > 0 and not pad and (part == "" or free_look): player.target = point_at()
 		if not pad and part == "" and seen() == 0: var m := get_viewport().get_mouse_position(); var o := cam.project_ray_origin(m); var u := cam.project_ray_normal(m); var h := o + u * ((1.05 + high() - o.y) / u.y); player.target = Vector2(h.x, h.z); if made.on and level.stacked: on_stairs(o, u)
 	if chase.on:
-		chase.run(d, fire, nade); horde.run(d); items.run(d); return
+		horde.tally = true; chase.run(d, fire, nade); horde.tally = false; horde.run(d); items.run(d); return
 	if camp.building:
 		if fire and not camp.held: camp.build()
 		camp.held = fire; fire = false; nade = false
-	if made.on and not pad and Input.is_key_pressed(KEY_CTRL): mv *= .5 # softly
-	noise = maxf(0, noise - d); horde.mine = true; player.run(d, mv, fire, nade, evade); horde.mine = false; camp.run(d)
+	if made.on and not pad and Binds.down("sneak"): mv *= .5 # softly
+	noise = maxf(0, noise - d); horde.mine = true; horde.tally = true; player.run(d, mv, fire, nade, evade); horde.mine = false; horde.tally = false; camp.run(d)
 	find_way(); horde.run(d * items.pace); bosses.run(d); if mode == "story": story.run(d)
-	horde.mine = true; items.run(d); run_bombs(d); horde.mine = false; run_drops(d); run_boosts(d); deeds.run(d)
+	horde.mine = true; horde.tally = true; items.run(d); run_bombs(d); horde.mine = false; horde.tally = false; run_drops(d); run_boosts(d); deeds.run(d)
 	if player.hp <= 0 or state != "play": return
 	if made.on: made.run(d)
 	elif idx > 9: trip.run(d)
@@ -1065,7 +1092,7 @@ func script_run() -> void:
 		"arms": await try_arms()
 		_ when part.begins_with("maker"): await load("res://dev/trial.gd").go(self, part)
 		"tour_run", "tour_caught", "tour_boss", "tour_order", "tour_maps", "tour_zoo", "tour_10", "tour_11", "tour_12", "tour_13", "tour_14": await Tour.go(self, part)
-		"looks0", "looks2", "looks5", "looks6", "looks8", "looks11", "looks13", "cost2", "cost6", "swing", "fade", "flame", "aim1", "aim2", "misc", "speed", "out", "limbs", "climb", "legs", "ride_truck", "ride_bird", "boss_maw", "boss_forkman", "boss_drain", "boss_stoker", "boss_voice", "boss_matriarch": await Trials.go(self, part)
+		"gore_walls", "marks", "binds", "read", "looks0", "looks2", "looks5", "looks6", "looks8", "looks11", "looks13", "cost2", "cost6", "swing", "fade", "flame", "aim1", "aim2", "misc", "speed", "out", "limbs", "climb", "legs", "ride_truck", "ride_bird", "boss_maw", "boss_forkman", "boss_drain", "boss_stoker", "boss_voice", "boss_matriarch": await Trials.go(self, part)
 		"w0", "w1", "w2", "w3", "w4": for i in Arms.LIST.size(): if Arms.LIST[i].group + int(Arms.LIST[i].id in ["plasma", "orb", "ion", "magma"]) == int(part[1]): await try_gun(i)
 		"gear": for e in ["clock", "heart", "eye", "nailer"]: await try_gear(e)
 		"gear2": for e in ["coil", "butcher", "bulwark", "carapace", "echo"]: await try_gear(e)

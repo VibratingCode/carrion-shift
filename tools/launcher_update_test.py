@@ -29,10 +29,11 @@ def app(case):
 def said_(d):
     f=d+'/said.txt'
     return open(f,encoding='utf8').read().split('\n')[:-1] if os.path.exists(f) else []
+os.environ['HIDE_KEEP']='1'
 def run(case,times=1):
     d=f'{root}/{case}'
     for i in range(times):
-        subprocess.Popen([d+'/'+X,'--audio-driver','Dummy','--log-file',d+'/l.log','--',f'--list={U}{case}.json',f'--files={U}',f'--once={d}/said.txt'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        subprocess.Popen(([os.environ['HIDE']] if 'HIDE' in os.environ else [])+[(d+'/'+X).replace('/','\\'),'--audio-driver','Dummy','--log-file',d+'/l.log','--',f'--list={U}{case}.json',f'--files={U}',f'--once={d}/said.txt'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         for k in range(200):
             if len(said_(d))>i: break
             time.sleep(.2)

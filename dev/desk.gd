@@ -16,14 +16,14 @@ var bottom := Control.new()
 var tabs := {} # tab -> its button, for the group that is open
 var groups: Array = []
 var last: Array = [] # the tab each group was left at
-var subs := HBoxContainer.new()
+var subs := HFlowContainer.new()
 var open_ := -1
 var cards := GridContainer.new()
 var scroll := ScrollContainer.new()
 var tool_b := {}
 var card_b := {}
 var pics := {}
-var name_: Label
+var name_: LineEdit
 var hint: Label
 var stat: Label
 var toast: Label
@@ -48,45 +48,129 @@ var mini_of := ""
 const SIDES := [[[false, "against him"], [true, "his friend"]], [[false, "his friend"], [true, "against him"]]]
 func setup() -> void:
 	g = k.g; ui = g.ui; theme = ui.theme; set_anchors_and_offsets_preset(PRESET_FULL_RECT); mouse_filter = MOUSE_FILTER_IGNORE; small.font_names = ui.body.font_names; small.font_weight = 500
+	theme = theme.duplicate() if theme else Theme.new()
+	for q: Array in [["scroll", .04], ["grabber", .22], ["grabber_highlight", .4], ["grabber_pressed", .55]]: var b := StyleBoxFlat.new(); b.bg_color = Color(1, 1, 1, q[1]); b.set_corner_radius_all(3); b.content_margin_left = 3; b.content_margin_right = 3; theme.set_stylebox(q[0], "VScrollBar", b)
 	stage.set_anchors_preset(PRESET_FULL_RECT); stage.gui_input.connect(func(e: InputEvent) -> void: k.mouse(e)); add_child(stage)
 	over.set_anchors_preset(PRESET_FULL_RECT); over.mouse_filter = MOUSE_FILTER_IGNORE; over.draw.connect(draw_over); add_child(over)
-	bar(); toolbox(); side(); shelf(); storeys(); corner_map(); toast = Label.new(); toast.add_theme_font_override("font", ui.big); toast.add_theme_font_size_override("font_size", 34); toast.set_anchors_preset(PRESET_CENTER_TOP); toast.position = Vector2(-600, 84); toast.size = Vector2(1200, 50); toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; toast.add_theme_color_override("font_outline_color", Color(0, 0, 0, .8)); toast.add_theme_constant_override("outline_size", 10); toast.mouse_filter = MOUSE_FILTER_IGNORE; add_child(toast)
+	bar(); toolbox(); side(); shelf(); storeys(); corner_map(); lay_out(); tip.mouse_filter = MOUSE_FILTER_IGNORE; add_child(tip); toast = Label.new(); toast.add_theme_font_override("font", ui.big); toast.add_theme_font_size_override("font_size", 34); toast.set_anchors_preset(PRESET_CENTER_TOP); toast.position = Vector2(-600, 116); toast.size = Vector2(1200, 50); toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; toast.add_theme_color_override("font_outline_color", Color(0, 0, 0, .8)); toast.add_theme_constant_override("outline_size", 10); toast.mouse_filter = MOUSE_FILTER_IGNORE; add_child(toast)
 	tray(); panel(); photos()
-func plate(p: Node, solid := .95) -> ColorRect: var r := Slab.pane(Slab.PLATE); r.material.set_shader_parameter("solid", solid); r.material.set_shader_parameter("drip", 0.0); r.mouse_filter = MOUSE_FILTER_STOP; p.add_child(r); return r
-func btn(p: Node, t: String, f: Callable, s := 19, h := 38.0, w := 0.0) -> Slab:
-	var b := ui.slab(p, t, f, s, h, w); b.inset = 14; b.val.offset_right = -14; b.val.add_theme_font_size_override("font_size", s); b.tone = "ui_tick"; b.focus_mode = FOCUS_NONE; return b
+const PANEL := "shader_type canvas_item; uniform vec2 size = vec2(300.0); uniform float solid = 0.95;
+void fragment() { vec2 p = UV * size; float r = 9.0; vec2 q = abs(p - size * 0.5) - size * 0.5 + r; float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; vec3 c = mix(vec3(0.075, 0.066, 0.068), vec3(0.048, 0.042, 0.044), UV.y); c += smoothstep(-1.6, -0.6, d) * vec3(0.105, 0.09, 0.085); COLOR = vec4(c, smoothstep(0.6, -0.6, d) * solid * COLOR.a); }"
+const CALM := "shader_type canvas_item; uniform vec2 size = vec2(300.0, 34.0); uniform float flood = 0.0; uniform float hit = 0.0; uniform float on = 0.0; uniform float bare = 0.0; uniform vec4 paint = vec4(0.52, 0.085, 0.06, 1.0);
+void fragment() { vec2 p = UV * size; float r = 6.0; vec2 q = abs(p - size * 0.5) - size * 0.5 + r; float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; float a = mix(0.06, 0.0, bare) + flood * 0.11; vec3 c = vec3(1.0, 0.95, 0.92); vec3 o = paint.rgb * (1.16 - 0.32 * UV.y) + flood * 0.07;
+	c = mix(c, o, on); a = mix(a, 0.96, on); a += hit * 0.35; c = mix(c, c + vec3(0.25), smoothstep(-1.7, -0.7, d) * on * 0.6); COLOR = vec4(c, clamp(a, 0.0, 1.0) * smoothstep(0.6, -0.6, d) * COLOR.a); }"
+func plate(p: Node, solid := .97) -> ColorRect: var r := Slab.pane(PANEL); r.material.set_shader_parameter("solid", solid); r.mouse_filter = MOUSE_FILTER_STOP; p.add_child(r); return r
+func btn(p: Node, t: String, f: Callable, s := 17, h := 38.0, w := 0.0) -> Slab:
+	var b := ui.slab(p, t, f, s, h, w); b.bg.material = Slab.skin(CALM); b.bg.material.set_shader_parameter("size", b.bg.size); b.inset = 14; b.slip = 3; b.val.offset_right = -14; b.val.add_theme_font_size_override("font_size", s); b.tone = "ui_tick"; b.focus_mode = FOCUS_NONE
+	if s < 21: for a: Label in [b.cap, b.val]: a.add_theme_font_override("font", small)
+	return b
 func words(p: Node, t: String, s := 17, c := Ui.BONE) -> Label: var a := Label.new(); a.text = t; a.add_theme_font_size_override("font_size", s); a.modulate = c; a.mouse_filter = MOUSE_FILTER_IGNORE; p.add_child(a); return a
 func say(t: String) -> void: toast.text = t; toast_t = 2.6
 ## ---------- the bar along the top ----------
+const TOP := 54.0
+const RAIL := 58.0
+const SHELF := 374.0
+const FOOT := 30.0
+const SIDE := 340.0
+const Icons := preload("res://dev/icons.gd")
+var shelf_on := true
+var foot := Control.new()
+var opts := HBoxContainer.new() # what the tool in hand can be set to
+var opts_back: ColorRect
+var now_pic := TextureRect.new()
+var now_name: Label
+var side_tabs := HBoxContainer.new()
+var side_b := {}
+var page := "map" # which page of the map's own settings is open
+var side_s: ScrollContainer
+var tip := Control.new()
+var tip_over: Control
+var tip_t := 0.0
+var pop_: Control
+var check_b: Slab
+var check_i: Control
+## A button that is only a sign. What it does shows up next to it when the mouse rests on it.
+func ibtn(p: Node, icon: String, f: Callable, w := 40.0, h := 38.0, t := "", key := "", more_ := "") -> Slab:
+	var b := btn(p, "", f, 17, h, w); b.bg.material.set_shader_parameter("bare", 1.0); var i: Control = Icons.make(icon, 22.0, Color(1, 1, 1, .8)); i.name = "Icon"; b.add_child(i); i.set_anchors_and_offsets_preset(PRESET_CENTER); i.position = Vector2(w, h) / 2 - Vector2(11, 11)
+	if t != "": b.set_meta("tip", [t, key, more_])
+	return b
 func bar() -> void:
-	top_.set_anchors_preset(PRESET_TOP_WIDE); top_.custom_minimum_size.y = 64; top_.mouse_filter = MOUSE_FILTER_IGNORE; add_child(top_); var r := plate(top_); r.set_anchors_preset(PRESET_FULL_RECT); r.offset_left = -20; r.offset_right = 20; r.offset_top = -20; r.offset_bottom = 0
-	name_ = words(top_, "", 30); name_.add_theme_font_override("font", ui.big); name_.position = Vector2(20, 12); name_.size = Vector2(330, 40); name_.clip_text = true
-	var a := HBoxContainer.new(); a.position = Vector2(360, 13); a.add_theme_constant_override("separation", 5); top_.add_child(a)
-	btn(a, "New", new_map, 19, 38, 78); btn(a, "Open", open_maps, 19, 38, 84); save_b = btn(a, "Save", func() -> void: k.save(), 19, 38, 84); undo_b = btn(a, "Undo", func() -> void: k.undo(), 19, 38, 84); redo_b = btn(a, "Redo", func() -> void: k.redo(), 19, 38, 84); btn(a, "Help", help, 19, 38, 78); btn(a, "More", more, 19, 38, 78); btn(a, "Campaigns", campaigns, 19, 38, 124)
-	var b := HBoxContainer.new(); b.set_anchors_preset(PRESET_TOP_RIGHT); b.position = Vector2(-640, 13); b.size = Vector2(622, 38); b.alignment = BoxContainer.ALIGNMENT_END; b.add_theme_constant_override("separation", 5); top_.add_child(b)
-	for q in [["From above", func() -> void: k.over_top = not k.over_top, func() -> bool: return k.over_top, 122], ["Work light", func() -> void: k.bright = not k.bright; k.mood(), func() -> bool: return k.bright, 118], ["Grid", func() -> void: k.lines = not k.lines; k.sheet.visible = k.lines, func() -> bool: return k.lines, 72]]:
-		var s := btn(b, q[0], func() -> void: q[1].call(); sync(), 18, 38, q[3]); keep(func() -> void: s.bg.material.set_shader_parameter("on", 1.0 if q[2].call() else 0.0); s.cap.modulate = Color.WHITE if q[2].call() else Color(1, 1, 1, .55))
-	var pl := btn(b, "Play", func() -> void: k.play(), 26, 38, 130); pl.cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; pl.inset = 0; pl.cap.modulate = Color(.55, 1, .5); pl.tone = "ui_ok"
+	top_.set_anchors_preset(PRESET_TOP_WIDE); top_.offset_bottom = TOP; top_.mouse_filter = MOUSE_FILTER_IGNORE; add_child(top_); var r := plate(top_); r.set_anchors_and_offsets_preset(PRESET_FULL_RECT); r.offset_left = -12; r.offset_right = 12; r.offset_top = -12
+	var a := HBoxContainer.new(); a.position = Vector2(9, 8); a.add_theme_constant_override("separation", 4); top_.add_child(a)
+	ibtn(a, "menu", menu, 40, 38, "Menu", "Esc", "New, open, campaigns, floors, help")
+	name_ = LineEdit.new(); name_.placeholder_text = "Untitled map"; name_.max_length = 40; name_.custom_minimum_size = Vector2(246, 38); name_.focus_mode = FOCUS_CLICK; name_.add_theme_font_override("font", ui.big); name_.add_theme_font_size_override("font_size", 23); field(name_, true); a.add_child(name_); name_.set_meta("tip", ["Its name", "", "Click to change it"])
+	var named := func() -> void: if name_.text.strip_edges() != k.m.name: k.act(func() -> void: k.m.name = name_.text.strip_edges()); panel()
+	name_.text_submitted.connect(func(_t: String) -> void: named.call(); name_.release_focus()); name_.focus_exited.connect(named)
+	save_b = btn(a, "Save", func() -> void: k.save(), 17, 38, 92); save_b.set_meta("tip", ["Save", "Ctrl S", ""]); undo_b = ibtn(a, "undo", func() -> void: k.undo(), 40, 38, "Undo", "Ctrl Z"); redo_b = ibtn(a, "redo", func() -> void: k.redo(), 40, 38, "Redo", "Ctrl Y")
+	var b := HBoxContainer.new(); b.set_anchors_preset(PRESET_TOP_RIGHT); b.position = Vector2(-560, 8); b.size = Vector2(549, 38); b.alignment = BoxContainer.ALIGNMENT_END; b.add_theme_constant_override("separation", 6); top_.add_child(b)
+	var see := ibtn(b, "view", func() -> void: pass, 44, 38, "What you see", "", "From above, light, grid, animations, layers"); see.pressed.connect(func() -> void: view_menu(see))
+	check_b = btn(b, "", func() -> void: page = "check"; k.sel = []; panel(), 17, 38, 158); check_b.inset = 40; check_i = Icons.make("good", 20.0); check_b.add_child(check_i); check_i.position = Vector2(12, 9); check_b.set_meta("tip", ["Is it ready to play?", "", "Click to see what is wrong with it, and go there"])
+	var pl := btn(b, "Play", func() -> void: k.play(), 21, 38, 122); pl.cap.add_theme_font_override("font", ui.big); pl.inset = 46; pl.tone = "ui_ok"; pl.bg.material.set_shader_parameter("paint", Color(.1, .4, .13)); pl.bg.material.set_shader_parameter("on", 1.0); pl.set_meta("tip", ["Play it", "F5", "F6 starts where the cursor is"]); var pi_: Control = Icons.make("play", 18.0); pl.add_child(pi_); pi_.position = Vector2(20, 10)
+	keep(func() -> void: var n: int = k.faults.size(); var bad: bool = k.faults.any(func(q: Array) -> bool: return q[0] == 2); check_b.cap.text = "Ready" if n == 0 else "%d to look at" % n; check_i.be("good" if not bad else "bad"); check_i.ink(Color(.45, .95, .5) if n == 0 else Color(1, .4, .3) if bad else Ui.GOLD))
+	foot.set_anchors_preset(PRESET_BOTTOM_WIDE); foot.offset_top = -FOOT; foot.mouse_filter = MOUSE_FILTER_IGNORE; add_child(foot); var u := plate(foot); u.set_anchors_and_offsets_preset(PRESET_FULL_RECT); u.offset_left = -12; u.offset_right = 12; u.offset_bottom = 12
+	hint = words(foot, "", 16, Color(1, 1, 1, .72)); hint.set_anchors_and_offsets_preset(PRESET_FULL_RECT); hint.offset_left = 16; hint.offset_right = -380; hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; hint.clip_text = true
+	stat = words(foot, "", 16, Ui.DIM); stat.set_anchors_and_offsets_preset(PRESET_FULL_RECT); stat.offset_right = -16; stat.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; stat.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+## What a box to type in looks like.
+func field(e: Control, bare := false) -> void:
+	for q: Array in [["normal", 0.0 if bare else .055], ["focus", .1], ["read_only", .03]]:
+		var s := StyleBoxFlat.new(); s.bg_color = Color(1, 1, 1, q[1]); s.set_corner_radius_all(6); s.content_margin_left = 11; s.content_margin_right = 9; s.content_margin_top = 5; s.content_margin_bottom = 5
+		if q[0] == "focus": s.border_color = Color(Ui.GOLD, .8); s.set_border_width_all(1)
+		e.add_theme_stylebox_override(q[0], s)
 var always: Array = []
 func keep(f: Callable) -> void: always.append(f)
+## A small list that drops down from a button. A click anywhere else shuts it.
+func drop(from: Control, w: float, fill: Callable) -> void:
+	if is_instance_valid(pop_): pop_.queue_free()
+	pop_ = Control.new(); pop_.set_anchors_preset(PRESET_FULL_RECT); pop_.gui_input.connect(func(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed: pop_.queue_free()); add_child(pop_)
+	var r := plate(pop_, 1.0); var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 3); r.add_child(v); v.position = Vector2(10, 10); v.custom_minimum_size.x = w - 20; fill.call(v); r.size = Vector2(w, v.get_combined_minimum_size().y + 20); var o := from.get_global_rect(); r.position = Vector2(minf(o.position.x, size.x - w - 10), o.end.y + 8); Sfx.play("it_ui_open", -16)
+func view_menu(from: Control) -> void:
+	drop(from, 300, func(v: Control) -> void:
+		for q: Array in [["From above", "Tab", func() -> bool: return k.over_top, func() -> void: k.over_top = not k.over_top], ["Work light", "N", func() -> bool: return k.bright, func() -> void: k.bright = not k.bright; k.mood()], ["Grid", "G", func() -> bool: return k.lines, func() -> void: k.lines = not k.lines; k.sheet.visible = k.lines], ["Animations", "", func() -> bool: return k.prefs.moves, func() -> void: k.prefs.moves = not k.prefs.moves; k.keep_prefs()], ["The floor below", "", func() -> bool: return k.below, func() -> void: k.below = not k.below; k.show_under()], ["Your last run", "P", func() -> bool: return k.trail, func() -> void: k.trail = not k.trail]]:
+			var b := btn(v, q[0], Callable(), 17, 36); b.inset = 42; b.val.text = q[1]; b.val.modulate = Color(1, 1, 1, .35); var i: Control = Icons.make("good" if q[2].call() else "", 18.0, Ui.GOLD); b.add_child(i); i.position = Vector2(13, 9)
+			b.pressed.connect(func() -> void: q[3].call(); i.be("good" if q[2].call() else ""); sync())
+		btn(v, "Show, hide and lock layers", func() -> void: pop_.queue_free(); layers(), 17, 36).inset = 42
+		btn(v, "The whole map", func() -> void: pop_.queue_free(); k.want_at = Vector2(40, 40); k.want_far = 100, 17, 36).inset = 42)
+## ---------- the tools, down the left edge ----------
+const RAIL_GAPS := ["brush", "wipe", "wire"]
 func toolbox() -> void:
-	left.position = Vector2(14, 74); left.custom_minimum_size.x = 158; left.add_theme_constant_override("separation", 3); add_child(left)
-	for t: Array in k.TOOLS:
-		var b := btn(left, t[1], func() -> void: k.use(t[0]), 19, 32); b.val.text = t[2]; b.val.modulate = Color(1, 1, 1, .35); tool_b[t[0]] = b
-	var gap := Control.new(); gap.custom_minimum_size.y = 4; left.add_child(gap)
-	keep(value(left, "Size", func() -> String: return str(k.size), func(s: int) -> void: k.size = clampi(k.size + s, 1, 5)))
-	keep(value(left, "Mirror", func() -> String: return ["off", "sides", "ends", "both"][k.mirror], func(s: int) -> void: k.mirror = posmod(k.mirror + s, 4)))
-	keep(value(left, "Snap", func() -> String: return "on" if k.snap else "off", func(_s: int) -> void: k.snap = not k.snap))
-	keep(value(left, "To walls", func() -> String: return "on" if k.cling else "off", func(_s: int) -> void: k.cling = not k.cling))
-	keep(value(left, "Turn", func() -> String: return "%d°" % k.turn, func(s: int) -> void: k.spin(s)))
+	var r := plate(self); r.set_anchors_and_offsets_preset(PRESET_LEFT_WIDE); r.offset_left = -12; r.offset_right = RAIL; r.offset_top = TOP; r.offset_bottom = -FOOT
+	left.position = Vector2(7, TOP + 8); left.custom_minimum_size.x = 44; left.add_theme_constant_override("separation", 3); add_child(left)
+	for id: String in ["pick", "brush", "box", "frame", "line", "fill", "scatter", "wipe", "copy", "wire"]:
+		var t: Array = k.TOOLS.filter(func(q: Array) -> bool: return q[0] == id)[0]
+		if id in RAIL_GAPS: var gp := ColorRect.new(); gp.color = Color(1, 1, 1, .1); gp.custom_minimum_size = Vector2(44, 1); gp.mouse_filter = MOUSE_FILTER_IGNORE; left.add_child(gp)
+		var b := ibtn(left, id, func() -> void: k.use(id), 44, 44, t[1], t[2], t[3]); b.val.text = t[2]; b.val.add_theme_font_size_override("font_size", 11); b.val.modulate = Color(1, 1, 1, .4); b.val.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM; b.val.offset_right = -4; b.val.offset_bottom = -1; tool_b[id] = b
+	var f := ibtn(self, "left", fold, 44, 40, "Hide the pieces", "`", "More room for the map. Again to bring them back"); f.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT); f.position = Vector2(7, -FOOT - 48); f.size = Vector2(44, 40)
+	keep(func() -> void: f.get_node("Icon").be("left" if shelf_on else "right"))
+	opts_back = plate(self, .95); opts.add_theme_constant_override("separation", 5); opts_back.add_child(opts); opts.position = Vector2(9, 6)
+	now_pic.custom_minimum_size = Vector2(44, 36); now_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; now_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; now_pic.mouse_filter = MOUSE_FILTER_IGNORE; opts.add_child(now_pic)
+	now_name = words(opts, "", 18); now_name.add_theme_font_override("font", small); now_name.custom_minimum_size = Vector2(60, 36); now_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var thing := func() -> bool: return not k.ground() and not k.coat() and not P.area(k.piece)
+	dial("size", "Size", "[  ]", "How many tiles wide", func() -> String: return str(k.size), func(s: int) -> void: k.size = clampi(k.size + s, 1, 5), func() -> bool: return k.tool in ["line", "wipe", "scatter"] or k.tool == "brush" and not thing.call())
+	dial("mirror", "Mirror", "M", "Draws the same on the other side of the map as well", func() -> String: return ["Off", "Sides", "Ends", "Both"][k.mirror], func(s: int) -> void: k.mirror = posmod(k.mirror + s, 4), func() -> bool: return k.tool in ["brush", "box", "frame", "line", "fill", "wipe"])
+	dial("turn", "Turned", "T", "Which way it faces. Shift T turns it back", func() -> String: return "%d°" % k.turn, func(s: int) -> void: k.spin(s), func() -> bool: return k.tool == "brush" and thing.call() or k.tool == "copy" and not k.stamp.is_empty())
+	flip("snap", "Snap to the grid", "K", func() -> bool: return k.snap, func() -> void: k.snap = not k.snap, func() -> bool: return k.tool == "pick" or k.tool == "brush" and thing.call())
+	flip("cling", "Stand against walls", "", func() -> bool: return k.cling, func() -> void: k.cling = not k.cling, func() -> bool: return k.tool == "pick" or k.tool == "brush" and thing.call())
+	keep_b = btn(opts, "Keep it as a room", func() -> void: ask_room(), 17, 36, 176); keep_b.set_meta("tip", ["Keep it as a room", "", "Gives it a name, and puts it under Build, Rooms for every map"])
+## One thing to set about the tool: a sign, and arrows either side of the value.
+func dial(icon: String, t: String, key: String, more_: String, get_: Callable, step: Callable, when: Callable) -> void:
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 0); opts.add_child(h); var i: Control = Icons.make(icon, 20.0, Color(1, 1, 1, .5)); var c := Control.new(); c.custom_minimum_size = Vector2(34, 36); c.mouse_filter = MOUSE_FILTER_PASS; c.set_meta("tip", [t, key, more_]); h.add_child(c); c.add_child(i); i.position = Vector2(9, 8)
+	ibtn(h, "left", func() -> void: step.call(-1); sync(), 24, 36, t, key, more_); var w := words(h, "", 17, Ui.GOLD); w.add_theme_font_override("font", small); w.custom_minimum_size = Vector2(48, 36); w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; w.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ibtn(h, "right", func() -> void: step.call(1); sync(), 24, 36, t, key, more_)
+	for b: Slab in h.get_children().filter(func(q: Node) -> bool: return q is Slab): var s: Control = b.get_node("Icon"); s.size = Vector2(14, 14); s.custom_minimum_size = s.size; s.position = Vector2(5, 9)
+	keep(func() -> void: h.visible = when.call(); w.text = get_.call())
+func flip(icon: String, t: String, key: String, get_: Callable, f: Callable, when: Callable) -> void:
+	var b := ibtn(opts, icon, func() -> void: f.call(); sync(), 40, 36, t, key, ""); keep(func() -> void: b.visible = when.call(); b.bg.material.set_shader_parameter("on", 1.0 if get_.call() else 0.0))
+func fold() -> void: shelf_on = not shelf_on; lay_out(); sync()
+## Where everything goes, with and without the pieces open.
+func lay_out() -> void:
+	bottom.visible = shelf_on; var x := RAIL + (SHELF if shelf_on else 0.0) + 10; opts_back.position = Vector2(x, TOP + 10); mini_.offset_right = -SIDE - 14; mini_.offset_left = mini_.offset_right - 132; mini_.offset_bottom = -FOOT - 14; mini_.offset_top = mini_.offset_bottom - 132
 ## Which floor is open, and the way to the others.
 func storeys() -> void:
-	var h := HBoxContainer.new(); h.position = Vector2(186, 74); h.add_theme_constant_override("separation", 4); add_child(h)
-	btn(h, "▼", func() -> void: k.to_floor(int(k.m.at) - 1), 17, 34, 40); floor_b = btn(h, "", floors, 18, 34, 220); btn(h, "▲", func() -> void: k.to_floor(int(k.m.at) + 1), 17, 34, 40)
+	var h := HBoxContainer.new(); h.set_anchors_preset(PRESET_CENTER_TOP); h.position = Vector2(-150, 8); h.size = Vector2(300, 38); h.alignment = BoxContainer.ALIGNMENT_CENTER; h.add_theme_constant_override("separation", 2); top_.add_child(h)
+	ibtn(h, "down", func() -> void: k.to_floor(int(k.m.at) - 1), 34, 38, "The floor below", "PgDn"); floor_b = btn(h, "", floors, 17, 38, 218); floor_b.inset = 42; var i: Control = Icons.make("floors", 20.0, Color(1, 1, 1, .6)); floor_b.add_child(i); i.position = Vector2(12, 9); floor_b.set_meta("tip", ["Floors", "", "Add floors above or below, name them, go to one"]); ibtn(h, "up", func() -> void: k.to_floor(int(k.m.at) + 1), 34, 38, "The floor above", "PgUp")
 	keep(func() -> void: floor_b.cap.text = Made.floor_name(k.m, k.m.at); floor_b.val.text = "%d of %d" % [int(k.m.at) + 1, k.m.floors.size()])
 ## The whole floor, small, in the corner. A click goes there.
 func corner_map() -> void:
-	mini_ = Control.new(); mini_.set_anchors_preset(PRESET_BOTTOM_LEFT); mini_.offset_left = 186; mini_.offset_right = 306; mini_.offset_top = -424; mini_.offset_bottom = -304; mini_.texture_filter = TEXTURE_FILTER_NEAREST; add_child(mini_)
+	mini_ = Control.new(); mini_.set_anchors_preset(PRESET_BOTTOM_RIGHT); mini_.texture_filter = TEXTURE_FILTER_NEAREST; add_child(mini_)
 	mini_.gui_input.connect(func(e: InputEvent) -> void: if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventMouseMotion and e.button_mask & 1): k.want_at = (e.position / mini_.size * 80).clamp(Vector2(2, 2), Vector2(78, 78)))
 	mini_.draw.connect(func() -> void:
 		mini_.draw_rect(Rect2(Vector2(-3, -3), mini_.size + Vector2(6, 6)), Color(.05, .035, .035, .9))
@@ -94,34 +178,46 @@ func corner_map() -> void:
 		var c: Vector2 = k.at / 80 * mini_.size; var w: float = clampf(k.far * .62, 6, 80) / 80 * mini_.size.x; var o := PackedVector2Array()
 		for q in [Vector2(-.5, -.3), Vector2(.5, -.3), Vector2(.5, .3), Vector2(-.5, .3), Vector2(-.5, -.3)]: o.append((c + (q * w).rotated(-k.yaw)).clamp(Vector2(), mini_.size))
 		mini_.draw_polyline(o, Color(1, .8, .4, .9), 1.5))
-## A row with a value in it: click the left half of the value to go back, the right half to go on.
-func value(p: Node, t: String, get_: Callable, step: Callable, s := 18, typed := Callable()) -> Callable:
-	var b := btn(p, t, Callable(), s, 32 if p == left else 34); b.val.modulate = Ui.GOLD
+## A row with a value in it: the arrows go back and on, the middle opens the list, or lets you type. The wheel only ever scrolls.
+func value(p: Node, t: String, get_: Callable, step: Callable, s := 16, typed := Callable(), names_ := []) -> Callable:
+	var b := btn(p, t, Callable(), s, 34); b.slip = 0; b.inset = 2; b.bg.material.set_shader_parameter("bare", 1.0); b.cap.modulate = Color(1, 1, 1, .74); b.val.modulate = Ui.GOLD; b.val.offset_right = -27; b.val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.val.clip_text = true
+	var wide := func() -> float: return clampf(b.size.x - b.cap.get_minimum_size().x - 24, 118, 176)
+	var back := Slab.pane(CALM); b.add_child(back); b.move_child(back, 1); var a: Control = Icons.make("left", 12.0, Color(1, 1, 1, .45)); var c: Control = Icons.make("right", 12.0, Color(1, 1, 1, .45)); b.add_child(a); b.add_child(c)
+	var fit := func() -> void: var w: float = wide.call(); back.position = Vector2(b.size.x - w - 3, 3); back.size = Vector2(w, b.size.y - 6); b.val.offset_left = b.size.x - w + 21; a.position = Vector2(b.size.x - w + 5, 11); c.position = Vector2(b.size.x - 19, 11)
+	b.resized.connect(fit)
 	b.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			if typed.is_valid() and e.button_index == MOUSE_BUTTON_LEFT and e.position.x < b.cap.get_minimum_size().x + 18: ask_number(t, typed); b.accept_event(); return
-			var w := b.val.get_minimum_size().x; var back: bool = e.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_DOWN] or e.button_index == MOUSE_BUTTON_LEFT and e.position.x > b.size.x - 22 - w and e.position.x < b.size.x - 14 - w / 2
-			step.call(-1 if back else 1); Sfx.play("it_ui_tick", -12); sync(); b.accept_event())
+		if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			var x: float = e.position.x - (b.size.x - wide.call() - 3); b.accept_event()
+			if e.button_index == MOUSE_BUTTON_LEFT and x < 0 and typed.is_valid(): ask_number(t, typed); return
+			if e.button_index == MOUSE_BUTTON_LEFT and x > 26 and x < wide.call() - 30:
+				if names_.size() > 2: choose_from(b, names_, names_.find(get_.call()), step); return
+				if typed.is_valid(): ask_number(t, typed); return
+			step.call(-1 if e.button_index == MOUSE_BUTTON_RIGHT or x >= 0 and x <= 26 else 1); Sfx.play("it_ui_tick", -12); sync())
 	b.step = func(x: int) -> void: step.call(x); sync()
-	return func() -> void: if is_instance_valid(b): b.val.text = "‹ %s ›" % get_.call()
-## ---------- the pieces along the bottom ----------
+	return func() -> void: if is_instance_valid(b): b.val.text = str(get_.call()); fit.call()
+## Everything a setting can be, at once.
+func choose_from(b: Control, names_: Array, at: int, step: Callable) -> void:
+	drop(b, 250, func(v: Control) -> void:
+		var s := ScrollContainer.new(); s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; s.custom_minimum_size = Vector2(230, minf(names_.size() * 35.0, 420)); v.add_child(s); var o := VBoxContainer.new(); o.add_theme_constant_override("separation", 3); o.size_flags_horizontal = SIZE_EXPAND_FILL; s.add_child(o)
+		for i in names_.size():
+			var q := btn(o, str(names_[i]), func() -> void: pop_.queue_free(); step.call(i - maxi(0, at)); Sfx.play("it_ui_tick", -12); sync(), 16, 32); q.bg.material.set_shader_parameter("on", 1.0 if i == at else 0.0)
+			if i == at: s.ensure_control_visible.call_deferred(q))
+## ---------- the pieces, in a panel next to the tools ----------
 func shelf() -> void:
-	bottom.set_anchors_preset(PRESET_BOTTOM_WIDE); bottom.offset_top = -292; bottom.mouse_filter = MOUSE_FILTER_IGNORE; add_child(bottom); var r := plate(bottom); r.set_anchors_preset(PRESET_FULL_RECT); r.offset_left = -20; r.offset_right = 20; r.offset_bottom = 20; r.offset_top = 22
-	var h := HBoxContainer.new(); h.position = Vector2(16, 4); h.add_theme_constant_override("separation", 4); bottom.add_child(h)
-	for j in P.GROUPS.size(): var b := btn(h, P.GROUPS[j][0], to_group.bind(j), 22, 40, 164); b.tone = "ui_tab"; b.val.text = str(j + 1); b.val.modulate = Color(1, 1, 1, .3); groups.append(b); last.append(P.GROUPS[j][1][0])
-	subs.position = Vector2(16, 48); subs.add_theme_constant_override("separation", 3); bottom.add_child(subs)
-	find_ = LineEdit.new(); find_.placeholder_text = "Find a piece"; find_.position = Vector2(1428, 6); find_.size = Vector2(156, 32); find_.add_theme_font_size_override("font_size", 17); find_.focus_mode = FOCUS_CLICK; find_.clear_button_enabled = true; bottom.add_child(find_)
+	bottom.set_anchors_preset(PRESET_LEFT_WIDE); bottom.offset_left = RAIL; bottom.offset_right = RAIL + SHELF; bottom.offset_top = TOP; bottom.offset_bottom = -FOOT; bottom.mouse_filter = MOUSE_FILTER_IGNORE; add_child(bottom); var r := plate(bottom); r.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(PRESET_FULL_RECT); v.offset_left = 12; v.offset_right = -6; v.offset_top = 10; v.offset_bottom = -4; v.add_theme_constant_override("separation", 9); v.mouse_filter = MOUSE_FILTER_IGNORE; bottom.add_child(v)
+	find_ = LineEdit.new(); find_.placeholder_text = "Search every piece"; find_.custom_minimum_size.y = 38; find_.add_theme_font_size_override("font_size", 18); find_.focus_mode = FOCUS_CLICK; find_.clear_button_enabled = true; field(find_); (find_.get_theme_stylebox("normal") as StyleBoxFlat).content_margin_left = 38; (find_.get_theme_stylebox("focus") as StyleBoxFlat).content_margin_left = 38; var fi: Control = Icons.make("find", 18.0, Color(1, 1, 1, .45)); find_.add_child(fi); fi.position = Vector2(12, 10)
+	var fm := MarginContainer.new(); fm.add_theme_constant_override("margin_right", 6); fm.add_child(find_); v.add_child(fm); find_.set_meta("tip", ["Search", "/", "Names, descriptions and what they are for: \"scary\", \"school\", \"light\". Enter takes the first"])
 	find_.text_changed.connect(func(w: String) -> void: asked = w.strip_edges(); tray())
 	find_.text_submitted.connect(func(_w: String) -> void: find_.release_focus(); if not card_b.is_empty(): k.choose(card_b.keys()[0]))
-	scroll.set_anchors_preset(PRESET_FULL_RECT); scroll.offset_left = 16; scroll.offset_right = -16; scroll.offset_top = 84; scroll.offset_bottom = -30; scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; bottom.add_child(scroll); cards.add_theme_constant_override("h_separation", 6); cards.add_theme_constant_override("v_separation", 5); scroll.add_child(cards)
-	scroll.gui_input.connect(wheel)
-	hint = words(bottom, "", 17, Ui.DIM); hint.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE); hint.offset_left = 20; hint.offset_right = -640; hint.offset_top = -27; hint.offset_bottom = -4; hint.clip_text = true; stat = words(bottom, "", 17, Ui.DIM); stat.set_anchors_and_offsets_preset(PRESET_BOTTOM_RIGHT); stat.offset_left = -630; stat.offset_right = -20; stat.offset_top = -27; stat.offset_bottom = -4; stat.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-func wheel(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: scroll.scroll_horizontal += 130 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else -130; scroll.accept_event()
-func card(id: String, t: String, f: Callable, w := 98.0) -> Slab:
-	var b := btn(cards, "", f, 16, 81, w); b.gui_input.connect(wheel); b.mouse_filter = MOUSE_FILTER_PASS; var p := TextureRect.new(); p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; p.position = Vector2(6, 4); p.size = Vector2(w - 12, 57); p.mouse_filter = MOUSE_FILTER_IGNORE; p.name = "Pic"; p.texture = pics.get(id); b.add_child(p)
-	b.cap.text = t; b.cap.add_theme_font_override("font", small); b.cap.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; var fit := 13
-	while fit > 10 and small.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fit).x > w - 6: fit -= 1
-	b.cap.add_theme_font_size_override("font_size", fit); b.cap.offset_top = 61; b.cap.offset_bottom = -3; b.cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.inset = 0; b.cap.clip_text = true; b.cap.add_theme_color_override("font_shadow_color", Color.BLACK); return b
+	var h := GridContainer.new(); h.columns = 3; h.add_theme_constant_override("h_separation", 4); h.add_theme_constant_override("v_separation", 4); v.add_child(h)
+	for j in P.GROUPS.size():
+		var b := btn(h, P.GROUPS[j][0], to_group.bind(j), 16, 36, 114); b.tone = "ui_tab"; b.inset = 34; b.slip = 0; var i: Control = Icons.make("g%d" % j, 18.0, Color(1, 1, 1, .7)); i.name = "Icon"; b.add_child(i); i.position = Vector2(9, 9); b.set_meta("tip", [P.GROUPS[j][0], str(j + 1), ", ".join(P.GROUPS[j][1].map(func(x: int) -> String: return P.TABS[x]))]); groups.append(b); last.append(P.GROUPS[j][1][0])
+	subs.add_theme_constant_override("h_separation", 4); subs.add_theme_constant_override("v_separation", 4); v.add_child(subs)
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL; scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; v.add_child(scroll); cards.add_theme_constant_override("h_separation", 5); cards.add_theme_constant_override("v_separation", 5); cards.columns = ACROSS; scroll.add_child(cards)
+func card(id: String, t: String, f: Callable, w := 84.0) -> Slab:
+	var b := btn(cards, "", f, 13, 94, w); b.mouse_filter = MOUSE_FILTER_PASS; b.slip = 0; b.inset = 3; var p := TextureRect.new(); p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; p.position = Vector2(4, 3); p.size = Vector2(w - 8, 60); p.mouse_filter = MOUSE_FILTER_IGNORE; p.name = "Pic"; p.texture = pics.get(id); b.add_child(p)
+	b.cap.text = t; b.cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; b.cap.max_lines_visible = 2; b.cap.add_theme_constant_override("line_spacing", -3); b.cap.offset_top = 62; b.cap.offset_right = -3; b.cap.offset_bottom = -2; b.cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.set_meta("card", id); return b
 ## The pieces in the tray right now.
 func offered() -> Array:
 	if asked != "": return P.search(asked)
@@ -132,15 +228,15 @@ func star(id: String) -> void:
 	if id in k.prefs.faves: k.prefs.faves.erase(id); say("No longer a favourite")
 	else: k.prefs.faves.append(id); say("%s is a favourite now" % P.find(id)[1])
 	k.keep_prefs(); tray.call_deferred()
-const ACROSS := 15
+const ACROSS := 4
 ## Only the tabs of the group that is open. The group remembers where it was left.
 func show_group() -> void:
 	var j := P.group(k.tab); last[j] = k.tab
 	if j == open_: return
 	open_ = j; tabs.clear()
 	for c in subs.get_children(): subs.remove_child(c); c.queue_free()
-	if P.GROUPS[j][1].size() < 2: return
-	for i: int in P.GROUPS[j][1]: var b := btn(subs, P.TABS[i], to_tab.bind(i), 18, 31, 164); b.tone = "ui_tab"; b.inset = 12; tabs[i] = b
+	subs.visible = P.GROUPS[j][1].size() > 1; if not subs.visible: return
+	for i: int in P.GROUPS[j][1]: var b := btn(subs, P.TABS[i], to_tab.bind(i), 15, 28, small.get_string_size(P.TABS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 22); b.tone = "ui_tab"; b.inset = 11; b.slip = 0; tabs[i] = b
 func to_tab(i: int) -> void: asked = ""; find_.text = ""; k.tab = i; tray(); sync()
 func to_group(j: int) -> void: to_tab(last[j])
 ## The number keys: the group, and pressed again the next tab in it.
@@ -152,24 +248,22 @@ func number(j: int) -> void:
 func next_group(s: int) -> void: to_group(posmod(P.group(k.tab) + s, P.GROUPS.size())); first_piece()
 func tray() -> void:
 	for c in cards.get_children(): cards.remove_child(c); c.queue_free()
-	card_b.clear(); scroll.scroll_horizontal = 0; show_group()
+	card_b.clear(); scroll.scroll_vertical = 0; show_group()
 	if k.tab != P.ROOMS_TAB or asked != "":
 		for q: Array in offered():
 			var b := card(q[0], q[1], func() -> void: k.choose(q[0])); b.set_meta("say", q[2]); card_b[q[0]] = b
 			b.gui_input.connect(func(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT: star(q[0]))
 			if q[0] in k.prefs.faves: var a := words(b, "★", 18, Ui.GOLD); a.position = Vector2(8, 2)
-		cards.columns = maxi(ACROSS, ceili(card_b.size() / 2.0)) # two rows, and to the right what does not fit
 		if card_b.is_empty(): words(cards, "Nothing called that" if asked != "" else "Right click a piece to keep it here. What you used last shows up by itself", 20, Ui.DIM)
 	else:
 		var i := 0
-		cards.columns = maxi(ACROSS, ceili(k.rooms().size() / 2.0))
 		for d: Dictionary in k.rooms(): var id := "room%d" % i; if not pics.has(id): pics[id] = room_pic(d)
 		i = 0
 		for d: Dictionary in k.rooms():
 			var id := "room%d" % i; if d.has("file"): pics[id] = room_pic(d)
 			elif not pics.has(id): pics[id] = room_pic(d)
-			var b := card(id, d.name, func() -> void: k.pick_room(d)); b.set_meta("say", "%d by %d. T turns it, Y mirrors it%s" % [d.w, d.h, ". Right click to throw it away" if d.has("file") else ""]); card_b[d.name] = b; i += 1
-			if d.has("file"): b.gui_input.connect(func(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT: DirAccess.rename_absolute(d.file, k.dir() + "/old/" + String(d.file).get_file()); tray())
+			var b := card(id, d.name, func() -> void: k.pick_room(d)); b.set_meta("say", "%d by %d. T turns it, Y mirrors it%s" % [d.w, d.h, ". Right click to rename it or throw it away" if d.has("file") else ""]); card_b[d.name] = b; i += 1
+			if d.has("file"): b.gui_input.connect(func(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT: room_menu(d))
 	sync()
 func next_piece(s: int) -> void:
 	if k.tab == P.ROOMS_TAB and asked == "": next_room(s); return
@@ -186,61 +280,99 @@ func first_piece() -> void:
 	if k.tab != P.ROOMS_TAB: k.choose(offered()[0][0])
 	else: next_room(1)
 ## ---------- the settings on the right ----------
+const PAGES := [["look", "Look"], ["rules", "Rules"], ["story", "Story"], ["check", "Check"]]
 func side() -> void:
-	right = Control.new(); right.set_anchors_preset(PRESET_RIGHT_WIDE); right.offset_left = -352; right.offset_right = -14; right.offset_top = 78; right.offset_bottom = -270; right.mouse_filter = MOUSE_FILTER_IGNORE; add_child(right); var r := plate(right, .93); r.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var s := ScrollContainer.new(); s.set_anchors_preset(PRESET_FULL_RECT); s.offset_left = 18; s.offset_right = -12; s.offset_top = 16; s.offset_bottom = -14; s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; right.add_child(s); rows = VBoxContainer.new(); rows.size_flags_horizontal = SIZE_EXPAND_FILL; rows.add_theme_constant_override("separation", 4); s.add_child(rows)
+	right = Control.new(); right.set_anchors_preset(PRESET_RIGHT_WIDE); right.offset_left = -SIDE; right.offset_top = TOP; right.offset_bottom = -FOOT; right.mouse_filter = MOUSE_FILTER_IGNORE; add_child(right); var r := plate(right); r.set_anchors_and_offsets_preset(PRESET_FULL_RECT); r.offset_right = 12
+	side_tabs.position = Vector2(12, 10); side_tabs.add_theme_constant_override("separation", 4); right.add_child(side_tabs)
+	for q: Array in PAGES: var b := btn(side_tabs, q[1], func() -> void: page = q[0]; panel(), 16, 34, 76); b.slip = 0; b.inset = 0; b.cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.tone = "ui_tab"; side_b[q[0]] = b
+	side_s = ScrollContainer.new(); side_s.set_anchors_preset(PRESET_FULL_RECT); side_s.offset_left = 14; side_s.offset_right = -6; side_s.offset_top = 56; side_s.offset_bottom = -8; side_s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; right.add_child(side_s); rows = VBoxContainer.new(); rows.size_flags_horizontal = SIZE_EXPAND_FILL; rows.add_theme_constant_override("separation", 3); side_s.add_child(rows)
 func head(t: String, s := 32) -> Label: var a := words(rows, t, s); a.add_theme_font_override("font", ui.big); return a
 func gap(h := 6.0) -> void: var c := Control.new(); c.custom_minimum_size.y = h; rows.add_child(c)
-func para(t: String, c := Ui.DIM) -> Label: var a := words(rows, t, 17, c); a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; a.custom_minimum_size.x = 290; return a
-func line(t: String, get_: Callable, step: Callable, typed := Callable()) -> void: syncs.append(value(rows, t, get_, step, 18, typed))
+func para(t: String, c := Ui.DIM) -> Label: var a := words(rows, t, 15, c); a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; a.add_theme_font_override("font", small); a.custom_minimum_size.x = 300; return a
+func line(t: String, get_: Callable, step: Callable, typed := Callable(), names_ := []) -> void: syncs.append(value(rows, t, get_, step, 16, typed, names_))
 ## Room for more than one line.
 func essay(t: String, was: String, put: Callable, h := 92.0) -> TextEdit:
-	if t != "": words(rows, t, 17, Ui.DIM)
-	var e := TextEdit.new(); e.text = was.replace("|", "\n"); e.custom_minimum_size = Vector2(290, h); e.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; e.add_theme_font_size_override("font_size", 18); e.focus_mode = FOCUS_CLICK; rows.add_child(e)
+	if t != "": words(rows, t, 15, Ui.DIM)
+	var e := TextEdit.new(); e.text = was.replace("|", "\n"); e.custom_minimum_size = Vector2(300, h); e.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; e.add_theme_font_size_override("font_size", 17); field(e); e.focus_mode = FOCUS_CLICK; rows.add_child(e)
 	e.focus_exited.connect(func() -> void: if e.text != String(e.get_meta("was", was.replace("|", "\n"))): e.set_meta("was", e.text); put.call(e.text)); return e
 func entry(t: String, was: String, put: Callable, most := 60) -> LineEdit:
-	if t != "": words(rows, t, 17, Ui.DIM)
-	var e := LineEdit.new(); e.text = was; e.max_length = most; e.custom_minimum_size.y = 38; e.add_theme_font_size_override("font_size", 19); e.focus_mode = FOCUS_CLICK; rows.add_child(e); var done := func() -> void: if e.text != String(e.get_meta("was", was)): e.set_meta("was", e.text); put.call(e.text)
+	if t != "": words(rows, t, 15, Ui.DIM)
+	var e := LineEdit.new(); e.text = was; e.max_length = most; e.custom_minimum_size.y = 38; e.add_theme_font_size_override("font_size", 17); field(e); e.focus_mode = FOCUS_CLICK; rows.add_child(e); var done := func() -> void: if e.text != String(e.get_meta("was", was)): e.set_meta("was", e.text); put.call(e.text)
 	e.text_submitted.connect(func(_t: String) -> void: done.call(); e.release_focus()); e.focus_exited.connect(done); return e
 static func turn(list: Array, now: Variant, s: int) -> Variant: return list[posmod(list.find(now) + s, list.size())]
 func panel() -> void:
+	var up := side_s.scroll_vertical if rows.get_meta("of", "") == panel_of() else 0
 	for c in rows.get_children(): rows.remove_child(c); c.queue_free()
-	syncs = []; faults_box = null
+	syncs = []; faults_box = null; rows.set_meta("of", panel_of()); side_tabs.visible = k.sel.is_empty(); side_s.offset_top = 56 if k.sel.is_empty() else 12
+	for id: String in side_b: side_b[id].bg.material.set_shader_parameter("on", 1.0 if id == page else 0.0)
 	if k.sel.is_empty(): map_panel()
 	else: thing_panel()
-	sync()
+	sync(); if up > 0: side_s.set_deferred("scroll_vertical", up)
+## What the panel is about, so it stays where it was scrolled to while that does not change.
+func panel_of() -> String: return page if k.sel.is_empty() else "%s %d" % [k.sel[0].k, k.sel.size()]
+func names_of(list: Array, i := 1) -> Array: return list.map(func(q: Array) -> Variant: return q[i])
 func map_panel() -> void:
-	var m: Dictionary = k.m; var R: Dictionary = m.rules; head("This map"); entry("", m.name, func(t: String) -> void: k.act(func() -> void: k.m.name = t.strip_edges()); names(), 40).placeholder_text = "Give it a name"
+	var m: Dictionary = k.m; var R: Dictionary = m.rules
 	var set_ := func(key: String, v: Variant) -> void: k.act(func() -> void: k.m.rules[key] = v)
-	line("Place", func() -> String: return Level.THEMES[k.m.theme].name, func(s: int) -> void: k.act(func() -> void: k.m.theme = turn(Made.PLACES, k.m.theme, s)); tiles_again(); panel.call_deferred())
-	if m.theme == 8: line("Weather", func() -> String: return Skies.LIST[clampi(int(k.m.sky), 0, Skies.LIST.size() - 1)][0].to_lower(), func(s: int) -> void: k.act(func() -> void: k.m.sky = posmod(int(k.m.sky) + s, Skies.LIST.size())))
-	line("To win", func() -> String: return Made.GOALS.filter(func(q: Array) -> bool: return q[0] == k.m.rules.goal)[0][1].replace("Whatever is on the map", "Automatic"), func(s: int) -> void: set_.call("goal", turn(Made.GOALS.map(func(q: Array) -> String: return q[0]), k.m.rules.goal, s)); panel.call_deferred())
-	if R.goal == "hold": line("For", func() -> String: return "%d s" % k.m.rules.secs, func(s: int) -> void: set_.call("secs", clampi(k.m.rules.secs + s * 15, 15, 900)))
-	entry("Tell him this at the start", R.intro, func(t: String) -> void: set_.call("intro", t), 200); entry("The goal in your own words", R.told, func(t: String) -> void: set_.call("told", t), 80); entry("When he gets out", R.outro, func(t: String) -> void: set_.call("outro", t), 80)
-	line("Then on to", func() -> String: return "nothing" if k.m.rules.next == "" else k.m.rules.next, func(s: int) -> void: set_.call("next", turn([""] + k.maps().map(func(f: String) -> String: return f.get_file().trim_suffix(".json")), k.m.rules.next, s)))
-	line("He starts with", func() -> String: return Made.KITS[k.m.rules.kit][0], func(s: int) -> void: set_.call("kit", posmod(k.m.rules.kit + s, 4)))
-	line("Monsters are", func() -> String: return "%d%% tough" % roundi(k.m.rules.hard * 100), func(s: int) -> void: set_.call("hard", clampf(snappedf(k.m.rules.hard + s * .25, .25), .5, 5)))
-	line("More keep coming", func() -> String: return ["never", "a few", "steadily", "constantly"][k.m.rules.flow], func(s: int) -> void: set_.call("flow", posmod(k.m.rules.flow + s, 4)))
-	line("Lights", func() -> String: return "only yours" if k.m.rules.dark else "the place's own", func(_s: int) -> void: set_.call("dark", not k.m.rules.dark))
-	line("Daylight", func() -> String: return "%d%%" % roundi(k.m.rules.power * 100), func(s: int) -> void: set_.call("power", clampf(snappedf(k.m.rules.power + s * .1, .1), 0, 1)))
-	line("Music", func() -> String: return Made.TUNES.filter(func(q: Array) -> bool: return q[0] == k.m.rules.tune)[0][1], func(s: int) -> void: set_.call("tune", turn(Made.TUNES.map(func(q: Array) -> String: return q[0]), k.m.rules.tune, s)))
-	line("Details", func() -> String: return "no. %d" % (k.m.seed % 1000), func(s: int) -> void: k.act(func() -> void: k.m.seed = maxi(1, k.m.seed + s)))
-	if not k.last_run.is_empty(): line("Last run", func() -> String: return "shown" if k.trail else "hidden", func(_s: int) -> void: k.trail = not k.trail)
-	entry("Notes to yourself", m.notes, func(t: String) -> void: k.act(func() -> void: k.m.notes = t), 300)
-	gap(8); head("Before you play", 24); faults_box = VBoxContainer.new(); faults_box.add_theme_constant_override("separation", 3); rows.add_child(faults_box); syncs.append(list_faults)
+	match page:
+		"rules":
+			head("How it plays", 24); var goals := Made.GOALS.map(func(q: Array) -> String: return q[1].replace("Whatever is on the map", "Automatic"))
+			line("To win", func() -> String: return goals[maxi(0, Made.GOALS.map(func(q: Array) -> String: return q[0]).find(k.m.rules.goal))], func(s: int) -> void: set_.call("goal", turn(Made.GOALS.map(func(q: Array) -> String: return q[0]), k.m.rules.goal, s)); panel.call_deferred(), Callable(), goals)
+			if R.goal == "hold": line("For", func() -> String: return "%d s" % k.m.rules.secs, func(s: int) -> void: set_.call("secs", clampi(k.m.rules.secs + s * 15, 15, 900)), func(x: float) -> void: set_.call("secs", clampi(int(x), 5, 900)))
+			line("He starts with", func() -> String: return Made.KITS[k.m.rules.kit][0], func(s: int) -> void: set_.call("kit", posmod(k.m.rules.kit + s, 4)), Callable(), names_of(Made.KITS, 0).slice(0, 4))
+			line("Monsters are", func() -> String: return "%d%% tough" % roundi(k.m.rules.hard * 100), func(s: int) -> void: set_.call("hard", clampf(snappedf(k.m.rules.hard + s * .25, .25), .5, 5)), func(x: float) -> void: set_.call("hard", clampf(x / 100, .5, 5)))
+			line("More keep coming", func() -> String: return FLOWS[k.m.rules.flow], func(s: int) -> void: set_.call("flow", posmod(k.m.rules.flow + s, 4)), Callable(), FLOWS)
+			line("Then on to", func() -> String: return "nothing" if k.m.rules.next == "" else k.m.rules.next, func(s: int) -> void: set_.call("next", turn([""] + k.maps().map(func(f: String) -> String: return f.get_file().trim_suffix(".json")), k.m.rules.next, s)), Callable(), ["nothing"] + k.maps().map(func(f: String) -> String: return f.get_file().trim_suffix(".json")))
+			para("Another of your maps can start as soon as he gets out of this one. For more than two in a row, use Campaigns in the menu.")
+		"story":
+			head("What he is told", 24)
+			essay("At the start", R.intro, func(t: String) -> void: set_.call("intro", t.replace("\n", "|").left(200)), 78); entry("The goal in your own words", R.told, func(t: String) -> void: set_.call("told", t), 80); entry("When he gets out", R.outro, func(t: String) -> void: set_.call("outro", t), 80)
+			gap(6); essay("Notes to yourself", m.notes, func(t: String) -> void: k.act(func() -> void: k.m.notes = t.left(300)), 120); para("Only you ever see the notes.")
+		"check":
+			head("Before you play", 24); para("Click one to go there."); gap(2); faults_box = VBoxContainer.new(); faults_box.add_theme_constant_override("separation", 3); rows.add_child(faults_box); syncs.append(list_faults)
+		_:
+			page = "look"; side_b.look.bg.material.set_shader_parameter("on", 1.0); head("The place", 24); var places := Made.PLACES.map(func(i: int) -> String: return Level.THEMES[i].name)
+			line("Place", func() -> String: return Level.THEMES[k.m.theme].name, func(s: int) -> void: k.act(func() -> void: k.m.theme = turn(Made.PLACES, k.m.theme, s)); tiles_again(); panel.call_deferred(), Callable(), places)
+			var yard: bool = m.things.any(func(q: Dictionary) -> bool: return q.k == "ceil" and q.get("open", false)); var air_: bool = m.theme == 8 or m.open or yard
+			if m.theme != 8: line("Overhead", func() -> String: return "open sky" if k.m.open else "a ceiling", func(_s: int) -> void: k.act(func() -> void: k.m.open = not k.m.open); panel.call_deferred(), Callable(), ["a ceiling", "open sky"])
+			line("Walls stand" if m.theme == 8 or m.open else "Ceiling hangs", func() -> String: return "as usual" if float(k.m.tall) <= 0 else "%.1f m up" % k.m.tall, func(s: int) -> void: k.act(func() -> void: k.m.tall = tall_step(float(k.m.tall), s)), func(x: float) -> void: k.act(func() -> void: k.m.tall = 0.0 if x <= 0 else clampf(x, Lofts.LOW, Lofts.HIGH)))
+			var one := btn(rows, "One room higher, lower or open", func() -> void: k.tab = 32; tray(); k.choose("ceil"); say("Click a room. Then set its height here"), 16, 34); one.val.text = ""
+			if air_:
+				gap(6); head("The sky", 24)
+				line("Time of day", func() -> String: return hour_words(float(k.m.hour)), func(s: int) -> void: k.act(func() -> void: k.m.hour = hour_step(float(k.m.hour), s)); panel.call_deferred(), func(x: float) -> void: k.act(func() -> void: k.m.hour = clampf(x, -1, 24)); panel.call_deferred())
+				if float(m.hour) >= 0: line("The day goes by", func() -> String: return DAYS[int(k.m.days)], func(s: int) -> void: k.act(func() -> void: k.m.days = posmod(int(k.m.days) + s, 4)), Callable(), DAYS)
+			if air_: line("Weather", func() -> String: return Skies.LIST[clampi(int(k.m.sky), 0, Skies.LIST.size() - 1)][0], func(s: int) -> void: k.act(func() -> void: k.m.sky = posmod(int(k.m.sky) + s, Skies.LIST.size())), Callable(), names_of(Skies.LIST, 0))
+			gap(6); head("Light and sound", 24)
+			line("Lights", func() -> String: return "only yours" if k.m.rules.dark else "as usual", func(_s: int) -> void: set_.call("dark", not k.m.rules.dark))
+			line("Brightness", func() -> String: return "%d%%" % roundi(k.m.rules.power * 100), func(s: int) -> void: set_.call("power", clampf(snappedf(k.m.rules.power + s * .1, .1), 0, 1)), func(x: float) -> void: set_.call("power", clampf(x / 100, 0, 1)))
+			line("Music", func() -> String: return Made.TUNES.filter(func(q: Array) -> bool: return q[0] == k.m.rules.tune)[0][1], func(s: int) -> void: set_.call("tune", turn(Made.TUNES.map(func(q: Array) -> String: return q[0]), k.m.rules.tune, s)), Callable(), names_of(Made.TUNES))
+			line("Dirt and details", func() -> String: return "no. %d" % (k.m.seed % 1000), func(s: int) -> void: k.act(func() -> void: k.m.seed = maxi(1, k.m.seed + s)))
+			gap(8); para("Nothing is selected, so this is about the whole map. Press V and click a thing to change that instead.")
+const DAYS := ["no, it stays", "slowly", "an hour a minute", "fast"]
+static func hour_words(h: float) -> String: return "by the weather" if h < 0 else "%02d:%02d" % [int(h) % 24, int(fmod(h, 1) * 60)]
+static func hour_step(h: float, s: int) -> float: return (0.0 if s > 0 else 23.5) if h < 0 else -1.0 if h + s * .5 < 0 or h + s * .5 >= 24 else h + s * .5
+static func tall_step(h: float, s: int) -> float: return (0.0 if s < 0 else 3.0) if h <= 0 else 0.0 if h + s * .5 < Lofts.LOW else minf(Lofts.HIGH, h + s * .5)
+const FLOWS := ["never", "a few", "steadily", "constantly"]
 func list_faults() -> void:
 	if faults_box == null or not is_instance_valid(faults_box): return
 	for c in faults_box.get_children(): faults_box.remove_child(c); c.queue_free()
-	if k.faults.is_empty(): words(faults_box, "Nothing wrong with it", 18, Color(.5, 1, .5)); return
-	for q: Array in k.faults.slice(0, 7):
-		var b := btn(faults_box, q[1], go_to.bind(q), 17, 32); b.cap.add_theme_font_override("font", small); b.cap.add_theme_font_size_override("font_size", 16); b.cap.modulate = Color(1, .42, .34) if q[0] == 2 else Ui.GOLD; b.cap.clip_text = true; b.val.text = ""
-	if k.faults.size() > 7: words(faults_box, "and %d more" % (k.faults.size() - 7), 16, Ui.DIM)
+	if k.faults.is_empty(): words(faults_box, "Nothing wrong with it. Press Play.", 17, Color(.5, 1, .5)); return
+	for q: Array in k.faults.slice(0, 30):
+		var b := btn(faults_box, q[1], go_to.bind(q), 16, 52); b.slip = 0; b.inset = 38; b.cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; b.cap.max_lines_visible = 2; b.cap.offset_right = -8; var i: Control = Icons.make("bad", 18.0, Color(1, .42, .34) if q[0] == 2 else Ui.GOLD); b.add_child(i); i.position = Vector2(11, 17); b.set_meta("tip", [q[1], "", "It cannot be played like this" if q[0] == 2 else "It can be played, but look at it"])
+	if k.faults.size() > 30: words(faults_box, "and %d more" % (k.faults.size() - 30), 16, Ui.DIM)
 func go_to(q: Array) -> void:
 	if q.size() > 3 and q[3] != int(k.m.at): k.to_floor(q[3])
 	if q[2] != null: k.want_at = q[2]; k.want_far = minf(k.want_far, 34)
 func pick_kind(now: String, s: int) -> String: return turn(P.FOLK, now, s)
+func thing_head(t: Dictionary, info: Array, same: bool) -> void:
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 12); rows.add_child(h); var one: bool = k.sel.size() == 1
+	if same and pics.has(t.k): var c := plate(h, .6); c.custom_minimum_size = Vector2(84, 72); c.mouse_filter = MOUSE_FILTER_IGNORE; var p := TextureRect.new(); p.texture = pics[t.k]; p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; p.position = Vector2(4, 4); p.size = Vector2(76, 64); p.mouse_filter = MOUSE_FILTER_IGNORE; c.add_child(p)
+	var v := VBoxContainer.new(); v.size_flags_horizontal = SIZE_EXPAND_FILL; v.size_flags_vertical = SIZE_SHRINK_CENTER; v.add_theme_constant_override("separation", 0); h.add_child(v)
+	var a := words(v, info[1] if one else "%d %s" % [k.sel.size(), "things" if not same else "of these"], 25); a.add_theme_font_override("font", ui.big); a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if same: words(v, info[1] if not one else P.TABS[maxi(0, P.home(t.k))], 15, Ui.DIM).add_theme_font_override("font", small)
+	if same and info[2] != "": para(info[2])
 func thing_panel() -> void:
-	var t: Dictionary = k.sel[0]; var same: bool = k.sel.all(func(q: Dictionary) -> bool: return q.k == t.k); var info := P.find(t.k); head(info[1] if k.sel.size() == 1 else "%d %s" % [k.sel.size(), "things" if not same else "of these: " + info[1].to_lower()], 32 if k.sel.size() == 1 else 26); if same and info[2] != "": para(info[2])
+	var t: Dictionary = k.sel[0]; var same: bool = k.sel.all(func(q: Dictionary) -> bool: return q.k == t.k); var info := P.find(t.k); thing_head(t, info, same)
 	gap(2); var val := func(key: String, d: Variant) -> Variant: return k.sel[0].get(key, d) if not k.sel.is_empty() else d
 	var num := func(cap: String, key: String, lo: float, hi: float, by: float, fmt: String) -> void: line(cap, func() -> String: return "mixed" if differ(k.sel, key, lo) else fmt % val.call(key, lo), func(s: int) -> void: k.set_all(key, clampf(snappedf(val.call(key, lo) + s * by, by), lo, hi)), func(x: float) -> void: k.set_all(key, clampf(x, lo, hi)))
 	var pick := func(cap: String, key: String, list: Array, d: Variant, again := false) -> void:
@@ -251,11 +383,11 @@ func thing_panel() -> void:
 				var i := 0
 				for j in list.size(): if str(list[j][0]) == str(val.call(key, d)) or list[j][0] is int and int(list[j][0]) == int(float(str(val.call(key, d)))) and not val.call(key, d) is String: i = j
 				k.set_all(key, list[posmod(i + s, list.size())][0])
-				if again: panel.call_deferred())
+				if again: panel.call_deferred(), Callable(), names_of(list))
 	var sig := func(cap: String, key: String) -> void: line(cap, func() -> String: return "mixed" if differ(k.sel, key, 0) else "none" if int(val.call(key, 0)) == 0 else "no. %d" % int(val.call(key, 0)), func(s: int) -> void: k.set_all(key, posmod(int(val.call(key, 0)) + s, 21)))
 	var yes := func(cap: String, key: String, off_: String, on_: String, again := false) -> void: pick.call(cap, key, [[false, off_], [true, on_]], false, again)
 	var tell_ := func(cap: String, h := 92.0) -> void: essay(cap, String(t.get("say", "")), func(w: String) -> void: k.set_all("say", w), h)
-	var hue := func(cap: String, key: String, none := false) -> void: line(cap, func() -> String: return "mixed" if differ(k.sel, key, "red") else val.call(key, "red") if val.call(key, "red") != "" else "nothing", func(s: int) -> void: k.set_all(key, turn(([""] if none else []) + Made.HUES, val.call(key, "red"), s)))
+	var hue := func(cap: String, key: String, none := false) -> void: line(cap, func() -> String: return "mixed" if differ(k.sel, key, "red") else val.call(key, "red") if val.call(key, "red") != "" else "nothing", func(s: int) -> void: k.set_all(key, turn(([""] if none else []) + Made.HUES, val.call(key, "red"), s)), Callable(), (["nothing"] if none else []) + Made.HUES)
 	if same:
 		if Horde.KIND.has(t.k) and t.k != "nest" and not Made.BOSSES.has(t.k):
 			num.call("How many", "n", 1, 30, 1, "%d"); line("They", func() -> String: return ["wait for you", "hunt you at once", "ambush you", "are fast asleep", "keep a lookout"][int(val.call("wake", 0))], func(s: int) -> void: k.set_all("wake", posmod(int(val.call("wake", 0)) + s, 5)); panel.call_deferred())
@@ -280,7 +412,28 @@ func thing_panel() -> void:
 			"secret":
 				pick.call("Given away by", "hint", P.HINTS, ""); pick.call("Opens", "how", [[0, "used or shot"], [2, "on a signal only"]], 0); yes.call("When found", "quiet", "it counts", "no fuss")
 				para("Draw it over the floor of a passage, or in front of a small room. Nobody sees a door there.")
-			"fog": num.call("How thick", "s", 1, 6, 1, "%d"); hue.call("Colour", "c")
+			"fog": num.call("How thick", "s", 1, 6, 1, "%d"); hue.call("Colour", "c"); yes.call("At first", "off", "on", "off")
+			"ceil":
+				yes.call("Overhead", "open", "a ceiling", "open sky", true); num.call("Walls stand" if t.get("open", false) else "Hangs at", "y", Lofts.LOW, Lofts.HIGH, .5, "%.1f m")
+				if int(k.m.at) < k.m.floors.size() - 1: para("There is a floor above this one, so 5 m is as high as it goes here.")
+				para("Paint over its edge to make it grow, erase to trim it. You see it from the ground: play from the cursor with F6, V for the other views.")
+			"unseen":
+				yes.call("Stops him", "him", "no", "yes"); yes.call("Stops monsters", "them", "no", "yes"); yes.call("Stops shots", "shots", "no", "yes")
+				pick.call("Looks like", "look", [[0, "nothing at all"], [1, "a force field"], [2, "glass"], [3, "warning stripes"]], 0, true)
+				if int(t.get("look", 0)) > 0: hue.call("Colour", "c"); num.call("Height", "y", .5, 12, .5, "%.1f m")
+				yes.call("At first", "off", "there", "gone"); para("A signal takes it away or puts it back. Monsters plan their way round it.")
+			"push": num.call("Strength", "s", 1, 20, 1, "%d"); yes.call("Pushes him", "him", "no", "yes"); yes.call("Pushes monsters", "them", "no", "yes"); yes.call("At first", "off", "blowing", "still"); num.call("Blows towards", "r", 0, 345, 15, "%d°")
+			"field":
+				line("Every second", func() -> String: return "mixed" if differ(k.sel, "n", -10.0) else ("hurts %d" % -int(val.call("n", -10)) if float(val.call("n", -10)) < 0 else "heals %d" % int(val.call("n", -10))), func(s: int) -> void: k.set_all("n", clampf(float(val.call("n", -10)) + s * 5, -500, 200)), func(x: float) -> void: k.set_all("n", clampf(x, -500, 200)))
+				yes.call("Him", "him", "no", "yes"); yes.call("Monsters", "them", "no", "yes"); yes.call("At first", "off", "on", "off"); para("Below 0 it hurts, above 0 it heals.")
+			"a_sound":
+				pick.call("Which", "w", Tale.SOUNDS, "it_creak"); line("Again", func() -> String: return "only on a signal" if float(val.call("every", 0)) <= 0 else "every %d s" % int(val.call("every", 0)), func(s: int) -> void: k.set_all("every", clampi(int(val.call("every", 0)) + s, 0, 300)), func(x: float) -> void: k.set_all("every", clampi(int(x), 0, 300)))
+				num.call("Loudness", "loud", -20, 10, 2, "%+d"); yes.call("At first", "off", "on", "off"); btn(rows, "Listen", func() -> void: Sfx.play(str(val.call("w", "it_creak")), float(val.call("loud", 0)) - 4), 16, 34)
+			"s_counter": num.call("After how many", "n", 1, 50, 1, "%d"); yes.call("Then", "again", "it is done", "counts again"); yes.call("Tells him", "tell", "nothing", "how many so far")
+			"s_clock_": num.call("Every", "every", .5, 600, .5, "%.1f s"); yes.call("At first", "off", "running", "stopped"); para("A signal starts or stops it.")
+			"s_delay": num.call("Waits", "secs", .5, 600, .5, "%.1f s")
+			"s_dice": sig.call("Or signal", "b"); sig.call("Or signal", "c")
+			"s_gate_": sig.call("Opens and shuts on", "key"); yes.call("At first", "off", "open", "shut")
 			"event": event_panel(t)
 			"person":
 				pick.call("Who", "w", [["guard", "Dov, guard"], ["scout", "Marl, scout"], ["medic", "Tamsin, medic"], ["engineer", "Brill, engineer"], ["quarter", "Osk, quartermaster"]], "guard")
@@ -289,7 +442,7 @@ func thing_panel() -> void:
 			"keypad": entry("Code, numbers only", String(t.get("code", "1234")), func(w: String) -> void: k.set_all("code", w if w.is_valid_int() and w.length() > 0 else "1234"); panel.call_deferred(), 6); sig.call("Wrong code sends", "wrong")
 			"locker_", "sbox": pick.call("Inside", "w", P.LOOT, "ammo")
 			"cargo", "cryo": para("Set To win to Bring the cargo out, and he has to carry this to the exit.")
-			"stairup", "stairdown", "ladderup", "ladderdown", "liftcab": btn(rows, "Make the other end", func() -> void: k.other_end(t), 19, 36); para({stairup = "The staircase already goes through to the floor above. This only makes that floor, or clears the ground there. It takes 2 by 3 tiles on both floors.", stairdown = "The staircase already comes up from the floor below. This only makes that floor, or clears the ground there. It takes 2 by 3 tiles on both floors.", liftcab = "Puts a lift in the same place on every floor. He rides it, with nothing in between, as long as they are over each other."}.get(t.k, "Puts the matching one on the next floor, right over or under this one, so that he climbs from one to the other. If there is no such floor yet it makes one."))
+			"stairup", "stairdown", "ladderup", "ladderdown", "liftcab": btn(rows, "Make the other end", func() -> void: k.other_end(t), 16, 34); para({stairup = "The staircase already goes through to the floor above. This only makes that floor, or clears the ground there. It takes 2 by 3 tiles on both floors.", stairdown = "The staircase already comes up from the floor below. This only makes that floor, or clears the ground there. It takes 2 by 3 tiles on both floors.", liftcab = "Puts a lift in the same place on every floor. He rides it, with nothing in between, as long as they are over each other."}.get(t.k, "Puts the matching one on the next floor, right over or under this one, so that he climbs from one to the other. If there is no such floor yet it makes one."))
 			"light":
 				line("Colour", func() -> String: return P.HUE_NAMES[maxi(0, P.HUES.find(val.call("c", "ffd9a0")))], func(s: int) -> void: k.set_all("c", turn(P.HUES, val.call("c", "ffd9a0"), s))); num.call("Brightness", "e", .5, 16, .5, "%.1f"); num.call("Reach", "s", 2, 30, 1, "%d m"); num.call("Height", "y", .3, 6, .3, "%.1f m"); line("It", func() -> String: return ["burns steadily", "flickers", "breathes"][int(val.call("f", 0))], func(s: int) -> void: k.set_all("f", posmod(int(val.call("f", 0)) + s, 3))); yes.call("At first", "off", "on", "off")
 			"text": entry("It says", t.say, func(w: String) -> void: k.set_all("say", w), 120); num.call("Size", "s", .25, 5, .25, "%.2f"); hue.call("Colour", "c"); line("It is", func() -> String: return "standing up" if val.call("up", false) else "on the floor", func(_s: int) -> void: k.set_all("up", not val.call("up", false)))
@@ -303,6 +456,12 @@ func thing_panel() -> void:
 			"note", "diary", "photo", "vial", "charm", "tags", "drive", "teddy", "ring", "hand", "radiokey": tell_.call("It says", 130.0)
 			"recorder", "radioset", "phone": tell_.call("What he hears, line by line", 130.0)
 			"neon", "plaque", "poster", "zonesign": tell_.call("It says", 60.0)
+		if Gadgets.is_air(t.k):
+			num.call("Size", "s", .25, 6, .25, "%.2f"); num.call("How much", "e", 1, 8, 1, "%d")
+			if t.k in ["a_smoke", "a_mist"]: line("Colour", func() -> String: return "mixed" if differ(k.sel, "c", "grey") else str(val.call("c", "grey")), func(s: int) -> void: k.set_all("c", turn(Gadgets.INKS.keys(), str(val.call("c", "grey")), s)), Callable(), Gadgets.INKS.keys())
+			num.call("Height", "y", 0, 12, .25, "%.2f m")
+			if t.k == "a_steamjet": pick.call("Blows", "tilt", [[0.0, "straight up"], [.5, "at a slant"], [1.0, "sideways"]], 1.0)
+			line("Comes and goes", func() -> String: return "never stops" if float(val.call("beat", 0)) == 0 else "every %.1f s" % float(val.call("beat", 0)), func(s: int) -> void: k.set_all("beat", clampf(float(val.call("beat", 0)) + s * .5, 0, 20))); yes.call("At first", "off", "on", "off")
 		if P.mouth(t.k):
 			num.call("Its number", "no", 0, 9, 1, "%d"); pick.call("Lets out", "w", [["", "whoever comes"]] + P.FOLK.map(func(q: String) -> Array: return [q, P.find(q)[1]]), "")
 			num.call("Not when he is within", "least", 0, 25, 1, "%d m"); yes.call("If he is looking", "sly", "they still come", "they wait"); yes.call("At first", "off", "open", "shut")
@@ -326,16 +485,16 @@ func thing_panel() -> void:
 		if not t.has("q") and not Stage.on_wall(t.k) and t.k not in ["zone", "door", "light", "start", "exit", "blood", "fire", "portal", "switch", "card"]: line("Facing", func() -> String: return "%d°" % int(val.call("r", 0)), func(s: int) -> void: k.spin(s))
 	else: group_panel()
 	if k.sel.size() > 1:
-		gap(4); btn(rows, "Line up, side to side", func() -> void: k.line_up(1), 18, 32); btn(rows, "Line up, front to back", func() -> void: k.line_up(0), 18, 32)
-		if k.sel.size() > 2: btn(rows, "Space out evenly", func() -> void: k.space_out(), 18, 32)
-		btn(rows, "Turn every which way", func() -> void: k.any_turn(), 18, 32)
+		gap(4); btn(rows, "Line up, side to side", func() -> void: k.line_up(1), 16, 34); btn(rows, "Line up, front to back", func() -> void: k.line_up(0), 16, 34)
+		if k.sel.size() > 2: btn(rows, "Space out evenly", func() -> void: k.space_out(), 16, 34)
+		btn(rows, "Turn every which way", func() -> void: k.any_turn(), 16, 34)
 	if not t.has("q") and t.k not in ["start", "exit"]:
-		if not k.ground() and not P.area(k.piece) and k.piece not in ["start", "exit", t.k]: btn(rows, "Trade for: " + P.find(k.piece)[1], func() -> void: k.trade(), 18, 32)
-		if same and k.sel.size() == 1: btn(rows, "All of these on this floor", func() -> void: k.same_kind(), 18, 32)
+		if not k.ground() and not P.area(k.piece) and k.piece not in ["start", "exit", t.k]: btn(rows, "Trade for: " + P.find(k.piece)[1], func() -> void: k.trade(), 16, 34)
+		if same and k.sel.size() == 1: btn(rows, "All of these on this floor", func() -> void: k.same_kind(), 16, 34)
 	gap(8)
-	if t.k not in ["start", "exit"]: btn(rows, "Make another", func() -> void: k.twin(), 19, 36).val.text = "Ctrl D"
-	if t.k != "start": btn(rows, "Take away", func() -> void: k.bin_sel(), 19, 36).val.text = "Del"
-	btn(rows, "Done", func() -> void: k.sel = []; panel(), 19, 36).val.text = "Esc"
+	if t.k not in ["start", "exit"]: btn(rows, "Make another", func() -> void: k.twin(), 16, 34).val.text = "Ctrl D"
+	if t.k != "start": btn(rows, "Take away", func() -> void: k.bin_sel(), 16, 34).val.text = "Del"
+	btn(rows, "Done", func() -> void: k.sel = []; panel(), 16, 34).val.text = "Esc"
 ## Do these disagree about something?
 static func differ(who: Array, key: String, d: Variant) -> bool:
 	return who.any(func(q: Dictionary) -> bool: return str(q.get(key, d)) != str(who[0].get(key, d)) and not (q.get(key, d) is float or q.get(key, d) is int) or (q.get(key, d) is float or q.get(key, d) is int) and float(q.get(key, d)) != float(who[0].get(key, d)))
@@ -366,7 +525,7 @@ func group_panel() -> void:
 					for j in list.size():
 						if str(list[j][0]) == str(who[0].get(key, d)) or list[j][0] is int and (who[0].get(key, d) is float) and list[j][0] == int(who[0].get(key, d)):
 							at = j
-				k.set_these(who, key, list[posmod(at + s, list.size())][0]))
+				k.set_these(who, key, list[posmod(at + s, list.size())][0]), Callable(), names_of(list))
 	var num := func(who: Array, cap: String, key: String, lo: float, hi: float, by: float, fmt: String, d: float) -> void:
 		line(cap, func() -> String: return "mixed" if differ(who, key, d) else fmt % float(who[0].get(key, d)), func(s: int) -> void: k.set_these(who, key, clampf(snappedf(float(who[0].get(key, d)) + s * by, by), lo, hi)), func(x: float) -> void: k.set_these(who, key, clampf(x, lo, hi)))
 	var signals := [[0, "none"]]
@@ -468,6 +627,8 @@ func event_panel(t: Dictionary) -> void:
 			"s": list.call("which", Tale.SOUNDS)
 			"u": list.call("which", Made.TUNES)
 			"i": list.call("what", P.LOOT.slice(1))
+			"y": line("     to", func() -> String: return Skies.LIST[clampi(int(a.get("n", 0)), 0, Skies.LIST.size() - 1)][0], func(s: int) -> void: put.call("n", posmod(int(a.get("n", 0)) + s, Skies.LIST.size())), Callable(), names_of(Skies.LIST, 0))
+			"h": line("     to", func() -> String: return hour_words(float(a.get("n", 12))), func(s: int) -> void: put.call("n", hour_step(float(a.get("n", 12)), s)), func(x: float) -> void: put.call("n", clampf(x, -1, 24)))
 			"w": count.call("number", 1, 20, 1)
 			"l": line("     they are", func() -> String: return ["on", "all out", "out, but not yours"][clampi(int(a.get("n", 0)), 0, 2)], func(s: int) -> void: put.call("n", posmod(int(a.get("n", 0)) + s, 3)))
 			"n": count.call("seconds" if a.a in ["wait", "look"] else "how much", 1, 500, 1 if a.a in ["wait", "look"] else 5)
@@ -477,7 +638,7 @@ func event_panel(t: Dictionary) -> void:
 static func new_act(a: Dictionary, id: String) -> void:
 	a.a = id
 	a.v = {say = "Listen", title = "Below|Nobody comes down here", goal = "Find a way out", mobs = "gnawer", open = "red", shut = "red", sound = "roar", tune = "siren", give = "ammo"}.get(id, "")
-	a.n = {wait = 2, mobs = 6, wire = 1, lights = 1, heal = 50, hurt = 20, look = 3}.get(id, 1)
+	a.n = {wait = 2, mobs = 6, wire = 1, lights = 1, heal = 50, hurt = 20, look = 3, sky = 9, hour = 18}.get(id, 1)
 ## Where a wave comes from.
 static func from_words(n: int) -> String: return "inside it" if n < 0 else "any spawn point" if n == 0 else "spawn points no. %d" % n
 func from_line(t: Dictionary) -> void:
@@ -511,23 +672,25 @@ func choice(p: Node, t: String, f: Callable, s := 24, h := 48.0, w := 0.0) -> Sl
 	var b := btn(p, t, f, s, h, w); b.focus_mode = FOCUS_ALL; b.inset = 20; if g.pad and modal and not modal.has_meta("first"): modal.set_meta("first", true); b.grab_focus.call_deferred()
 	return b
 func menu() -> void:
-	var v := window("Map maker", 520, 780); choice(v, "Back to the map", shut); choice(v, "Play it", func() -> void: shut(); k.play()); choice(v, "Save", func() -> void: shut(); k.save()); choice(v, "Open a map", open_maps); choice(v, "New map", new_map); choice(v, "Campaigns", campaigns); choice(v, "Floors", floors); choice(v, "More", more); choice(v, "How it works", help); choice(v, "Quit", func() -> void: k.settle(); k.keep(); g.bye())
+	var v := window("Map maker", 760, 600); var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 24); v.add_child(h); var n := 0
+	for q: Array in [["This map", [["Save", func() -> void: shut(); k.save()], ["Play it", func() -> void: shut(); k.play()], ["Floors", floors], ["Layers", layers], ["When you test it", more], ["Earlier versions", earlier]]], ["All your maps", [["New map", new_map], ["Open a map", open_maps], ["Campaigns", campaigns], ["How it works", help], ["Show me round", tour.bind(0)]]]]:
+		var c := ui.box(h, 6); words(c, q[0], 17, Ui.DIM)
+		for b: Array in q[1]: choice(c, b[0], b[1], 21, 46, 316)
+	gap_in(v, 8); var r := HBoxContainer.new(); r.add_theme_constant_override("separation", 24); v.add_child(r); choice(r, "Back to the map", shut, 21, 46, 316); choice(r, "Quit", func() -> void: k.settle(); k.keep(); g.bye(), 21, 46, 316)
+func gap_in(p: Node, h: float) -> void: var c := Control.new(); c.custom_minimum_size.y = h; p.add_child(c)
 func ask_number(t: String, f: Callable) -> void:
 	var v := window(t.strip_edges(), 460, 270); var e := LineEdit.new(); e.max_length = 6; e.custom_minimum_size.y = 52; e.placeholder_text = "Type a number"; e.add_theme_font_size_override("font_size", 26); v.add_child(e); e.grab_focus.call_deferred()
 	var go := func(_t := "") -> void: if e.text.is_valid_float(): var x := e.text.to_float(); shut(); f.call(x); sync()
 	e.text_submitted.connect(go); choice(v, "Set it", func() -> void: go.call())
 ## What does not fit on the bar.
 func more() -> void:
-	var v := window("More", 700, 740); var tick_ := func(t: String, get_: Callable, f: Callable) -> void:
+	var v := window("When you test it", 700, 400); var tick_ := func(t: String, get_: Callable, f: Callable) -> void:
 		var b := choice(v, t, Callable(), 21, 42); b.val.text = get_.call(); b.val.modulate = Ui.GOLD; b.pressed.connect(func() -> void: f.call(); b.val.text = get_.call())
 	words(v, "When you play it from here", 19, Ui.DIM)
 	tick_.call("Nothing can hurt you", func() -> String: return "yes" if k.test.god else "no", func() -> void: k.test.god = not k.test.god; g.god = k.test.god)
 	tick_.call("Every gun", func() -> String: return "yes" if k.test.guns else "no", func() -> void: k.test.guns = not k.test.guns)
 	tick_.call("No monsters", func() -> String: return "yes" if k.test.calm else "no", func() -> void: k.test.calm = not k.test.calm)
-	words(v, "On the drawing table", 19, Ui.DIM)
-	tick_.call("Show the floor below", func() -> String: return "yes" if k.below else "no", func() -> void: k.below = not k.below; k.show_under())
-	tick_.call("Animations", func() -> String: return "on" if k.prefs.moves else "off", func() -> void: k.prefs.moves = not k.prefs.moves; k.keep_prefs())
-	choice(v, "Show, hide and lock layers", layers, 21, 42); choice(v, "All the floors", floors, 21, 42); choice(v, "Earlier versions", earlier, 21, 42); choice(v, "Show me round again", tour.bind(0), 21, 42); choice(v, "Back", shut, 21, 42)
+	choice(v, "Back", menu, 21, 42)
 func layers() -> void:
 	var v := window("Layers", 760, 520); words(v, "Hidden or locked things cannot be picked or erased by accident. They are always there when you play.", 18, Ui.DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for i in k.LAYERS.size():
@@ -561,22 +724,36 @@ func earlier() -> void:
 		var w := Time.get_datetime_dict_from_unix_time(FileAccess.get_modified_time(f) + int(Time.get_time_zone_from_system().bias) * 60)
 		map_card(o, d, d.name if d.name != "" else "Untitled", "%d-%02d-%02d  %02d:%02d" % [w.year, w.month, w.day, w.hour, w.minute], func() -> void: shut(); k.fresh_map(d, d.name); tiles_again())
 	choice(v, "Back", shut, 22, 46, 160)
-const TOUR := [["Welcome back", "This is the big one: about 250 new pieces, more than one floor, traps, turrets, secrets and missions. A few quick pages and you know where everything is."],
-	["Putting things down", "One click puts down one thing. Keep the button down to slide it, hold Shift to aim it. Nothing lands on top of anything else any more. If you do want to strew things about, that is its own tool now: Scatter, on U."],
-	["Several at once", "Ctrl click picks one more, or lets one go. Shift click picks everything between. Or drag a box, with either key to add to what you have. Then change them all together on the right, whatever they are."],
-	["Finding things", "The tray has eight groups, on the keys 1 to 8. Press the same key again for the next kind. Or press / and type what you want. Right click a piece to make it a favourite."],
-	["Hazards", "Paint them like floor, or use Box and Fill. Paint over the edge to grow one, or select it and pull its grips. Hurts, on the right, goes from a sting to instant death. Monsters walk round them."],
-	["Campaigns", "Campaigns, on the bar, puts your saved maps in a row: getting out of one leads into the next, and he can keep his guns on the way. It remembers how far you got."],
-	["Making things happen", "Press J, click a lever, a terminal, a keypad or a cage, then click what it should set off: doors, lights, traps, turrets, events. Events run a list of things in order: talk, monsters, darkness, music."],
-	["Floors", "The floor you are on is at the top left. Put down stairs, a ladder or a lift, select it, and press Make the other end. The floors stand on top of each other in one world: he walks up the stairs, climbs the ladder, rides the lift and falls through the hole. Only portals jump. Page Up and Page Down go from floor to floor. Under New map there are two example maps to take apart."]]
+const TOUR := [["A new drawing table", "Everything has one place now. Tools on the left. Next to them the pieces. On the right whatever you selected, or the map itself when nothing is. Rest the mouse on anything and it tells you what it is and which key does the same."],
+	["Finding things", "Nine kinds of pieces, on the keys 1 to 9, and a search over all of them: press / and type a name, a place or a feeling. School, western, scary, light. Right click a piece to keep it in Favourites."],
+	["Putting things down", "One click puts down one thing. Keep the button down to slide it, hold Shift to aim it. What the tool in your hand can be set to is always in the small bar at the top of the map. Scatter, on U, strews a thing about."],
+	["Changing things", "Press V and click. Ctrl click picks one more, Shift click everything between, dragging draws a box. The arrows beside a value go one step, a click in the middle opens the whole list. The wheel only scrolls and zooms, it never changes anything."],
+	["Making things happen", "Press J, click a lever, a keypad or a cage, then click what it should set off: doors, lights, smoke, barriers, turrets, events. Events run a list of things in order: talk, monsters, darkness, music."],
+	["Sky, roof and air", "With nothing selected, Look on the right says whether there is a ceiling or an open sky, how high it is, which weather, and what time it is. One room can be different: Build, Ceilings and barriers, Ceiling height, and click that room. Barriers nobody can see are there too. Smoke, sparks and dripping water are under Mission."],
+	["More floors", "The floor you are on is at the top, in the middle. Put down stairs, a ladder or a lift, select it, and press Make the other end. Page Up and Page Down go from floor to floor. There are example maps under New map to take apart."],
+	["Is it ready?", "The sign next to Play counts what is wrong. Click it for the list, and click a line to go there. F5 plays the map from the start, F6 from where the cursor is."]]
 func tour(i: int) -> void:
-	if i >= TOUR.size(): shut(); k.prefs.seen = true; k.keep_prefs(); return
+	if i >= TOUR.size(): shut(); k.prefs.seen = 19; k.keep_prefs(); return
 	var v := window(TOUR[i][0], 760, 430); var a := words(v, TOUR[i][1], 23); a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; a.custom_minimum_size = Vector2(656, 190); var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 10); v.add_child(h)
 	choice(h, "Next" if i < TOUR.size() - 1 else "Start drawing", tour.bind(i + 1), 24, 50, 220); choice(h, "Skip the rest", tour.bind(99), 20, 50, 190); words(h, "%d of %d" % [i + 1, TOUR.size()], 18, Ui.DIM)
 func ask_name() -> void:
 	var v := window("What is it called?", 620, 300); var e := LineEdit.new(); e.max_length = 40; e.custom_minimum_size.y = 52; e.add_theme_font_size_override("font_size", 26); v.add_child(e); e.grab_focus.call_deferred()
 	var go := func(_t := "") -> void: if e.text.strip_edges() != "": named(e.text.strip_edges())
 	e.text_submitted.connect(go); choice(v, "Save it", func() -> void: go.call())
+func one_line(v: VBoxContainer, t: String, f: Callable) -> Callable:
+	var e := LineEdit.new(); e.max_length = 24; e.custom_minimum_size.y = 52; e.text = t; e.add_theme_font_size_override("font_size", 26); v.add_child(e); e.grab_focus.call_deferred(); e.select_all.call_deferred()
+	var go := func(_t := "") -> void: var s := e.text; shut(); f.call(s)
+	e.text_submitted.connect(go); return go
+func ask_room() -> void:
+	var v := window("What is this room?", 620, 370); var go := one_line(v, k.room_name("My room"), func(s: String) -> void: k.keep_room(s))
+	choice(v, "Keep it", func() -> void: go.call()); choice(v, "Back", shut)
+## One of your own rooms, right clicked.
+func room_menu(d: Dictionary) -> void:
+	var v := window(d.name, 620, 430); var go := one_line(v, d.name, func(s: String) -> void: k.call_room(d, s))
+	choice(v, "Call it that", func() -> void: go.call()); var x := choice(v, "Throw it away", Callable()); choice(v, "Back", shut)
+	x.pressed.connect(func() -> void:
+		if x.cap.text != "Sure?": x.cap.text = "Sure?"; x.cap.modulate = Color(1, .4, .3)
+		else: shut(); k.bin_room(d))
 func named(n: String) -> void: shut(); k.act(func() -> void: k.m.name = n); names(); panel(); k.save()
 func grid_of(v: VBoxContainer, cols: int, h: float) -> GridContainer:
 	var s := ScrollContainer.new(); s.custom_minimum_size = Vector2(v.custom_minimum_size.x, h); s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; s.follow_focus = true; v.add_child(s); var o := GridContainer.new(); o.columns = cols; o.add_theme_constant_override("h_separation", 10); o.add_theme_constant_override("v_separation", 10); s.add_child(o); return o
@@ -605,7 +782,7 @@ func campaigns() -> void:
 		h.add_theme_constant_override("separation", 8)
 		o.add_child(h)
 		var a := ui.box(h, 0)
-		a.custom_minimum_size.x = 290
+		a.add_theme_font_override("font", small); a.custom_minimum_size.x = 300
 		var t := words(a, c.name, 24)
 		t.clip_text = true
 		t.custom_minimum_size.x = 280
@@ -737,34 +914,43 @@ func bin_it(x: Slab, f: String) -> void:
 func new_map() -> void:
 	k.settle(); var v := window("New map", 1240, 830); var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 8); v.add_child(h); words(h, "Start empty, or from a ready made level of the game. Those come out different every time.", 20, Ui.DIM); var o := grid_of(v, 5, 520)
 	for th: int in Made.PLACES:
-		var c := choice(o, Level.THEMES[th].name, Callable(), 20, 118, 214); c.cap.offset_bottom = -62; c.focus_mode = FOCUS_NONE; c.disabled = true; var col: Color = Level.THEMES[th].wall; var sw := ColorRect.new(); sw.color = Color(col, 1).lightened(.12); sw.position = Vector2(12, 0); sw.size = Vector2(190, 5); c.add_child(sw)
-		var r := HBoxContainer.new(); r.position = Vector2(12, 66); r.add_theme_constant_override("separation", 6); c.add_child(r)
+		var c := choice(o, Level.THEMES[th].name, Callable(), 19, 182, 214); c.cap.offset_top = 104; c.cap.offset_bottom = -48; c.inset = 12; c.slip = 0; c.focus_mode = FOCUS_NONE; c.disabled = true; var f := "res://dev/places/%d.jpg" % th
+		if ResourceLoader.exists(f): var p := TextureRect.new(); p.texture = load(f); p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.position = Vector2(3, 3); p.size = Vector2(208, 101); p.mouse_filter = MOUSE_FILTER_IGNORE; c.add_child(p)
+		var r := HBoxContainer.new(); r.position = Vector2(10, 136); r.add_theme_constant_override("separation", 6); c.add_child(r)
 		choice(r, "Empty", func() -> void: var d := Made.blank(); d.theme = th; shut(); k.fresh_map(d); tiles_again(), 17, 38, 72); choice(r, "Ready made", func() -> void: shut(); k.fresh_map(Check.from_game(g, th, randi())); tiles_again(), 17, 38, 118)
 	var out := HBoxContainer.new(); out.add_theme_constant_override("separation", 10); v.add_child(out); words(out, "Start outside", 22, Ui.GOLD)
 	for q: Array in Samples.OUTSIDE: choice(out, q[1], func() -> void: shut(); k.fresh_map(Samples.outside(q[0])); tiles_again(), 20, 46, 330 if q[0] == "block" else 190)
 	var ex := HBoxContainer.new(); ex.add_theme_constant_override("separation", 10); v.add_child(ex); choice(ex, "Back", shut, 22, 46, 120)
 	for q: Array in Samples.LIST: choice(ex, "Example: " + q[1], func() -> void: shut(); var d := Samples.make(q[0]); k.fresh_map(d, d.name); tiles_again(), 20, 46, 325)
 const HELP := [["Look around", [["W A S D", "move"], ["Q  E", "turn"], ["Wheel", "closer, further"], ["Middle mouse", "drag the map"], ["Shift + middle", "tilt and turn"], ["Tab", "from above"], ["Space", "the whole map"]]],
-	["Draw", [["Left mouse", "use the tool"], ["Right mouse", "erase"], ["Hold and move", "slide it into place"], ["Hold + Shift", "aim it"], ["1 to 8", "group, again: next kind"], ["/", "find a piece"], ["[  ]", "size"], ["T", "turn it"], ["Y", "mirror a copy"], ["M", "mirror as you draw"], ["I, or Alt + click", "pick what is there"], ["K", "snap"]]],
+	["Draw", [["Left mouse", "use the tool"], ["Right mouse", "erase"], ["Hold and move", "slide it into place"], ["Hold + Shift", "aim it"], ["1 to 9", "group, again: next kind"], ["/", "find a piece"], ["[  ]", "size"], ["T", "turn it"], ["Y", "mirror a copy"], ["M", "mirror as you draw"], ["I, or Alt + click", "pick what is there"], ["K", "snap"]]],
 	["Change", [["V, then click", "change a thing"], ["Ctrl + click", "one more"], ["Shift + click", "all up to there"], ["Alt + drag", "a copy of it"], ["Ctrl D", "make another"], ["Del", "take away"], ["Ctrl Z   Ctrl Y", "undo, redo"], ["Arrows", "nudge it"], ["Ctrl C  X  V", "copy, cut, paste"], ["J", "connect two things"], ["Ctrl S", "save"]]],
 	["Play", [["F5", "play, and back again"], ["F6", "play from the cursor"], ["F2, playing", "nothing can hurt you"], ["V, playing", "the other views"], ["L, Ctrl playing", "light off, sneak"], ["PgUp  PgDn", "the other floors"], ["P", "show the last run"], ["N,  G", "work light, grid"]]]]
 const HELP_PAD := [["Look around", [["Left stick", "move"], ["Right stick", "turn, closer"], ["L3", "from above"]]], ["Draw", [["A", "use the tool"], ["B", "erase"], ["Down", "next tool"], ["Left, right", "next piece"], ["Up", "next kind"], ["LT, RT", "next group"], ["Y", "turn it"], ["R3", "size"], ["Hold A", "slide it into place"]]], ["Change", [["X", "change what is here"], ["B", "back to the map"], ["LB, RB", "undo, redo"]]], ["Play", [["Start", "play"], ["Back", "menu, floors, save"], ["Back, More", "test options, layers"]]]]
 func help() -> void:
-	var v := window("How it works", 1240, 780); var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 26); v.add_child(h)
+	var v := window("How it works", 1240, 760); var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 26); v.add_child(h)
 	for q: Array in (HELP_PAD if g.pad else HELP):
 		var c := ui.box(h, 5); c.custom_minimum_size.x = 264; var a := words(c, q[0], 28, Ui.GOLD); a.add_theme_font_override("font", ui.big)
-		for r: Array in q[1]: words(c, r[0], 20); var b := words(c, r[1], 17, Ui.DIM); b.custom_minimum_size.y = 20
-	choice(v, "Back", shut, 22, 46, 160)
+		for r: Array in q[1]:
+			var l := HBoxContainer.new(); l.add_theme_constant_override("separation", 10); c.add_child(l)
+			var key_ := words(l, r[0], 17); key_.custom_minimum_size = Vector2(124, 38); key_.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			var b := words(l, r[1], 15, Ui.DIM); b.add_theme_font_override("font", small); b.custom_minimum_size = Vector2(130, 38); b.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	choice(v, "Back", shut, 22, 46, 160).size_flags_horizontal = SIZE_SHRINK_BEGIN
 ## ---------- keeping it all up to date ----------
-func names() -> void: name_.text = k.m.name if k.m.name != "" else "Untitled"
+func names() -> void: name_.text = k.m.name
 func sync() -> void:
 	if not is_inside_tree() or k.m.is_empty(): return
-	for id: String in tool_b: tool_b[id].bg.material.set_shader_parameter("on", 1.0 if id == k.tool else 0.0); tool_b[id].cap.modulate = Color.WHITE if id == k.tool else Color(1, 1, 1, .62)
-	for j in groups.size(): var on: bool = j == P.group(k.tab) and asked == ""; groups[j].bg.material.set_shader_parameter("on", 1.0 if on else 0.0); groups[j].cap.modulate = Ui.GOLD if on else Color(1, 1, 1, .75)
+	for id: String in tool_b: tool_b[id].bg.material.set_shader_parameter("on", 1.0 if id == k.tool else 0.0); tool_b[id].get_node("Icon").ink(Color.WHITE if id == k.tool else Color(1, 1, 1, .72))
+	for j in groups.size(): var on: bool = j == P.group(k.tab) and asked == ""; groups[j].bg.material.set_shader_parameter("on", 1.0 if on else 0.0); groups[j].cap.modulate = Color.WHITE if on else Color(1, 1, 1, .75); groups[j].get_node("Icon").ink(Color.WHITE if on else Color(1, 1, 1, .6))
 	for i: int in tabs: tabs[i].bg.material.set_shader_parameter("on", 1.0 if i == k.tab and asked == "" else 0.0); tabs[i].cap.modulate = Color.WHITE if i == k.tab else Color(1, 1, 1, .6)
-	for id: String in card_b: var on: bool = id == k.piece and k.tool not in ["pick", "wipe", "copy"] or not k.stamp.is_empty() and id == k.stamp.get("name", ""); card_b[id].bg.material.set_shader_parameter("on", 1.0 if on else 0.0); card_b[id].cap.modulate = Ui.GOLD if on else Color(1, 1, 1, .8)
+	for id: String in card_b: var on: bool = id == k.piece and k.tool not in ["pick", "wipe", "copy"] or not k.stamp.is_empty() and id == k.stamp.get("name", ""); card_b[id].bg.material.set_shader_parameter("on", 1.0 if on else 0.0); card_b[id].cap.modulate = Color.WHITE if on else Color(1, 1, 1, .8)
 	for f: Callable in always + syncs: f.call()
-	undo_b.cap.modulate.a = 1.0 if not k.undo_.is_empty() else .35; redo_b.cap.modulate.a = 1.0 if not k.redo_.is_empty() else .35; stat.text = Check.count(k.m); var un: bool = k.unsaved(); save_b.cap.text = "Save" if not un else "Save •"; save_b.cap.modulate = Color(1, 1, 1, .6) if not un else Color.WHITE
+	undo_b.get_node("Icon").ink(Color(1, 1, 1, .9 if not k.undo_.is_empty() else .25)); redo_b.get_node("Icon").ink(Color(1, 1, 1, .9 if not k.redo_.is_empty() else .25)); now(); stat.text = Check.count(k.m); var un: bool = k.unsaved(); save_b.cap.text = "Save" if not un else "Save •"; save_b.cap.modulate = Color(1, 1, 1, .6) if not un else Color.WHITE
+## What is in hand, next to its settings.
+func now() -> void:
+	var held_: bool = k.tool not in ["pick", "wipe", "wire", "copy", "frame"]; var id: String = k.piece
+	if not k.stamp.is_empty() and k.tool == "copy" and k.stamp.get("name", "") != "": now_name.text = k.stamp.name; now_pic.visible = false
+	else: now_name.text = P.find(id)[1] if held_ else k.TOOLS.filter(func(q: Array) -> bool: return q[0] == k.tool)[0][1]; now_pic.visible = held_; now_pic.texture = pics.get(id)
 func clear_() -> bool: return modal == null and (g.pad or get_viewport().gui_get_hovered_control() == stage)
 func hint_text() -> String:
 	for id: String in card_b: if card_b[id].is_hovered() and card_b[id].has_meta("say"): return (P.find(id)[1] if k.tab != P.ROOMS_TAB or asked != "" else id) + (". " + card_b[id].get_meta("say") if card_b[id].get_meta("say") != "" else "")
@@ -772,22 +958,40 @@ func hint_text() -> String:
 	if g.pad: return "A  use    B  erase    X  change    left, right  piece    up  kind    down  tool    LB RB  undo    Back  menu    Start  play" if not held else "Up, down  choose    left, right  change    B  back"
 	if k.tool == "wire": return "Now click what it sets off. Esc lets go" if k.wire_from != null else "Click a lever, terminal, keypad, cage, event... whatever should send the signal"
 	if k.refused != "" and k.down: return k.refused
-	if k.coat() and k.tool in ["brush", "box", "fill", "line"]: return P.find(k.piece)[1] + (". Paint it over any floor" if k.piece.begins_with("cf_") else ". Paint along a wall: the sides that face you take it. On the wall itself all its sides do") + ". Fill does the whole room, right mouse takes it off again"
+	if k.coat() and k.tool in ["brush", "box", "fill", "line"]: return P.find(k.piece)[1] + (". Paint it over any floor" if k.piece.begins_with("cf_") else ". Point at a wall: only the side that lights up takes it, never the other one") + ". Fill does the whole room, right mouse takes it off again"
 	if P.mouth(k.piece) and k.tool == "brush": return P.find(k.piece)[1] + ". " + P.find(k.piece)[2] + ". With one of these on a floor nothing turns up anywhere else"
 	if P.hazard(k.piece) and k.tool in ["brush", "box", "fill", "line"]: return "Paint it like floor. Box and Fill work too. Over the edge of one it grows; then set how much it hurts on the right"
-	if k.piece in ["event", "fog", "secret", "roof"] and k.tool == "brush": return P.find(k.piece)[2]
+	if k.piece == "ceil" and k.tool == "fill": return "Click a room to give it a ceiling of its own. Brush and Box take only a part of it"
+	if k.piece == "unseen" and k.tool in ["brush", "box", "fill", "line"]: return "Paint where nobody may pass. Who it stops, and what it looks like, is on the right"
+	if k.piece in ["event", "fog", "secret", "roof", "push", "field"] and k.tool == "brush": return P.find(k.piece)[2]
 	if k.piece == "zone" and k.tool == "brush": return "Drag a box over the floor. Walking in sets it off"
 	if k.piece in ["door", "secdoor"] and k.tool == "brush": return "Click in a doorway to shut all of it, or drag over the tiles"
 	if k.tool == "copy" and not k.stamp.is_empty(): return "Click to put it down. T turns it, Y mirrors it, Esc drops it"
-	return k.TOOLS.filter(func(q: Array) -> bool: return q[0] == k.tool)[0][3] + ("" if k.tool in ["pick", "wipe", "copy"] else "        " + P.find(k.piece)[1])
+	return k.TOOLS.filter(func(q: Array) -> bool: return q[0] == k.tool)[0][3]
 func tick(d: float) -> void:
-	toast_t -= d; toast.modulate.a = clampf(toast_t * 2, 0, 1); hint.text = hint_text(); over.queue_redraw(); keep_btn(); mini_.queue_redraw()
+	toast_t -= d; toast.modulate.a = clampf(toast_t * 2, 0, 1); hint.text = hint_text(); over.queue_redraw(); keep_btn(); mini_.queue_redraw(); tips(d); var os := opts.get_combined_minimum_size() + Vector2(18, 12); if opts_back.size != os: opts_back.size = os
 	if mini_of != str(k.undo_.size()) + str(k.m.at) + k.m.name + str(k.redo_.size()) and not k.down: mini_of = str(k.undo_.size()) + str(k.m.at) + k.m.name + str(k.redo_.size()); mini_t = map_pic(k.m, int(k.m.sf) == int(k.m.at), int(k.m.ef) == int(k.m.at))
 var keep_b: Slab
-func keep_btn() -> void:
-	var want: bool = k.tool == "copy" and not k.stamp.is_empty() and k.stamp.get("name", "") == ""
-	if want and keep_b == null: keep_b = btn(self, "Keep it as a room", func() -> void: k.keep_room(), 20, 40, 220); keep_b.position = Vector2(188, 116)
-	elif not want and keep_b: keep_b.queue_free(); keep_b = null
+func keep_btn() -> void: keep_b.visible = k.tool == "copy" and not k.stamp.is_empty() and k.stamp.get("name", "") == ""
+## ---------- the little notes that come up next to things ----------
+func tips(d: float) -> void:
+	var c: Control = get_viewport().gui_get_hovered_control() if not g.pad else null
+	if c != null and not c.has_meta("tip") and not c.has_meta("card") or c != null and (k.down or is_instance_valid(pop_) and not pop_.is_ancestor_of(c)): c = null
+	if c != tip_over: tip_over = c; tip_t = 0.0; tip.visible = false
+	if c == null: return
+	tip_t += d
+	if tip.visible or tip_t < (.12 if c.has_meta("card") else .35): return
+	for q in tip.get_children(): tip.remove_child(q); q.queue_free()
+	var r := plate(tip, 1.0); r.mouse_filter = MOUSE_FILTER_IGNORE; var v := VBoxContainer.new(); v.mouse_filter = MOUSE_FILTER_IGNORE; v.add_theme_constant_override("separation", 3); r.add_child(v); v.position = Vector2(13, 10); var w := 250.0; var id := String(c.get_meta("card", ""))
+	var q: Array = c.get_meta("tip") if c.has_meta("tip") else [P.find(id)[1] if not id.begins_with("room") else c.cap.text, "", String(c.get_meta("say", ""))]
+	if id != "" and pics.has(id): var p := TextureRect.new(); p.texture = pics[id]; p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; p.custom_minimum_size = Vector2(w - 26, 170); p.mouse_filter = MOUSE_FILTER_IGNORE; v.add_child(p)
+	var h := HBoxContainer.new(); h.mouse_filter = MOUSE_FILTER_IGNORE; v.add_child(h); var a := words(h, q[0], 21); a.add_theme_font_override("font", ui.big); a.size_flags_horizontal = SIZE_EXPAND_FILL; if q[1] != "": words(h, q[1], 16, Ui.GOLD).size_flags_vertical = SIZE_SHRINK_CENTER
+	var say_ := func(t: String, k_: Color) -> void: var b := words(v, t, 16, k_); b.add_theme_font_override("font", small); b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; b.custom_minimum_size = Vector2(w - 26, 0); b.size.x = w - 26; b.custom_minimum_size.y = small.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, w - 26, 16).y
+	if q[2] != "": say_.call(q[2], Color(1, 1, 1, .7))
+	if id != "" and not id.begins_with("room"): say_.call("Right click: " + ("no longer a favourite" if id in k.prefs.faves else "keep it in Favourites"), Color(1, 1, 1, .4))
+	v.custom_minimum_size.x = w - 26; r.size = Vector2(w, v.get_combined_minimum_size().y + 20); var o := c.get_global_rect()
+	var at := Vector2(RAIL + SHELF + 10, o.position.y - 20) if id != "" else Vector2(o.position.x, o.end.y + 10) if o.position.y < 130 else Vector2(o.end.x + 12, o.position.y) if o.end.x < RAIL + SHELF + 4 else Vector2(o.position.x, o.position.y - r.size.y - 8)
+	tip.position = Vector2(clampf(at.x, 8, size.x - w - 8), clampf(at.y, 8, size.y - r.size.y - FOOT - 6)); tip.visible = true; tip.move_to_front()
 func pt(p: Vector2, y := .05) -> Vector2: return g.cam.unproject_position(Vector3(p.x, y, p.y)) if not g.cam.is_position_behind(Vector3(p.x, y, p.y)) else Vector2(-9999, -9999)
 func ring(p: Vector2, r: float, c: Color, w := 2.0, y := .06) -> void:
 	var o := PackedVector2Array(); for i in 33: o.append(pt(p + Vector2.from_angle(i * TAU / 32) * r, y))
@@ -798,6 +1002,10 @@ func draw_quad(o: PackedVector2Array, c: Color, fill: float, w: float) -> void:
 	o.append(o[0]); over.draw_polyline(o, c, w, true)
 func note(p: Vector2, t: String, c: Color, y := 2.3, s := 17) -> void:
 	var q := pt(p, y); var w := ui.big.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x; q.x -= w / 2; over.draw_string_outline(ui.big, q, t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, 7, Color(0, 0, 0, .8)); over.draw_string(ui.big, q, t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, c)
+static func barred_(t: Dictionary) -> String:
+	var o := []
+	for q: Array in [["him", "you"], ["them", "monsters"], ["shots", "shots"]]: if t.get(q[0], false): o.append(q[1])
+	return ", ".join(o) if not o.is_empty() else "nobody"
 func draw_over() -> void:
 	if g.level == null or k.m.is_empty() or g.state != "make": return
 	var m: Dictionary = k.m; var close: bool = k.far < 75
@@ -815,6 +1023,20 @@ func draw_over() -> void:
 		elif t.k == "roof":
 			quad(Made.field(Made.rect(t)).grow(.35), Color(.55, .8, .6) if not on else Color.WHITE, .05 if not on else .12, 2.0 if not on else 3.5)
 			if close: note(p, "Roof" + (", %d storeys above" % int(t.up) if int(t.get("up", 0)) > 0 else ""), Color(.6, .9, .65), 2.7, 15)
+		elif t.k in P.PAINTED:
+			if on: quad(Made.field(Made.rect(t)), Color.WHITE, .04, 3.0)
+			if close and t.k == "ceil": note(p, ("Open sky, walls %.1f m" if t.get("open", false) else "Ceiling %.1f m") % float(t.y), Color(.5, 1, .92), minf(float(t.y), 6), 17)
+			if close and t.k == "unseen": note(p, "Stops " + barred_(t) + (", gone at first" if t.get("off", false) else ""), Color(1, .95, .8), 2.7, 15)
+		elif t.k in ["push", "field"]:
+			var r := Made.field(Made.rect(t)); var c := Color(.6, .9, 1) if t.k == "push" else Color(1, .35, .25) if float(t.n) < 0 else Color(.35, 1, .5); quad(r.grow(-.1), c if not on else Color.WHITE, .1, 2.0 if not on else 3.5)
+			if t.k == "push": var u := Tale.facing(t); for x in range(int(r.size.x / 4) + 1): for y in range(int(r.size.y / 4) + 1): var a := r.position + Vector2(minf(r.size.x / 2 + 0.0, 2) + x * 4, minf(r.size.y / 2, 2) + y * 4); if r.has_point(a): over.draw_line(pt(a - u * .8), pt(a + u * .8), c, 2.5, true); over.draw_line(pt(a + u * .8), pt(a + u * .3 + Vector2(u.y, -u.x) * .4), c, 2.5, true); over.draw_line(pt(a + u * .8), pt(a + u * .3 - Vector2(u.y, -u.x) * .4), c, 2.5, true)
+			if close: note(p, ("Wind" if t.k == "push" else "Hurts %d a second" % -int(t.n) if float(t.n) < 0 else "Heals %d a second" % int(t.n)) + (", off" if t.get("off", false) else ""), c, .1, 16)
+		elif Gadgets.mine(t.k):
+			var c := Color(.45, 1, .75) if Gadgets.is_logic(t.k) else Color(1, .85, .45) if t.k == "a_sound" else Color(.8, .87, .95); if t.get("off", false): c = c.darkened(.4)
+			var y := float(t.get("y", 0)) + .3; var a := pt(p, y); var z := 9.0 if close else 6.0; if y > .5: over.draw_line(pt(p), a, Color(c, .4), 1.5, true)
+			over.draw_circle(a, z + 2.5, Color(0, 0, 0, .7), true, -1, true); over.draw_circle(a, z, c if not on else Color.WHITE, true, -1, true); over.draw_circle(a, z * .45, Color(.05, .05, .06), true, -1, true)
+			if close: note(p, P.find(t.k)[1] + (" %d×" % int(t.n) if t.k == "s_counter" else " %.1f s" % float(t.get("every", t.get("secs", 0))) if t.k in ["s_clock_", "s_delay"] else ""), c, y + .5, 14)
+			if on: ring(p, .8, Color.WHITE, 3)
 		elif P.hazard(t.k):
 			if on: quad(Made.field(Made.rect(t)), Color.WHITE, .05, 3.0)
 			if close: note(p, P.find(t.k)[1] + ", " + Tale.HURT[clampi(int(t.get("dmg", 2)), 0, 4)][0].to_lower() + (", off" if t.get("off", false) else ""), Color(1, .7, .4), .1, 15)
@@ -828,7 +1050,7 @@ func draw_over() -> void:
 		if on and t.has("q") and k.sel.size() == 1 and k.tool == "pick": for q: Array in k.grips(t): var c := pt(q[0]); over.draw_circle(c, 8, Color(0, 0, 0, .7), true, -1, true); over.draw_circle(c, 6, Color.WHITE, true, -1, true)
 		if on and Stage.POSTS.has(t.k): ring(p, t.get("s", 10.0), Color(1, .35, .2, .7), 1.5); if float(t.get("arc", 360)) < 360: for x in [-1, 1]: var b := deg_to_rad(float(t.get("r", 0)) + x * float(t.arc) / 2); over.draw_line(pt(p), pt(p + Vector2(sin(b), cos(b)) * float(t.s)), Color(1, .35, .2, .7), 1.5, true)
 		if close and t.get("never", false): note(p, "cannot be killed", Color(1, .8, .35), 2.5, 14)
-		if close and P.breaks(t.k) and not t.get("hard", false): note(p, "can be broken", Color(1, .8, .35), 2.5, 14)
+		if on and P.breaks(t.k) and not t.get("hard", false): note(p, "can be broken", Color(1, .8, .35), 2.5, 14)
 		if t.get("turned", false):
 			var ours: bool = t.k != "person"
 			ring(p, .9 if not Made.BOSSES.has(t.k) else 2.2, Color(.3, 1, .45) if ours else Color(1, .2, .12), 3)
@@ -891,6 +1113,7 @@ func map_pic(m: Dictionary, start := true, exit := true) -> Texture2D:
 	return ImageTexture.create_from_image(im)
 var tints := {} # the colour of every floor finish, from its own picture
 func room_pic(d: Dictionary) -> Texture2D:
+	if d.has("file") and FileAccess.file_exists(d.file.get_basename() + ".png"): var im := Image.load_from_file(d.file.get_basename() + ".png"); if im: return ImageTexture.create_from_image(im)
 	var n: int = maxi(d.w, d.h); var s := 96 / maxi(1, n); var im := Image.create(maxi(1, n * s), maxi(1, n * s), false, Image.FORMAT_RGBA8); var o := Vector2i((n - int(d.w)) * s / 2, (n - int(d.h)) * s / 2)
 	for y in int(d.h): for x in int(d.w): if d.rows[y][x] != " ": im.fill_rect(Rect2i(o + Vector2i(x, y) * s, Vector2i(s, s) - Vector2i.ONE * int(s > 4)), tints.get(String(d.fl[y]).unicode_at(x) - 64, PEN[d.rows[y][x]]) if d.has("fl") and Made.CODE[d.rows[y][x]][0] == 1 else PEN[d.rows[y][x]])
 	for t: Dictionary in d.things: im.fill_rect(Rect2i(o + Vector2i((Made.v2(t.p) / 2 - Vector2(.25, .25)) * s), Vector2i.ONE * maxi(2, s / 2)), Color(.9, .15, .08) if Horde.KIND.has(t.k) else Ui.GOLD)
@@ -906,6 +1129,7 @@ func shoot(v: SubViewport, id: String) -> void: v.render_target_update_mode = Su
 func photos() -> void:
 	var b := booth(); var v: SubViewport = b[0]; var c: Camera3D = b[1]; pic_view = v; tiles_again(); finishes(); var lib := Lib.new(); v.add_child(lib)
 	for q in [["roof", Color(.5, .8, .55), 1], ["start", Color(.3, 1, .4), 0], ["exit", Color(.3, .8, 1), 0], ["zone", Color(1, .75, .2), 1], ["door", Color(1, .1, .05), 2], ["secdoor", Color(1, .55, .05), 2], ["event", Color(.45, .75, 1), 1], ["secret", Color(1, .45, 1), 1], ["fog", Color(.75, .8, .85), 3], ["blood", Color(.4, .01, .01), 3], ["fire", Color(1, .45, .08), 4], ["h_fire", Color(1, .4, .05), 4], ["h_void", Color(.12, .1, .13), 3], ["h_acid", Color(.45, .9, .1), 3], ["h_lava", Color(1, .25, .02), 3], ["h_steam", Color(.85, .9, .95), 4], ["h_shock", Color(.35, .6, 1), 3], ["h_gas", Color(.6, .65, .15), 4]]: show_pic(q[0], sign_(q[1], q[2]))
+	drawn_pics()
 	var todo := []
 	for i: int in P.order(): if i not in [0, 2, P.ROOMS_TAB, P.FAVES] + P.PAINTS: todo.append_array(P.tab(i))
 	while not todo.is_empty():
@@ -915,7 +1139,7 @@ func photos() -> void:
 				at = j
 				break
 		var q: Array = todo.pop_at(at)
-		if P.area(q[0]) or q[0] in ["body", "start", "exit", "blood", "fire", "person"]: continue
+		if P.area(q[0]) or q[0] in ["body", "start", "exit", "blood", "fire", "person"] or Gadgets.mine(q[0]): continue
 		var t := P.make(q[0], Vector2()); if q[0] == "text": t.say = "Text"; t.up = true
 		var n: Node3D = Yard.make("car0") if q[0] == "car" else k.model(t, g.level); if n == null: continue
 		n.reparent(v, false) if n.is_inside_tree() else v.add_child(n); n.position = Vector3(); for l in n.find_children("*", "OmniLight3D", true, false): l.visible = false
@@ -931,6 +1155,16 @@ func photos() -> void:
 	lib.begin(); lib.put(lib.kinds.guard, true, Transform3D(Basis(Vector3.UP, .5)), Lib.frame("idle", .2), 0); lib.finish(); c.size = 2.4; c.position = Vector3(0, 1.4, 9); c.look_at(Vector3(0, .95, 0)); await shoot(v, "person"); if not is_inside_tree(): return
 	lib.queue_free()
 	v.queue_free(); pic_view = null
+## The things that cannot be photographed are drawn, all of them in one go.
+func drawn_pics() -> void:
+	var v := SubViewport.new(); v.size = Vector2i(220, 180); v.transparent_bg = true; v.msaa_2d = Viewport.MSAA_4X; v.render_target_update_mode = SubViewport.UPDATE_DISABLED; add_child(v)
+	var i: Control = Icons.make("", 24, Color.WHITE); v.add_child(i); i.scale = Vector2.ONE * 6.2; i.position = Vector2(36, 16); i.bold = 1.1
+	for id: String in Gadgets.AREAS + Gadgets.AIR.keys() + Gadgets.LOGIC.keys() + ["a_sound"]:
+		i.be("p_" + id); i.ink(Color(.55, 1, .8) if Gadgets.is_logic(id) else {unseen = Color(.45, .75, 1), ceil = Color(.5, 1, .92), push = Color(.65, .9, 1), field = Color(1, .45, .4), a_sound = Color(1, .85, .45), a_embers = Color(1, .5, .15), a_sparks = Color(1, .85, .4), a_bleed = Color(.85, .1, .07), a_drip = Color(.5, .8, 1), a_leaves = Color(.85, .5, .15), a_fireflies = Color(.75, 1, .3), a_dustfall = Color(.8, .7, .55), a_confetti = Color(1, .5, .8)}.get(id, Color(.82, .86, .9)))
+		v.render_target_update_mode = SubViewport.UPDATE_ONCE; await RenderingServer.frame_post_draw
+		if not is_inside_tree(): return
+		show_pic(id, v.get_texture().get_image())
+	v.queue_free()
 static func sign_(c: Color, kind: int) -> Image:
 	var im := Image.create(220, 180, false, Image.FORMAT_RGBA8); var n := FastNoiseLite.new(); n.frequency = .03; n.seed = 4
 	for y in 180: for x in 220:

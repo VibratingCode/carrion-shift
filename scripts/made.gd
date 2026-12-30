@@ -21,7 +21,7 @@ const RULES := {goal = "auto", secs = 90, hard = 1.0, kit = 1, flow = 0, dark = 
 const STYLES := ["Shutter", "Sliding steel", "Glass", "Blast door", "Bars"]
 const HOWS := [["card", "Card, switch or zone"], ["scan", "Security scan"], ["wire", "A signal"], ["near", "Walking up to it"]]
 ## What belongs to one floor. The floor he is on lies open in the map itself, the others are packed away in "floors".
-const FLOOR := ["theme", "seed", "tiles", "things", "fl", "wl", "sky"]
+const FLOOR := ["theme", "seed", "tiles", "things", "fl", "wl", "sky", "hour", "days", "open", "tall"]
 const BOSSES := ["forkman", "drain", "stoker", "voice", "matriarch", "landlord"]
 var g: Node
 var on := false
@@ -74,7 +74,7 @@ static func blank() -> Dictionary:
 	for y in N:
 		for x in N:
 			s += "." if Rect2i(12, 12, 16, 16).has_point(Vector2i(x, y)) else " "
-	return {v = 2, name = "", theme = 0, seed = 7, tiles = s, start = [40.0, 50.0], exit = [40.0, 29.0], things = [], rules = RULES.duplicate(true), floors = [{}], at = 0, sf = 0, ef = 0, notes = "", fl = "", wl = "", sky = 0}
+	return {v = 2, name = "", theme = 0, seed = 7, tiles = s, start = [40.0, 50.0], exit = [40.0, 29.0], things = [], rules = RULES.duplicate(true), floors = [{}], at = 0, sf = 0, ef = 0, notes = "", fl = "", wl = "", sky = 0, hour = -1.0, days = 0, open = false, tall = 0.0}
 ## Fills in whatever an older file does not have, and throws out what makes no sense.
 static func mend(m: Dictionary) -> Dictionary:
 	var b := blank()
@@ -116,6 +116,10 @@ static func mend_floor(m: Dictionary) -> void:
 	m.fl = Coat.mend(m.fl, false)
 	m.wl = Coat.mend(m.wl, true)
 	m.sky = clampi(int(m.sky), 0, Skies.LIST.size() - 1)
+	m.hour = clampf(float(m.hour), -1, 24)
+	m["days"] = clampi(int(m["days"]), 0, 3)
+	m.open = bool(m.open)
+	m.tall = clampf(float(m.tall), 0, Lofts.HIGH)
 	if not m.things is Array:
 		m.things = []
 	var s := String(m.tiles).rpad(N * N, " ").substr(0, N * N)
@@ -136,7 +140,7 @@ static func swap(m: Dictionary, i: int) -> void:
 	m.floors[m.at] = was
 	var to: Dictionary = m.floors[i]
 	for k: String in FLOOR:
-		m[k] = to[k] if to.has(k) else 0 if k == "sky" else ""
+		m[k] = to[k] if to.has(k) else {sky = 0, hour = -1.0, days = 0, open = false, tall = 0.0}.get(k, "")
 	m.rules.dark = to.get("dark", false)
 	m.rules.power = to.get("power", 1.0)
 	m.floors[i] = {name = to.get("name", "")}
@@ -602,13 +606,13 @@ func raise() -> void:
 	var L := Level.new()
 	g.level = L
 	L.plan = data
-	g.air(i == 8)
 	g.add_child(L)
 	L.build(Level.THEMES[i], false, data.seed, g.fx.vp.get_texture())
+	g.air(L.airy())
 	g.fx.reset(L)
 	L.last_cell = -1
 	L.power = rules.power
-	if i == 8:
+	if L.airy() or g.story.drops_:
 		if g.story.drops_ == null:
 			g.story.open_air()
 		Skies.fall(g)
@@ -616,6 +620,8 @@ func raise() -> void:
 	add_child(room)
 	tale = Tale.new()
 	tale.g = g
+	tale.gad.g = g
+	tale.gad.tale = tale
 	tale.m = self
 	add_child(tale)
 	for t: Dictionary in data.things:
@@ -708,7 +714,7 @@ func open_floor(to: int) -> void:
 		g.finds.assign(a.finds)
 		g.bosses.fires = a.fires
 		g.idx = data.theme
-		g.air(g.idx == 8)
+		g.air(g.level.airy())
 		g.fx.level = g.level
 		g.level.last_cell = -1
 		g.level.nav.at = -1
@@ -1179,11 +1185,24 @@ func run_zones(d: float) -> void:
 		if z.t.get("opens", "") != "":
 			open_doors(z.t.opens, "Something opened")
 		tale.send(z.t)
+const SPEED := [0.0, .25, 1.0, 4.0] # hours that go by in a minute
+var due_ := 0.0
+## The day goes by, if the map wants it to.
+func hours(d: float) -> void:
+	var k := int(data.get("days", 0))
+	if k == 0 or float(data.get("hour", -1)) < 0: return
+	data.hour = fmod(float(data.hour) + d / 60 * SPEED[k], 24.0)
+	due_ -= d
+	if due_ < 0 and stack.air_to.is_empty():
+		due_ = .2
+		g.level.plan.hour = data.hour
+		g.mood()
 func run(d: float) -> void:
 	var pl: Player = g.player
 	var L: Level = g.level
-	if g.idx == 8:
+	if L.airy():
 		g.story.weather(d)
+		hours(d)
 	for b: Array in bulbs:
 		b[0].light_energy = float(b[5]) * float(blackout != 1) * b[1] * (1.0 if b[2] == 0 else (1.0 if sin(g.clock * 23 + b[3]) * sin(g.clock * 7.3 + b[3] * 2) > -.25 else .15) if b[2] == 1 else .25 + .75 * absf(sin(g.clock * 1.6 + b[3])))
 	if pl.hp < last_hp - .5:

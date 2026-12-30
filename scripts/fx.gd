@@ -99,7 +99,7 @@ func _init() -> void:
 	painter.material = cm
 	vp.add_child(painter)
 	walls.transform_format = MultiMesh.TRANSFORM_3D; walls.use_colors = true; walls.use_custom_data = true
-	var qm := QuadMesh.new(); walls.mesh = qm; walls.instance_count = 700
+	var qm := BoxMesh.new(); walls.mesh = qm; walls.instance_count = 700
 	var wm := ShaderMaterial.new(); wm.shader = load("res://shaders/splat3d.gdshader"); wm.set_shader_parameter("atlas", painter.tex)
 	var wi := MultiMeshInstance3D.new(); wi.multimesh = walls; wi.material_override = wm; wi.custom_aabb = AABB(Vector3(-20, -5, -20), Vector3(140, 20, 140)); wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(wi)
@@ -248,11 +248,13 @@ func splat(x: float, z: float, r: float, ichor := false, a := .55, big := true) 
 func scorch(x: float, z: float, r: float) -> void:
 	if wind > 0: return
 	painter.q.append([Vector2(x, z) * (px / Level.SIZE), r * px / Level.SIZE * 1.6, randf() * TAU, Color(0, 0, 1, .75), randi() % 10])
+## How far into a wall it looks for something to stick to: a thin wall stands in the middle of its tile.
+const DEEP := 1.4
 func wall_splat(p: Vector3, n: Vector2, r: float, ichor: bool) -> void:
 	wall_at = (wall_at + 1) % walls.instance_count
 	var z := Vector3(n.x, 0, n.y); var x := Vector3.UP.cross(z); var a := randf() * TAU
-	var b := Basis(x * cos(a) + Vector3.UP * sin(a), Vector3.UP * cos(a) - x * sin(a), z) * Basis.from_scale(Vector3(r * 3, r * 3, 1))
-	walls.set_instance_transform(wall_at, Transform3D(b, p + z * (.13 + randf() * .012)))
+	var b := Basis(x * cos(a) + Vector3.UP * sin(a), Vector3.UP * cos(a) - x * sin(a), z) * Basis.from_scale(Vector3(r * 3, r * 3, DEEP))
+	walls.set_instance_transform(wall_at, Transform3D(b, p + z * (.2 - DEEP / 2)))
 	var sh := randf_range(.35, .8); walls.set_instance_color(wall_at, tone(ichor) * sh); walls.set_instance_custom_data(wall_at, Color(randi() % 16, 1 if ichor else 0, sh))
 ## Droplets fly ballistically; where they will land is known the moment they are thrown.
 func spray(pos: Vector3, dir: Vector3, n: int, speed: float, ichor := false, wide := .5, size := .05) -> void:
@@ -261,7 +263,7 @@ func spray(pos: Vector3, dir: Vector3, n: int, speed: float, ichor := false, wid
 		if rain: c = tone(ichor)
 		var v := (dir + Vector3(randfn(0, wide), randfn(.25, wide * .8), randfn(0, wide))) * speed * randf_range(.25, 1.15)
 		var s := size * randf_range(.4, 1.5); var t := (v.y + sqrt(maxf(0, v.y * v.y + 2 * 12.0 * maxf(pos.y, .02)))) / 12.0
-		var flat := Vector2(v.x, v.z); var d := flat.length() * t; var hit := level.ray(Vector2(pos.x, pos.z), flat.normalized(), d) if d > .1 else []
+		var flat := Vector2(v.x, v.z); var d := flat.length() * t; var hit := level.ray(Vector2(pos.x, pos.z), flat.normalized(), d, false, true) if d > .1 else []
 		if not hit.is_empty() and hit[0] < d:
 			var th: float = hit[0] / flat.length(); var y := pos.y + v.y * th - 6 * th * th
 			if y > .1 and y < 2.4 and s > size * .8: wall_splat(Vector3(pos.x + v.x * th, y, pos.z + v.z * th), hit[1], s * randf_range(2.5, 6), ichor)

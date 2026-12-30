@@ -150,7 +150,7 @@ func drive(m: Horde.Mon, d: float, to: Vector2, far: float) -> void:
 func turn(m: Horde.Mon, to: Vector2, d: float, k: float) -> void: if to.length() > .1: m.yaw = lerp_angle(m.yaw, atan2(to.x, to.y), minf(1, d * k))
 func fwd(m: Horde.Mon) -> Vector2: return Vector2(sin(m.yaw), cos(m.yaw))
 func step(m: Horde.Mon, v: Vector2, d: float) -> bool: # true: ran into a wall
-	var q := m.p + v * d; var r := minf(m.k.r, 1.3); m.p = g.level.slide(q, r)
+	var q := m.p + v * d; var r := minf(m.k.r, 1.3); m.p = g.level.slide(q, r, 2)
 	for a: Array in g.props.duplicate(): if a[1].distance_to(m.p) < m.k.r + a[4]: g.prop_hurt(a, 500)
 	return m.p.distance_to(q) > d * v.length() * .5 and v.length() > 1
 func hunt(m: Horde.Mon, to: Vector2, sp: float, d: float) -> void:

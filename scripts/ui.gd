@@ -18,6 +18,8 @@ var modes := Control.new()
 var files := Control.new()
 var crewp := Control.new()
 var loadp := Control.new()
+var bindp := Control.new()
+var hits := Hits.new()
 var curtain: ColorRect
 var post := ColorRect.new()
 var l := {}
@@ -29,13 +31,13 @@ var map := Control.new()
 var cross := Control.new()
 var msg_t := 0.0
 func setup(game: Node) -> void:
-	g = game; process_mode = PROCESS_MODE_ALWAYS; layer = 5
+	g = game; hits.g = g; Sfx.hear = hits.hear; process_mode = PROCESS_MODE_ALWAYS; layer = 5
 	big.font_names = PackedStringArray(["Impact", "Bahnschrift", "Arial Black"]); body.font_names = PackedStringArray(["Bahnschrift", "Segoe UI", "Arial"]); body.font_weight = 600; body.font_stretch = 85
 	theme.default_font = body; theme.default_font_size = 20; theme.set_color("font_color", "Label", BONE)
 	var fb := StyleBoxFlat.new(); fb.bg_color = Color(0, 0, 0, .75); fb.set_border_width_all(2); fb.border_color = Color(.3, .26, .24); fb.content_margin_left = 16; var ff := fb.duplicate(); ff.border_color = BONE
 	theme.set_stylebox("normal", "LineEdit", fb); theme.set_stylebox("focus", "LineEdit", ff); theme.set_color("font_color", "LineEdit", BONE)
 	var pl := CanvasLayer.new(); pl.layer = 2; add_child(pl); post.set_anchors_preset(15); post.mouse_filter = 2; post.material = ShaderMaterial.new(); post.material.shader = load("res://shaders/post.gdshader"); pl.add_child(post)
-	for c: Control in [hud, title, shop, pause, over, opts, modes, files, crewp, loadp]: c.set_anchors_preset(15); c.theme = theme; add_child(c)
+	for c: Control in [hud, title, shop, pause, over, opts, modes, files, crewp, loadp, bindp]: c.set_anchors_preset(15); c.theme = theme; add_child(c)
 	hud.mouse_filter = 2
 	# HUD
 	label("hp", hud, "100", 60, 2, Vector2(28, -112), big); label("hpt", hud, "health", 19, 2, Vector2(150, -72)).modulate = DIM; label("nades", hud, "", 20, 2, Vector2(28, -148))
@@ -53,9 +55,9 @@ func setup(game: Node) -> void:
 	map.set_anchors_preset(1); map.position = Vector2(-150, 125); map.rotation = PI / 4; map.draw.connect(draw_map); hud.add_child(map)
 	cross.draw.connect(func() -> void:
 		for a in 4: var u := Vector2.RIGHT.rotated(a * PI / 2); var k: float = 7 + g.player.kick * 7; cross.draw_line(u * k, u * (k + 9), Color(0, 0, 0, .6), 5); cross.draw_line(u * k, u * (k + 9), Color.WHITE, 2.4)
-		cross.draw_circle(Vector2(), 2, Color(1, .2, .12)))
+		cross.draw_circle(Vector2(), 2, Color(1, .2, .12)); hits.cross(cross))
 	add_child(cross); cross.visible = false
-	make_title(); make_boxes(); make_shop(); make_opts(); make_files(); make_crew(); make_kit()
+	make_title(); make_boxes(); make_shop(); make_opts(); make_files(); make_crew(); make_kit(); make_binds(); g.get_viewport().size_changed.connect(enlarge)
 	curtain = Slab.pane(CURTAIN, true); curtain.visible = false; add_child(curtain); marks.set_anchors_preset(15); marks.mouse_filter = 2; marks.draw.connect(draw_marks); hud.add_child(marks); device()
 const CURTAIN := "shader_type canvas_item;" + Slab.LIB + "
 uniform vec2 size = vec2(1600.0, 900.0); uniform float t = 0.0;
@@ -84,9 +86,20 @@ func make_title() -> void:
 	l.cont.val.add_theme_font_size_override("font_size", 17)
 	label("keys", title, "", 18, 3, Vector2(-840, -46)).horizontal_alignment = 2; l.keys.size.x = 800; l.keys.modulate = DIM
 	label("beast", title, "", 34, 3, Vector2(-840, -92), big).horizontal_alignment = 2; l.beast.size.x = 800
+## Bigger words: the picture over the game grows, and every plate as far as it still fits.
+var plates: Array[Control] = []
+var big_by := 1.0
+func enlarge() -> void:
+	big_by = [1.0, 1.15, 1.3][clampi(int(g.opt.text), 0, 2)]; var V := get_viewport().get_visible_rect().size
+	hud.scale = Vector2.ONE * big_by; hud.offset_right = V.x / big_by - V.x; hud.offset_bottom = V.y / big_by - V.y
+	var w := minf(1400, V.x / big_by - 40); l.msg.offset_left = -w / 2; l.msg.offset_right = w / 2
+	for r: Control in plates: r.scale = Vector2.ONE * clampf(minf(V.x / r.size.x, V.y / r.size.y) * .985, 1.0, big_by)
+func recolour() -> void: map.queue_redraw(); marks.queue_redraw()
+## What to press for it, on whatever he is holding.
+func key(a: String) -> String: return Binds.say(a, g.pad)
 ## The same riveted plate carries the pause, the end and the options.
 func plate(c: Control, w: float, h: float, solid := .94) -> Control:
-	dim(c, .55); var r := Slab.pane(Slab.PLATE); r.material.set_shader_parameter("solid", solid); r.set_anchors_preset(8); r.position = Vector2(-w, -h) / 2; r.size = Vector2(w, h); c.add_child(r); return r
+	dim(c, .55); var r := Slab.pane(Slab.PLATE); r.material.set_shader_parameter("solid", solid); r.set_anchors_preset(8); r.position = Vector2(-w, -h) / 2; r.size = Vector2(w, h); r.pivot_offset = r.size / 2; plates.append(r); c.add_child(r); return r
 func make_boxes() -> void:
 	var q := box(plate(pause, 560, 540), 10); q.position = Vector2(60, 56); q.custom_minimum_size.x = 440; pause.set_meta("box", q)
 	head(q, "Paused"); l.res = slab(q, "Resume", func() -> void: g.set_pause(false)); l.psave = slab(q, "Save game", func() -> void: want = "save"; open_sub(files)); slab(q, "Options", func() -> void: open_opts()); l.pquit = slab(q, "Quit to title", func() -> void: wipe(); g.to_title())
@@ -270,7 +283,7 @@ func draw_facts() -> void:
 		var y := i * 36.0; facts.draw_string(body, Vector2(0, y + 17), ["Hit", "Fire rate", "Ammo"][i], 0, -1, 20, DIM)
 		for k in 24: var on: bool = k < bars_now[i] * 24; facts.draw_colored_polygon(PackedVector2Array([Vector2(110 + k * 21, y + 18), Vector2(116 + k * 21, y + 1), Vector2(131 + k * 21, y + 1), Vector2(125 + k * 21, y + 18)]), BONE.lerp(GOLD, .3) if on else Color(0, 0, 0, .55))
 ## ---------- options ----------
-const LEAVES := ["Blood", "Picture", "Sound", "Controls", "Difficulty"]
+const LEAVES := ["Blood", "Picture", "Sound", "Controls", "Difficulty", "Comfort"]
 var leaf := 0
 var leaves: Array[Control] = []
 var leaf_tabs: Array[Slab] = []
@@ -281,8 +294,8 @@ var ink_in := LineEdit.new()
 func make_opts() -> void:
 	var r := plate(opts, 1300, 790, .97); head(r, "Options").position = Vector2(62, 34)
 	var tr := HBoxContainer.new(); tr.position = Vector2(420, 58); tr.size = Vector2(820, 52); tr.add_theme_constant_override("separation", 6); r.add_child(tr)
-	for i in 5: var b := slab(tr, LEAVES[i], func() -> void: page(i - leaf), 24, 52); b.focus_mode = Control.FOCUS_NONE; b.size_flags_horizontal = 3; b.inset = 0; b.cap.horizontal_alignment = 1; b.tone = "ui_tab"; leaf_tabs.append(b)
-	for i in 5: var v := box(r, 9); v.position = Vector2(62, 150); v.custom_minimum_size.x = 660 if i == 0 else 760; leaves.append(v)
+	for i in LEAVES.size(): var b := slab(tr, LEAVES[i], func() -> void: page(i - leaf), 24, 52); b.focus_mode = Control.FOCUS_NONE; b.size_flags_horizontal = 3; b.inset = 0; b.cap.horizontal_alignment = 1; b.tone = "ui_tab"; leaf_tabs.append(b)
+	for i in LEAVES.size(): var v := box(r, 9); v.position = Vector2(62, 150); v.custom_minimum_size.x = 660 if i == 0 else 760; leaves.append(v)
 	var a := leaves[0]; pick(a, "Gore", "gore", ["Low", "Medium", "High"]); var t := Label.new(); t.text = "Blood colour"; t.modulate = DIM; a.add_child(t)
 	var gr := GridContainer.new(); gr.columns = 5; gr.add_theme_constant_override("h_separation", 6); gr.add_theme_constant_override("v_separation", 6); a.add_child(gr)
 	for q: Array in Fx.INKS:
@@ -301,24 +314,71 @@ func make_opts() -> void:
 	var hd1 := Label.new(); hd1.text = "From above"; hd1.modulate = DIM; cams.add_child(hd1); level(cams, "Distance", "near"); level(cams, "Height", "tilt"); swing(cams)
 	var hd2 := Label.new(); hd2.text = "Shoulder and first person"; hd2.modulate = DIM; cams.add_child(hd2); level(cams, "Field of view", "wide"); level(cams, "Look speed", "look"); flip(cams, "Invert look", "flip")
 	var s := leaves[2]; level(s, "Everything", "master"); level(s, "Music", "music"); level(s, "Effects", "effects")
-	var c := leaves[3]; level(c, "Aim assist", "assist"); flip(c, "Vibration", "rumble"); c.custom_minimum_size.x = 1176; help.custom_minimum_size = Vector2(1176, 400); help.draw.connect(draw_help); c.add_child(help)
+	var c := leaves[3]; level(c, "Aim assist", "assist"); flip(c, "Vibration", "rumble"); slab(c, "Change keys and buttons", func() -> void: open_binds(), 26, 58); c.custom_minimum_size.x = 1176; help.custom_minimum_size = Vector2(1176, 350); help.draw.connect(draw_help); c.add_child(help)
 	var hd := leaves[4]; hd.custom_minimum_size.x = 1176; var hb := slab(hd, "Monsters", Callable(), 26, 64); hb.slide = true; hb.step = func(x: Variant) -> void: g.set_opt("hard", tough(x))
 	sets.append(func() -> void: hb.level = (g.opt.hard - .25) / 1.75; hb.val.text = "%d%%" % roundi(g.opt.hard * 100))
 	var ht := Label.new(); ht.add_theme_font_size_override("font_size", 22); ht.modulate = Color(BONE, .85); hd.add_child(ht); sets.append(func() -> void: ht.text = "%s\nHow hard they hit you, your crew and your walls changes at once. How much they can take\nchanges for the ones that have not arrived yet. 90%% is where the game starts." % mood_of(g.opt.hard))
+	var cm := leaves[5]; cm.custom_minimum_size.x = 1176; pick(cm, "Text on the screen", "text", ["Normal", "Large", "Huge"]); pick(cm, "Colours that are hard to tell apart", "sight", Hues.NAMES); flip(cm, "Write down important sounds", "captions"); flip(cm, "Mark on the crosshair when you hit", "hits"); flip(cm, "Damage numbers", "numbers"); flip(cm, "Arrows to threats off the screen", "arrows")
+	var ct := Label.new(); ct.add_theme_font_size_override("font_size", 22); ct.modulate = Color(BONE, .85); cm.add_child(ct); sets.append(func() -> void: ct.text = ["Warnings on the floor, the map and the arrows keep their usual colours.", "Warnings on the floor turn blue, friends blue, monsters orange. Acid gets an outline.", "Warnings on the floor turn pink, friends turquoise, monsters red. Acid gets an outline."][clampi(int(g.opt.sight), 0, 2)])
 	l.back = slab(r, "Back", func() -> void: close_opts(), 28, 56, 240); l.back.position = Vector2(62, 712); l.back.size = Vector2(240, 56); l.back.tone = "ui_back"; label("optk", r, "", 19, 0, Vector2(330, 727)).modulate = DIM
 var help := Control.new()
-const KEYS := [["WASD", "Move"], ["Mouse", "Aim"], ["Left click", "Fire"], ["Right click", "Grenade"], ["Space", "Dash"], ["Shift", "Ground slam"], ["F", "Glory kill, beside a staggered monster"], ["C", "Rage, when the meter is full"], ["Q", "Use artifact"], ["E, R", "Place turret, change turret"], ["V", "Change view"], ["Hold wheel", "Turn and tilt the camera"], ["Ctrl and wheel", "Zoom. Home puts it back"], ["L", "Flashlight on or off"], ["Hold Ctrl", "Sneak, in handmade maps"], ["1 to 4, wheel", "Choose a weapon"], ["B and T", "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
-const PADS := [["Left stick", "Move"], ["Right stick", "Aim"], ["RT", "Fire"], ["LT", "Grenade"], ["LB", "Dash"], ["RB", "Next weapon"], ["A", "Ground slam, or glory kill when one is staggered"], ["Y", "Rage, when the meter is full"], ["B", "Use artifact"], ["X, View", "Place turret, change turret"], ["Hold View", "Right stick turns the camera, D-pad zooms"], ["Click L stick", "Change view"], ["Click R stick", "Flashlight on or off"], ["D-pad", "Weapon class"], ["View, click R stick", "Build, and crew orders, in Holdout"], ["Start", "Pause"]]
+## The help is written from what the keys really are.
+func help_rows() -> Array:
+	var k := func(a: String) -> String: return Binds.say(a, g.pad)
+	if g.pad: return [["Left stick", "Move"], ["Right stick", "Aim"], [k.call("fire"), "Fire"], [k.call("nade"), "Grenade"], [k.call("dash"), "Dash"], [k.call("next"), "Next weapon"], [k.call("use"), "Ground slam, or glory kill when one is staggered"], [k.call("rage"), "Rage, when the meter is full"], [k.call("relic"), "Use artifact"], [k.call("turret"), "Place turret"], [k.call("swap"), "Change turret, or build in Holdout"], ["Hold " + k.call("swap"), "Right stick turns the camera, D-pad zooms"], [k.call("view"), "Change view"], [k.call("light"), "Flashlight, or crew orders in Holdout"], [k.call("gun1"), "Pistols. The other three classes are next to it" if Binds.own[1].is_empty() else "Pistols"], ["Start", "Pause"]]
+	return [["%s %s %s %s" % [k.call("up"), k.call("left"), k.call("down"), k.call("right")], "Move"], ["Mouse", "Aim"], [k.call("fire"), "Fire"], [k.call("nade"), "Grenade"], [k.call("dash"), "Dash"], [k.call("slam"), "Ground slam"], [k.call("use"), "Glory kill, beside a staggered monster"], [k.call("rage"), "Rage, when the meter is full"], [k.call("relic"), "Use artifact"], ["%s, %s" % [k.call("turret"), k.call("swap")], "Place turret, change turret"], [k.call("view"), "Change view"], ["Hold wheel", "Turn and tilt the camera"], ["Ctrl and wheel", "Zoom. %s puts it back" % k.call("home")], [k.call("light"), "Flashlight on or off"], ["Hold " + k.call("sneak"), "Sneak, in handmade maps"], ["%s to %s, wheel" % [k.call("gun1"), k.call("gun4")], "Choose a weapon"], ["%s and %s" % [k.call("build"), k.call("crew")], "Build, and crew orders, in Holdout"], ["Esc", "Pause"]]
+## ---------- which key does what ----------
+var asking := "" # the deed that is waiting for its key
+var bind_b := {} # deed to its button
+var bind_pad := false # which of the two lists is up
+var bind_g := GridContainer.new()
+func make_binds() -> void:
+	var r := plate(bindp, 1480, 830, .985); bindp.set_meta("box", r); l.bindt = head(r, ""); l.bindt.position = Vector2(62, 26); bind_g.columns = 3; bind_g.position = Vector2(62, 124); bind_g.add_theme_constant_override("h_separation", 10); bind_g.add_theme_constant_override("v_separation", 7); r.add_child(bind_g)
+	l.bindr = slab(r, "Put them all back", func() -> void: Binds.reset(int(bind_pad)); list_binds("Everything is back where it was"), 24, 52, 300); l.bindr.position = Vector2(296, 752); l.bindr.size = Vector2(300, 52)
+	l.bindb = slab(r, "Back", func() -> void: close_binds(), 26, 52, 220); l.bindb.position = Vector2(62, 752); l.bindb.size = Vector2(220, 52); l.bindb.tone = "ui_back"; label("bindn", r, "", 20, 0, Vector2(620, 764)).modulate = GOLD; l.bindn.size.x = 800
+func open_binds() -> void: opts.visible = false; bindp.visible = true; Sfx.play("it_ui_open", -9); arrive(bindp.get_meta("box")); fill_binds(); device()
+func close_binds() -> void: asking = ""; bindp.visible = false; opts.visible = true; g.write_opt(); sync(); help.queue_redraw(); Sfx.play("it_ui_back", -8); leaves[3].get_child(2).grab_focus()
+func fill_binds() -> void:
+	asking = ""; bind_pad = g.pad; bind_b.clear(); l.bindt.text = "Buttons" if bind_pad else "Keys"
+	for c in bind_g.get_children(): bind_g.remove_child(c); c.queue_free()
+	for a: Array in Binds.ACTS:
+		if not Binds.now[int(bind_pad)].has(a[0]): continue
+		var b := slab(bind_g, {"use": "Slam, glory kill, use", "swap": "Change turret, build", "light": "Flashlight, crew orders"}.get(a[0], a[1]) if bind_pad else a[1], func() -> void: ask_key(a[0]), 22, 49, 446); b.inset = 18; b.tone = "ui_tick"; b.val.offset_right = -18; bind_b[a[0]] = b
+	list_binds("Pick up a controller to change its buttons" if not bind_pad else "Use the keyboard or mouse to change those"); bind_b.values()[0].grab_focus()
+func list_binds(note: String) -> void:
+	l.bindn.text = note
+	for a: String in bind_b: var c: int = Binds.now[int(bind_pad)][a]; bind_b[a].val.text = Binds.called(int(bind_pad), c); bind_b[a].val.modulate = GOLD if not Binds.own[int(bind_pad)].has(a) else Color(.55, .9, 1)
+func ask_key(a: String) -> void:
+	asking = a; list_binds("Press the new %s. %s leaves it as it was" % ["button" if bind_pad else "key or mouse button", "Start" if bind_pad else "Esc"]); bind_b[a].val.text = "..."
+## Everything that is pressed while a deed waits for its key. True: it was meant for us.
+func heard(e: InputEvent) -> bool:
+	if not (e is InputEventKey or e is InputEventMouseButton or e is InputEventJoypadButton or e is InputEventJoypadMotion): return false
+	var c := 0; var w := int(bind_pad)
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode == KEY_ESCAPE: stop_asking("It stays as it was"); return true
+		if w == 0: c = e.keycode
+	elif e is InputEventMouseButton and e.pressed and w == 0: c = -e.button_index
+	elif e is InputEventJoypadButton and e.pressed and w == 1:
+		if e.button_index == JOY_BUTTON_START: stop_asking("It stays as it was"); return true
+		c = e.button_index + 1000
+	elif e is InputEventJoypadMotion and w == 1 and e.axis in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT] and e.axis_value > .6: c = 1000 + (Binds.LT if e.axis == JOY_AXIS_TRIGGER_LEFT else Binds.RT)
+	if c == 0: return true
+	if c >= 1000 and w == 1: c -= 1000
+	if not Binds.allowed(w, c): l.bindn.text = "That one is taken by the menus or the camera. Try another"; Sfx.play("nope", -10); return true
+	var a := asking; var other := Binds.set_(w, a, c); g.opt.keys = Binds.own[0]; g.opt.pads = Binds.own[1]; Sfx.play("it_ui_ok", -7)
+	var name_ := func(q: String) -> String: return bind_b[q].cap.text if bind_b.has(q) else q
+	stop_asking("%s is on %s now" % [name_.call(a), Binds.called(w, c)] + (", and %s went to %s" % [name_.call(other).to_lower(), Binds.called(w, Binds.now[w][other])] if other != "" else "")); return true
+func stop_asking(note: String) -> void: asking = ""; list_binds(note)
 var cams: VBoxContainer
 ## Left and right change things here, so down at the foot of one column goes on at the head of the next.
 func link(a: Control, b: Control) -> void:
 	var L: Array = (a.get_children() + b.get_children()).filter(func(q: Node) -> bool: return q is Slab) + [l.back]
 	for i in L.size() - 1: L[i].focus_neighbor_bottom = L[i].get_path_to(L[i + 1]); L[i + 1].focus_neighbor_top = L[i + 1].get_path_to(L[i])
 func draw_help() -> void:
-	var L: Array = PADS if g.pad else KEYS
+	var L := help_rows()
 	for i in L.size():
-		var o := Vector2(i / 9 * 590, 14 + i % 9 * 45); var w := maxf(44, body.get_string_size(L[i][0], 0, -1, 21).x + 26); var s := StyleBoxFlat.new(); s.bg_color = Color(.86, .81, .74); s.set_corner_radius_all(6); s.border_width_bottom = 5; s.border_color = Color(.5, .45, .4)
-		help.draw_style_box(s, Rect2(o, Vector2(w, 40))); help.draw_string(body, o + Vector2(0, 26), L[i][0], 1, w, 21, INK); help.draw_string(body, o + Vector2(maxf(w, 110) + 18, 26), L[i][1], 0, -1, 21, BONE)
+		var o := Vector2(i / 9 * 590, 6 + i % 9 * 38); var w := maxf(44, body.get_string_size(L[i][0], 0, -1, 21).x + 26); var s := StyleBoxFlat.new(); s.bg_color = Color(.86, .81, .74); s.set_corner_radius_all(6); s.border_width_bottom = 5; s.border_color = Color(.5, .45, .4)
+		help.draw_style_box(s, Rect2(o, Vector2(w, 34))); help.draw_string(body, o + Vector2(0, 22), L[i][0], 1, w, 21, INK); help.draw_string(body, o + Vector2(maxf(w, 110) + 18, 23), L[i][1], 0, -1, 21, BONE)
 func pick(p: Node, t: String, k: String, names: Array) -> void:
 	var b := slab(p, t, func() -> void: g.set_opt(k, (int(g.opt[k]) + 1) % names.size()), 26, 58); b.step = func(x: int) -> void: g.set_opt(k, clampi(g.opt[k] + x, 0, names.size() - 1))
 	sets.append(func() -> void: b.val.text = "‹  %s  ›" % names[g.opt[k]])
@@ -346,10 +406,10 @@ func open_opts() -> void:
 func close_opts() -> void:
 	opts.visible = false; g.write_save(); back_to.visible = true; Sfx.play("it_ui_back", -8); (l.opt if back_to == title else l.res).grab_focus()
 func page(s: int) -> void:
-	leaf = posmod(leaf + s, 5); preview.visible = leaf == 0; cams.visible = leaf == 1; if s: Sfx.play("it_ui_tab", -9)
+	leaf = posmod(leaf + s, LEAVES.size()); preview.visible = leaf == 0; cams.visible = leaf == 1; if s: Sfx.play("it_ui_tab", -9)
 	l.back.focus_neighbor_top = NodePath()
 	if leaf == 1: link(leaves[1], cams); arrive(cams, 40)
-	for i in 5: leaves[i].visible = i == leaf; leaf_tabs[i].bg.material.set_shader_parameter("on", 1.0 if i == leaf else 0.0); leaf_tabs[i].cap.modulate = Color.WHITE if i == leaf else DIM
+	for i in LEAVES.size(): leaves[i].visible = i == leaf; leaf_tabs[i].bg.material.set_shader_parameter("on", 1.0 if i == leaf else 0.0); leaf_tabs[i].cap.modulate = Color.WHITE if i == leaf else DIM
 	arrive(leaves[leaf], 40); for q in leaves[leaf].get_children(): if q is Slab: q.grab_focus(); break
 var tab := 0
 var tabs: Array[Slab] = []
@@ -411,7 +471,7 @@ func bar(n: String, pos: Vector2, c: Color, anchor := 2, w := 300.0, h := 11.0) 
 func card(p: Node, id: String, h: float) -> void:
 	var b := slab(p, "", func() -> void: g.buy(id), 26, maxf(h, 58)); b.tone = "ui_tick"; b.focus_entered.connect(func() -> void: present(id)); var small := h > 0; var q := []
 	for i in 3:
-		var a := Label.new(); a.set_anchors_preset(15); a.vertical_alignment = 1; a.add_theme_font_size_override("font_size", [28 if small else 31, 20, 28][i]); a.modulate = [BONE, DIM, GOLD][i]; a.mouse_filter = 2
+		var a := Label.new(); a.set_anchors_preset(15); a.vertical_alignment = 1; a.add_theme_font_size_override("font_size", [28 if small else 31, 20 + int(g.opt.text) * 2, 28][i]); a.modulate = [BONE, DIM, GOLD][i]; a.mouse_filter = 2
 		if i != 1: a.add_theme_font_override("font", big)
 		b.add_child(a); q.append(a)
 	q[0].offset_left = 24 if small else 214; q[1].offset_left = 270 if small else 216; q[2].horizontal_alignment = 2; q[2].offset_right = -26
@@ -439,15 +499,17 @@ func refresh() -> void:
 		q[1].text = note; q[2].text = price; var can: bool = free or p.cash >= cost; q[0].modulate.a = 1.0 if can else .55; q[2].modulate.a = 1.0 if can else .5
 func device() -> void:
 	var pad: bool = g.pad
-	l.keys.text = "A  select     B  back" if pad else "Click to select     M  mute     F11  window"
+	l.keys.text = "A  select     B  back" if pad else "Click to select     %s  mute     F11  window" % Binds.say("mute", false)
 	l.shopk.text = "LB / RB  page     A  buy or equip     Start  go" if pad else "Q / E  page     click to buy or equip"
 	l.optk.text = "LB / RB  page     left / right  change     B  back" if pad else "Q / E  page     left / right or click  change     Esc  back"
-	help.queue_redraw(); if loadp.visible: l.kitk.text = kit_keys()
+	help.queue_redraw(); if bindp.visible and bind_pad != g.pad and asking == "": fill_binds()
+	if loadp.visible: l.kitk.text = kit_keys()
 	if g.state in ["title", "shop", "pause", "end", "crew"]: Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if pad else Input.MOUSE_MODE_VISIBLE
 	if pad: focus_first()
 func focus_first() -> void:
 	if get_viewport() == null or get_viewport().gui_get_focus_owner() != null and get_viewport().gui_get_focus_owner().is_visible_in_tree(): return
-	if opts.visible: page(0)
+	if bindp.visible: bind_b.values()[0].grab_focus()
+	elif opts.visible: page(0)
 	elif modes.visible: modes.get_meta("box").get_child(1).grab_focus()
 	elif crewp.visible: crew_rows[0][0].grab_focus()
 	elif loadp.visible: focus_kit()
@@ -456,6 +518,7 @@ func focus_first() -> void:
 	elif shop.visible and goods.size() > 0: goods[0][0].grab_focus()
 	elif pause.visible: l.res.grab_focus()
 	elif over.visible: l.again.grab_focus()
+func tight(t: String) -> int: return 16 if t.length() < 11 else 13
 func draw_kit() -> void:
 	var p: Player = g.player; var i := 0
 	for id: String in [p.relic, p.tur]:
@@ -463,18 +526,18 @@ func draw_kit() -> void:
 		kit.draw_rect(r, Color(0, 0, 0, .45))
 		if got and icons.has(id): kit.draw_texture_rect(icons[id], Rect2(r.position + Vector2(2, 10), Vector2(104, 58.5)), false, Color.WHITE if i == 2 or p.relic_cd <= 0 else Color(.35, .3, .3))
 		if i == 1 and got: var k := 1 - p.relic_cd / float(Arms.find(id).cool); kit.draw_rect(Rect2(r.position + Vector2(0, 80), Vector2(108 * k, 4)), GOLD if k >= 1 else BLOOD)
-		kit.draw_string(body, r.position + Vector2(6, 19), (("B" if i == 1 else "X") if g.pad else ("Q" if i == 1 else "E")), 0, -1, 16, BONE if got else Color(1, 1, 1, .3))
+		kit.draw_string(body, r.position + Vector2(6, 19), key("relic" if i == 1 else "turret"), 0, 100, tight(key("relic" if i == 1 else "turret")), BONE if got else Color(1, 1, 1, .3))
 		if i == 2: kit.draw_string(big, r.position + Vector2(84, 76), str(p.kits[id]), 0, -1, 22, BONE if got else Color(1, 1, 1, .3))
-	for q in [["A" if g.pad else "Shift", "Slam", 1 - p.slam_cd / 9.0], ["Y" if g.pad else "C", "Rage", p.rage / Player.RAGE if p.rage > 0 else p.fury]]:
+	for q in [[key("slam"), "Slam", 1 - p.slam_cd / 9.0], [key("rage"), "Rage", p.rage / Player.RAGE if p.rage > 0 else p.fury]]:
 		var r := Rect2(i * 118, 0, 108, 84); i += 1; var full: bool = q[2] >= 1 or i == 4 and p.rage > 0; kit.draw_rect(r, Color(0, 0, 0, .45))
 		var c := BONE if full else Color(.5, .44, .42); var o := r.position + Vector2(54, 46)
 		if i == 4 and full: c = Color(1, .3 + .15 * sin(Time.get_ticks_msec() * .012), .15)
 		if i == 3: for y in [-14.0, 0.0]: kit.draw_polyline(PackedVector2Array([o + Vector2(-15, y - 6), o + Vector2(0, y + 7), o + Vector2(15, y - 6)]), c, 5)
 		if i == 3: kit.draw_line(o + Vector2(-26, 18), o + Vector2(26, 18), c, 5)
 		if i == 4: kit.draw_colored_polygon(PackedVector2Array([o + Vector2(-2, -26), o + Vector2(8, -10), o + Vector2(13, -16), o + Vector2(19, 4), o + Vector2(12, 18), o + Vector2(0, 22), o + Vector2(-13, 18), o + Vector2(-19, 3), o + Vector2(-12, -9), o + Vector2(-8, -4)]), c)
-		kit.draw_rect(Rect2(r.position + Vector2(0, 80), Vector2(108 * clampf(q[2], 0, 1), 4)), GOLD if full else BLOOD); kit.draw_string(body, r.position + Vector2(6, 19), q[0], 0, -1, 16, BONE if full else DIM)
+		kit.draw_rect(Rect2(r.position + Vector2(0, 80), Vector2(108 * clampf(q[2], 0, 1), 4)), GOLD if full else BLOOD); kit.draw_string(body, r.position + Vector2(6, 19), q[0], 0, 100, tight(q[0]), BONE if full else DIM)
 var marks := Control.new()
-func spot_of(v: Vector3) -> Vector2: return Vector2(-9999, -9999) if g.cam.is_position_behind(v) else g.cam.unproject_position(v)
+func spot_of(v: Vector3) -> Vector2: return Vector2(-9999, -9999) if g.cam.is_position_behind(v) else g.cam.unproject_position(v) / big_by
 ## Anything staggered wears a closing ring; the one in reach also shows which button finishes it.
 func bubble(at: Vector3, t: String, name_ := "") -> void:
 	var o: Vector2 = spot_of(at); var w := body.get_string_size(t, 0, -1, 19).x + 24 if t != "" else 0.0
@@ -488,17 +551,18 @@ func draw_camp() -> void:
 		var o: Vector2 = spot_of(Vector3(w.p.x, 1.5, w.p.y)); marks.draw_rect(Rect2(o - Vector2(23, 3), Vector2(46, 6)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o - Vector2(22, 2), Vector2(44 * maxf(0, k), 4)), GOLD if k > .4 else BLOOD)
 	var S := marks.size; var u := c.offer()
 	if not u.is_empty():
-		var o: Vector2 = spot_of(Vector3(u.p.x, 1.2 if u.who == null else .2, u.p.y)); var t: String = ("A   " if g.pad else "F   ") + u.ask; var w := body.get_string_size(t, 0, -1, 23).x + 30; marks.draw_rect(Rect2(o + Vector2(-w / 2, 14), Vector2(w, 36)), Color(INK, .88)); marks.draw_rect(Rect2(o + Vector2(-w / 2, 46), Vector2(w, 4)), GOLD); marks.draw_string(body, o + Vector2(-w / 2, 39), t, 1, w, 23, BONE)
+		var o: Vector2 = spot_of(Vector3(u.p.x, 1.2 if u.who == null else .2, u.p.y)); var t: String = key("use") + "   " + u.ask; var w := body.get_string_size(t, 0, -1, 23).x + 30; marks.draw_rect(Rect2(o + Vector2(-w / 2, 14), Vector2(w, 36)), Color(INK, .88)); marks.draw_rect(Rect2(o + Vector2(-w / 2, 46), Vector2(w, 4)), GOLD); marks.draw_string(body, o + Vector2(-w / 2, 39), t, 1, w, 23, BONE)
 	if c.building:
 		var n := c.WORKS.size(); var W := 176.0; var x0 := S.x / 2 - n * W / 2
 		for i in n:
 			var w: Dictionary = c.WORKS[i]; var r := Rect2(x0 + i * W, S.y - 232, W - 8, 74); var on := i == c.pick; marks.draw_rect(r, Color(INK, .9)); marks.draw_rect(Rect2(r.position + Vector2(0, 70), Vector2(r.size.x, 4)), GOLD if on else Color(.3, .26, .24))
 			marks.draw_string(big, r.position + Vector2(12, 32), w.name, 0, -1, 23, BONE if on else DIM); marks.draw_string(body, r.position + Vector2(12, 58), "$%d" % w.cost, 0, -1, 20, GOLD if g.player.cash >= w.cost else BLOOD)
-		marks.draw_string(body, Vector2(0, S.y - 134), "A  place     X  sell     LB / RB  choose     B  done" if g.pad else "Left click  place     Right click  sell     Wheel  choose     B  done", 1, S.x, 19, BONE)
-	elif c.rest > 0: marks.draw_string(body, Vector2(0, S.y - 134), ("View" if g.pad else "B") + "  build        " + ("Click right stick" if g.pad else "T") + "  crew", 1, S.x, 20, DIM)
-	else: marks.draw_string(body, Vector2(0, S.y - 134), ("Click right stick" if g.pad else "T") + "  order: " + c.ORDERS[c.crew[0].order].to_lower(), 1, S.x, 19, DIM)
+		marks.draw_string(body, Vector2(0, S.y - 134), "A  place     X  sell     LB / RB  choose     B  done" if g.pad else "Left click  place     Right click  sell     Wheel  choose     %s  done" % Binds.say("build", false), 1, S.x, 19, BONE)
+	elif c.rest > 0: marks.draw_string(body, Vector2(0, S.y - 134), key("build") + "  build        " + key("crew") + "  crew", 1, S.x, 20, DIM)
+	else: marks.draw_string(body, Vector2(0, S.y - 134), key("crew") + "  order: " + c.ORDERS[c.crew[0].order].to_lower(), 1, S.x, 19, DIM)
 func draw_marks() -> void:
 	if g.level == null or g.state != "play": return
+	hits.draw(self)
 	var by := 0; for k: String in g.boosts: var o: Vector2 = (spot_of(Vector3(g.player.p.x, 0, g.player.p.y)) if g.seen() == 0 else Vector2(marks.size.x / 2, marks.size.y * .68)) + Vector2(0, 34 + by); by += 26; marks.draw_string(body, o + Vector2(-60, 0), g.BOOST[k][0], 1, 120, 16, GOLD); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(80, 4)), Color(0, 0, 0, .65)); marks.draw_rect(Rect2(o + Vector2(-40, 5), Vector2(8 * g.boosts[k], 4)), GOLD)
 	for m: Horde.Mon in g.horde.mons: if m.state == "call" and not m.dead: bubble(Vector3(m.p.x, 2.35, m.p.y), "Staff to this aisle, please" if m.t > .2 else "...")
 	if g.camp.on: draw_camp()
@@ -508,7 +572,7 @@ func draw_marks() -> void:
 	if g.chase.on:
 		var c: Vector2 = marks.size / 2; var h: float = g.chase.heat; marks.draw_arc(c, 34, PI * .75, PI * .75 + PI * .5 * h, 24, Color(1, .75 - .65 * h, .15 * (1 - h), .9), 5, true); marks.draw_arc(c, 34, PI * .25, PI * .25 - PI * .5 * (1 - g.chase.big / 9.0), 24, Color(BONE, .75 if g.chase.big <= 0 else .3), 5, true)
 	if g.seen() > 0 and g.player.hurt_t > .02: # where that came from
-		var f: Vector2 = g.ahead(); var u: Vector2 = (g.player.hurt_from - g.player.p).normalized(); var a := f.angle_to(u) - PI / 2; marks.draw_arc(marks.size / 2, 150, a - .32, a + .32, 20, Color(.95, .08, .04, clampf(g.player.hurt_t * 2.2, 0, .9)), 9, true)
+		var f: Vector2 = g.ahead(); var u: Vector2 = (g.player.hurt_from - g.player.p).normalized(); var a := f.angle_to(u) - PI / 2; marks.draw_arc(marks.size / 2, 150, a - .32, a + .32, 20, Color(Hues.of("foe") if Hues.mode > 0 else Color(.95, .08, .04), clampf(g.player.hurt_t * 2.2, 0, .9)), 9, true)
 	var near_: Horde.Mon = g.player.prey()
 	if g.idx == 5 and not g.night and not g.made.on:
 		for m: Horde.Mon in g.horde.mons: if m.stare and not m.mad and m.p.distance_to(g.player.p) < 4: bubble(Vector3(m.p.x, 2.7, m.p.y), ["May I help you?", "Did you find everything?", "Have a lovely day.", "Follow the arrows."][m.get_instance_id() % 4])
@@ -516,10 +580,10 @@ func draw_marks() -> void:
 		if m.dead or m.state != "reel": continue
 		var h: float = m.lib.meta.h * m.size; var o: Vector2 = spot_of(Vector3(m.p.x, h + .45, m.p.y)); var on := m == near_; var c := Color(1, .62, .12) if on else Color(1, .62, .12, .6); var R := 17.0
 		marks.draw_circle(o, R + 3, Color(0, 0, 0, .65)); marks.draw_arc(o, R, -PI / 2, -PI / 2 + TAU * clampf(1 - m.t / 3.2, 0, 1), 28, c, 4.5, true)
-		if on: marks.draw_string(big, o + Vector2(-20, 8), "A" if g.pad else "F", 1, 40, 21, BONE)
+		if on: var t := key("use"); marks.draw_string(big, o + (Vector2(-20, 8) if t.length() < 3 else Vector2(-80, 44)), t, 1, 40 if t.length() < 3 else 160, 21, BONE)
 var kit := Control.new()
 func show_only(c: Control) -> void:
-	for q: Control in [hud, title, shop, pause, over, opts, modes, files, crewp, loadp, ridep]: q.visible = q == c or (q == hud and c == pause)
+	for q: Control in [hud, title, shop, pause, over, opts, modes, files, crewp, loadp, bindp, ridep]: q.visible = q == c or (q == hud and c == pause)
 	cross.visible = c == hud; Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if c == hud or g.pad else Input.MOUSE_MODE_VISIBLE
 	if c == shop: tab = 0 if goods.is_empty() else tab; turn(0)
 	if c == title: arrive(l.menu)
@@ -554,7 +618,7 @@ func tick(d: float) -> void:
 	if g.camp.on: bars.boss[0].size.x = 600 * maxf(0, g.camp.hp / Camp.FULL)
 	if b: bars.boss[0].size.x = 600 * maxf(0, b.hp / b.top)
 	if crewp.visible and cbody.multimesh: vt += d; cbody.rotation.y = .35 + sin(vt * .7) * .5; var cf := Lib.frame("idle", vt * .3); cbody.multimesh.set_instance_custom_data(0, Color(cf, 0, 0, 0)); var cq: Dictionary = g.camp.crew[cwho]; for h: Node3D in ckit.get_children(): h.transform = Suit.bone(cq.pose, Suit.which(h, cq.kind.names), int(cf))
-	run_toast(d); marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: map.rotation = g.heading() if g.seen() == 0 else g.look.x - PI; cross.position = cross.get_viewport().get_visible_rect().size / 2 if g.seen() > 0 else cross.get_viewport().get_mouse_position() if not g.pad else spot_of(Vector3(p.target.x, 1.05, p.target.y))
+	run_toast(d); hits.run(d); marks.queue_redraw(); spin_model(d); kit.queue_redraw(); if g.level: map.rotation = g.heading() if g.seen() == 0 else g.look.x - PI; cross.position = cross.get_viewport().get_visible_rect().size / 2 if g.seen() > 0 else cross.get_viewport().get_mouse_position() if not g.pad else spot_of(Vector3(p.target.x, 1.05, p.target.y)) * big_by
 	cross.queue_redraw(); map.queue_redraw()
 	post.material.set_shader_parameter("hurt", p.hurt_t); post.material.set_shader_parameter("low", clampf(1 - p.hp / 35, 0, 1) if g.state == "play" else 0.0)
 func draw_map() -> void:
@@ -566,9 +630,9 @@ func draw_map() -> void:
 		var q := (p - o) * k
 		if stick: q = q.clamp(Vector2(-R, -R), Vector2(R, R))
 		if absf(q.x) <= R and absf(q.y) <= R: map.draw_rect(Rect2(q - Vector2(s, s) / 2, Vector2(s, s)), c)
-	for m: Horde.Mon in g.horde.mons: if not m.sunk(): dot.call(m.p, 9.0 if m.kind == "nest" else 3.0, Color(.3, 1, .4) if m.ally else Color(1, .55, .1) if m.kind == "nest" else Color(1, .15, .1), m.kind == "nest")
+	for m: Horde.Mon in g.horde.mons: if not m.sunk(): dot.call(m.p, 9.0 if m.kind == "nest" else 3.0, Hues.of("friend") if m.ally else Hues.of("nest") if m.kind == "nest" else Hues.of("foe"), m.kind == "nest")
 	for a: Array in g.finds: dot.call(a[0], 8.0, GOLD, true)
 	if g.camp.on: dot.call(g.camp.c, 8.0, GOLD, true)
-	for q: Dictionary in g.camp.crew: dot.call(q.p, 4.0, Color(.3, .9, .5))
-	if not g.surv: dot.call(g.level.goal, 9.0, Color(.2, 1, .4) if g.exit_open else Color(.5, .5, .5, .5), g.exit_open)
+	for q: Dictionary in g.camp.crew: dot.call(q.p, 4.0, Hues.of("friend") if Hues.mode > 0 else Color(.3, .9, .5))
+	if not g.surv: dot.call(g.level.goal, 9.0, Hues.of("way") if g.exit_open else Color(.5, .5, .5, .5), g.exit_open)
 	dot.call(o, 5.0, Color.WHITE)

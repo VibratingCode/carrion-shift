@@ -1,0 +1,9 @@
+A mark on the crosshair when you hit, red when it dies. Damage numbers too, if you switch them on
+Arrows show what is coming at you from off the screen
+Change any key or controller button, under Options, Controls
+New Comfort page: bigger text, two sets of colours for colour-blind eyes, and written captions for important sounds
+Map maker: click a room with Copy to take all of it, furniture and doors too. Keep it, name it, and use it on any map
+The monster and marine files are about a quarter smaller and look the same
+Blood on walls is painted on now. It follows the wall and stops at the edge, and none of it hangs in the air
+Map maker: paint takes only the side of a wall you point at, so each side can have its own
+Map maker: the mouse wheel only scrolls and zooms. It never changes a setting

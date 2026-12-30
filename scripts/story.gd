@@ -57,9 +57,11 @@ func run(d: float) -> void:
 func weather(d: float) -> void:
 	if drops_ == null: return
 	drops_.material_override.set_shader_parameter("at", g.focus if g.seen() == 0 else g.cam.position); drops_.material_override.set_shader_parameter("wide", 34.0 if g.seen() == 0 else 26.0); bolt_cd -= d; bolt = maxf(0, bolt - d * 2.6)
-	if not g.level.plan.is_empty() and Skies.kind(g.level) != 0: bolt = 0; return
+	if not g.level.plan.is_empty() and Skies.kind(g.level) not in Skies.STORMS or not g.level.plan.is_empty() and not g.level.airy(): bolt = 0; return
 	if bolt_cd < 0: bolt_cd = randf_range(8, 20); bolt = 1.0; get_tree().create_timer(randf_range(.4, 1.6)).timeout.connect(func() -> void: Sfx.play("it_thunder", -5, randf_range(.8, 1.1)))
-	var k := bolt * (.5 + .5 * sin(bolt * 40)); g.sun.light_energy = .42 + 2.6 * k; Outside.sky().sky_material.set_shader_parameter("bolt", snappedf(k, .25))
+	var k := bolt * (.5 + .5 * sin(bolt * 40)); if g.level.plan.is_empty() or g.level.sky(): g.sun.light_energy = (.42 if g.level.plan.is_empty() else float(Skies.now(g.level)[1])) + 2.6 * k
+	if Skies.sky_: Skies.sky_.sky_material.set_shader_parameter("bolt", snappedf(k, .25))
+	Outside.sky().sky_material.set_shader_parameter("bolt", snappedf(k, .25))
 	if g.idx == 8 and randf() < d * 40: var p: Vector2 = Vector2(g.focus.x, g.focus.z) + Vector2(randf_range(-12, 12), randf_range(-12, 12)); if not g.level.solid(p.x, p.y) and not g.level.covered(p): g.fx.spawn(g.fx.mix, Vector3(p.x, .03, p.y), Vector3(0, .9, 0), .03, .16, Color(.4, .46, .55, .5), 0, .03, 9)
 func alive() -> int: return g.horde.mons.filter(func(m: Horde.Mon) -> bool: return m.kind not in ["maw", "part"]).size()
 func outside(d: float) -> void:

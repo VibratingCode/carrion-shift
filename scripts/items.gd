@@ -116,7 +116,7 @@ func hits(p: Vector2, u: Vector2, far: float, fat := .05, y := INF) -> Array:
 		if c < w and (y == INF or meets(m, y)) and (not tilted or meets(m, hy(a))): o.append([maxf(.2, a - sqrt(w * w - c * c) * .6), m])
 	o.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0]); return o
 func reach(p: Vector2, u: Vector2, far: float, y := INF) -> Array: # [distance, wall normal or null, prop or null]
-	var w: Array = g.level.ray(p, u, far); var o := [far, null, null]
+	var w: Array = g.level.ray(p, u, far, false, true); var o := [far, null, null]
 	if not w.is_empty(): o = [w[0], w[1], null]
 	if limit() < o[0]: o = [limit(), Vector2(), null]
 	var q: Array = g.props_hit(p, u, o[0]); if not q.is_empty() and (y == INF or y < 1.5) and (not tilted or hy(q[0]) < 1.5): o = [q[0], null, q[1]]
@@ -183,7 +183,7 @@ func leech(u: Vector2, m: Vector3, dmg: float) -> void:
 	run_on(n, 1.0, func(e: Dictionary, d: float) -> void:
 		var a: Vector3 = pos[0]; var b := a + f * 27 * d; pos[0] = b; n.position = b; var h := hits(v2(a), u, 27 * d, .12, b.y if high else INF)
 		if h.size() > 0: e.dead = true; suck(h[0][1], dmg, u)
-		elif g.level.solid(b.x, b.z) or gone(b): e.dead = true; board("leech_kiss", a, .3, .3); g.fx.splat(a.x, a.z, .4))
+		elif g.level.stops(b.x, b.z) or gone(b): e.dead = true; board("leech_kiss", a, .3, .3); g.fx.splat(a.x, a.z, .4))
 func suck(o: Horde.Mon, dmg: float, u: Vector2) -> void:
 	hurt(o, dmg, u); board("leech_kiss", chest(o), .55, .35); var v := vis("leech_vein", Vfx.span(chest(o), g.player.tip(), .06, .025), 1.3); var tick := [0.0]
 	v.tick = func(e: Dictionary, d: float) -> void:
@@ -232,7 +232,7 @@ func thumper(m: Vector3, to: Vector2, dmg: float) -> void:
 	var n := solid(mesh.pup, "brass", Transform3D(Basis(), m)); var s := {p = m, v = Vector3(u.x * far / t, 12 * t * .5 - m.y / t + .3, u.y * far / t), hop = 0}; if tilted and tk > .06: s.v = fw(u) * 16 + Vector3.UP * 1.5 # pointed up, it goes up
 	run_on(n, 2.2, func(e: Dictionary, d: float) -> void:
 		s.v.y -= 12 * d; var b: Vector3 = s.p + s.v * d
-		if g.level.solid(b.x, b.z): s.v.x *= -.45; s.v.z *= -.45; b.x = s.p.x; b.z = s.p.z; snd("thump_tink", v2(b), -10)
+		if g.level.stops(b.x, b.z): s.v.x *= -.45; s.v.z *= -.45; b.x = s.p.x; b.z = s.p.z; snd("thump_tink", v2(b), -10)
 		if b.y > g.level.top() - .1: b.y = g.level.top() - .1; s.v.y *= -.4; snd("thump_tink", v2(b), -10)
 		if b.y < .08:
 			b.y = .08; s.v = Vector3(s.v.x * .45, absf(s.v.y) * .4, s.v.z * .45); s.hop += 1; snd("thump_tink", v2(b), -9)
@@ -266,7 +266,7 @@ func ripsaw(u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("ripsaw", v2(m), -8, randf_range(.95, 1.1)); g.shake(.08); var n := Node3D.new(); add_child(n); n.position = m; var b := solid(mesh.saw, "chrome", Transform3D()); b.reparent(n, false); b.rotation = Vector3(0, 0, PI / 2); var f := Vfx.node("saw_blur", mesh.sawdisc); n.add_child(f); f.rotation.x = PI / 2; f.position.y = .012
 	var s := {p = v2(m), v = u.rotated(randfn(0, .03)) * 19 * Vector2(fw(u).x, fw(u).z).length(), left = 4, cut = {}, y = m.y, k = fw(u).y}; var high := tilted
 	run_on(n, 2.6, func(e: Dictionary, d: float) -> void:
-		var sp: float = s.v.length(); var w: Vector2 = s.v / sp; var r: Array = g.level.ray(s.p, w, sp * d + .15)
+		var sp: float = s.v.length(); var w: Vector2 = s.v / sp; var r: Array = g.level.ray(s.p, w, sp * d + .15, false, true)
 		b.rotation.y += d * 45; n.rotation.z = sin(e.t * 9) * .12
 		if not r.is_empty() and r[0] < sp * d + .15:
 			s.left -= 1; s.v = s.v.bounce(r[1]) * .9; s.cut.clear(); var at := v3(s.p + w * r[0], n.position.y); board("saw_gash", at, .55, .22); g.fx.flash(at, Color(1, .8, .5), 2, .06, 5); snd("saw_wall", s.p, -10, randf_range(.8, 1.3))
@@ -292,7 +292,7 @@ func hornet(u: Vector2, m: Vector3, dmg: float, s: Dictionary) -> void:
 		for o: Horde.Mon in g.horde.near(v2(st.p), 1.2):
 			if not o.dead and o.p.distance_to(v2(st.p)) < o.k.r + .12 and st.p.y < tall(o) + .5: hurt(o, dmg, v2(st.v).normalized() * .6); e.dead = true; if randf() < .6: board("hornet_comb", st.p, .36, .3)
 			if e.dead: break
-		if not e.dead and (g.level.solid(st.p.x, st.p.z) or gone(st.p)): e.dead = true; board("hornet_comb", st.p - st.v * d, .28, .25)
+		if not e.dead and (g.level.stops(st.p.x, st.p.z) or gone(st.p)): e.dead = true; board("hornet_comb", st.p - st.v * d, .28, .25)
 		var q: Array = g.props_hit(v2(st.p), v2(st.v).normalized(), .25); if not q.is_empty() and st.p.y < 1.5: g.prop_hurt(q[1], dmg); e.dead = true
 	, func(_e: Dictionary) -> void: tr.queue_free())
 	live.back().extra = tr
@@ -324,7 +324,7 @@ func limpet(u: Vector2, m: Vector3, dmg: float) -> void:
 		if s.stuck < 0:
 			s.v.y -= 9 * d; var b: Vector3 = s.p + s.v * d
 			for h: Array in hits(v2(s.p), v2(s.v).normalized(), v2(s.v).length() * d, .1, s.p.y if high else INF): s.o = h[1]; s.off = Vector3(-u.x * s.o.k.r * .8, chest(s.o).y - s.o.y, -u.y * s.o.k.r * .8); hurt(s.o, 8, u * .2); break
-			if s.o or gone(b) or g.level.solid(b.x, b.z): s.stuck = 0.0; snd("limpet_stick", v2(s.p), -4); s.ping = Vfx.node("limpet_ping"); add_child(s.ping); s.p.y = maxf(s.p.y, .06)
+			if s.o or gone(b) or g.level.stops(b.x, b.z): s.stuck = 0.0; snd("limpet_stick", v2(s.p), -4); s.ping = Vfx.node("limpet_ping"); add_child(s.ping); s.p.y = maxf(s.p.y, .06)
 			else: s.p = b; n.global_transform = face(b, s.v)
 		else:
 			s.stuck += d; s.beep -= d
@@ -340,7 +340,7 @@ func limpet(u: Vector2, m: Vector3, dmg: float) -> void:
 func sinkhole(m: Vector3, to: Vector2, dmg: float) -> void:
 	snd("sinkhole", v2(m), -2); g.shake(.4); g.fx.flash(m, Color(.5, .2, 1), 7, .2, 10); var n := Node3D.new(); add_child(n); n.position = m; var core := solid(mesh.ball, black(), Transform3D()); core.reparent(n, false); core.scale = Vector3.ONE * .13
 	var lens := Vfx.node("hole_lens", mesh.ball); n.add_child(lens); lens.scale = Vector3.ONE * .4; var acc := Vfx.node("hole_disc"); n.add_child(acc); acc.scale = Vector3(.45, 1, .45)
-	var p0 := v2(m); to = p0 + (to - p0).limit_length(14); var u := (to - p0).normalized(); var w: Array = g.level.ray(p0, u, p0.distance_to(to)); if not w.is_empty(): to = p0 + u * maxf(0, w[0] - .5)
+	var p0 := v2(m); to = p0 + (to - p0).limit_length(14); var u := (to - p0).normalized(); var w: Array = g.level.ray(p0, u, p0.distance_to(to), false, true); if not w.is_empty(): to = p0 + u * maxf(0, w[0] - .5)
 	var up := clampf(hy(p0.distance_to(to)), .8, 2.8) if tilted else 1.1; var fly := maxf(.1, p0.distance_to(to) / 11); var s := {open = false, bite = 0.0}
 	run_on(n, fly + 3.4, func(e: Dictionary, d: float) -> void:
 		if e.t < fly: n.position = m.lerp(v3(to, up), e.t / fly); return
@@ -412,7 +412,7 @@ func spew(d: float, m: Vector3, a: Vector3, on: float) -> void:
 		if thrown % 11 == 5: g.fx.spawn(g.fx.glow, from + a * minf(room, 1.0), v * randf_range(.2, .5) + Vector3(randfn(0, .8), randf_range(0, 2), randfn(0, .8)), .014, randf_range(.5, .9), Color(1, .45, .08), 0, .03, 9, .5, 0, 3) # drips
 	nozzle = m; aimed = a
 func pool_at(p: Vector2) -> void:
-	if g.level.solid(p.x, p.y): return
+	if g.level.stops(p.x, p.y): return
 	for q: Array in pools: if q[0].distance_to(p) < .75: q[2] = maxf(q[2], 5.0); return
 	if pools.size() > 130: return
 	var r := randf_range(1.2, 1.85); var e := disc("fire_pool", p, r, 6.5); pools.append([p, r, 6.0]); g.fx.scorch(p.x, p.y, r * .7)
@@ -428,7 +428,7 @@ func spike_mesh() -> Mesh: return mesh.spike
 func sunline(p: Vector2, u: Vector2, dmg: float) -> void:
 	snd("sunline", p, -11, 1, .13); g.shake(.05); var a := p; var far := 30.0; var seg := []; var hit_ := {}
 	for i in 4:
-		var w: Array = g.level.ray(a, u, far); var l: float = w[0] if not w.is_empty() else far; if limit() < l: l = limit(); w = []
+		var w: Array = g.level.ray(a, u, far, false, true); var l: float = w[0] if not w.is_empty() else far; if limit() < l: l = limit(); w = []
 		var y0 := hy(td if i == 0 else 0.0); var y1 := hy(l); var q: Array = g.props_hit(a, u, l); if not q.is_empty() and hy(q[0]) < 1.5: g.prop_hurt(q[1], dmg)
 		for h: Array in hits(a, u, l, .08):
 			var o: Horde.Mon = h[1]; if hit_.has(o): continue
@@ -506,7 +506,7 @@ func orb(u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("orb", v2(m), -2); g.shake(.2); g.fx.flash(m, Color(.4, .55, 1), 6, .2, 10); g.fx.spray(g.player.tip() - v3(u, 0) * .6, Vector3(0, -.4, 0), 5, 1.5, false, .3, .03)
 	var n := Vfx.node("orb_core"); add_child(n); n.position = m; n.scale = Vector3.ONE * .55; var s := {p = m, bite = .1}; var f := fw(u)
 	run_on(n, 5.5, func(e: Dictionary, d: float) -> void:
-		var go := 4.6 * d; var r: Array = g.level.ray(v2(s.p), u, go + .45); if not r.is_empty() and r[0] < go + .45: e.t = maxf(e.t, e.life - .35)
+		var go := 4.6 * d; var r: Array = g.level.ray(v2(s.p), u, go + .45, false, true); if not r.is_empty() and r[0] < go + .45: e.t = maxf(e.t, e.life - .35)
 		else: s.p += f * go; s.p.y = clampf(s.p.y, .5, minf(3.2, g.level.top() - .5)) # it hangs where things can feel it
 		n.position = s.p + Vector3(0, .12 * sin(e.t * 7), 0); n.set_instance_shader_parameter("amt", minf(1, (e.life - e.t) * 3)); s.bite -= d; if s.bite > 0: return
 		s.bite = .17; g.fx.flash(s.p, Color(.4, .55, 1), 3.5, .16, 9); var near_: Array = g.horde.near(v2(s.p), 6.5).filter(func(o: Horde.Mon) -> bool: return not o.dead and o.p.distance_to(v2(s.p)) < 4.8 + o.k.r and g.level.sees(v2(s.p), o.p)); near_.sort_custom(func(a: Horde.Mon, b: Horde.Mon) -> bool: return a.p.distance_squared_to(v2(s.p)) < b.p.distance_squared_to(v2(s.p)))
@@ -515,7 +515,7 @@ func orb(u: Vector2, m: Vector3, dmg: float) -> void:
 	, func(_e: Dictionary) -> void: g.fx.flash(s.p, Color(.5, .65, 1), 6, .2, 10); g.fx.sparks(s.p, Vector3.UP * .4, 18, Color(.5, .65, 1), 8); snd("orb_zap", v2(s.p), -2, .6))
 ## Charged by holding the trigger, then everything in the line is hit at once.
 func ion(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
-	g.player.spin = 0; snd("ion", p, 1); g.shake(.6); g.fx.flash(m, Color(.4, .5, 1), 9, .2, 14); g.player.push -= u * 5; var w: Array = g.level.ray(p, u, 40); var far: float = w[0] if not w.is_empty() else 40.0; if limit() < far: far = limit(); w = [far, Vector2()]
+	g.player.spin = 0; snd("ion", p, 1); g.shake(.6); g.fx.flash(m, Color(.4, .5, 1), 9, .2, 14); g.player.push -= u * 5; var w: Array = g.level.ray(p, u, 40, false, true); var far: float = w[0] if not w.is_empty() else 40.0; if limit() < far: far = limit(); w = [far, Vector2()]
 	for h: Array in hits(p, u, far, .28): hurt(h[1], dmg, u * 1.6, "blast" if h[1].k.mass < 5 else "beam", .3); if not h[1].dead: h[1].push += u * 9 / sqrt(h[1].k.mass)
 	for i in 6:
 		var q: Array = g.props_hit(p, u, far)
@@ -533,7 +533,7 @@ func magma(p: Vector2, u: Vector2, m: Vector3, dmg: float) -> void:
 	var hot := pt(at).y
 	for o: Horde.Mon in g.horde.near(at, 2.6): if not o.dead and hot < tall(o) + 1 and o.p.distance_to(at) < 1.0 + o.k.r: o.burn = maxf(o.burn, 2.0); o.scald = maxf(o.scald, 40 * g.player.power); if h.is_empty() or o != h[0][1]: hurt(o, dmg * .35, (o.p - at).normalized() * .3, "fire")
 	if randf() < .5: g.fx.sparks(pt(at), v3(-u * .5, .6), 4, Color(1, .5, .1), 7)
-	if randf() < .22 and pt(at).y < 2: var o := at - u * .15 + Vector2(randfn(0, .4), randfn(0, .4)); if not g.level.solid(o.x, o.y): disc("magma_drop", o, randf_range(.35, .75), 3.6); pools.append([o, .6, 2.0, true])
+	if randf() < .22 and pt(at).y < 2: var o := at - u * .15 + Vector2(randfn(0, .4), randfn(0, .4)); if not g.level.stops(o.x, o.y): disc("magma_drop", o, randf_range(.35, .75), 3.6); pools.append([o, .6, 2.0, true])
 ## Streams stay attached to the muzzle between ticks, so they are placed every frame.
 func streams(d: float) -> void:
 	var pl: Player = g.player; var s: Dictionary = pl.st(); var id: String = pl.w().id; var on: float = s.on if pl.hp > 0 else 0.0; var m := pl.tip(); sight(m); var a := fw(pl.aim)
@@ -546,7 +546,7 @@ func streams(d: float) -> void:
 		beams[i].visible = lit and i < seg.size(); kiss[i].visible = beams[i].visible
 		if lit and i < seg.size():
 			var p0 := m if i == 0 else v3(seg[i][0], seg[i][2]); var p1 := v3(seg[i][1], seg[i][3])
-			if i == 0: var f: Array = g.level.ray(pl.p, pl.aim, 30); p1 = pt(pl.p + pl.aim * minf(limit(), f[0] if not f.is_empty() else 30.0))
+			if i == 0: var f: Array = g.level.ray(pl.p, pl.aim, 30, false, true); p1 = pt(pl.p + pl.aim * minf(limit(), f[0] if not f.is_empty() else 30.0))
 			beams[i].global_transform = Vfx.span(p0, p1, .15); beams[i].set_instance_shader_parameter("amt", p0.distance_to(p1) * .1); kiss[i].global_transform = Transform3D(Basis.from_scale(Vector3.ONE * .6), p1)
 	var up: bool = id == "ion" and pl.hp > 0 and pl.spin > .02; draw_in.visible = up
 	if up: draw_in.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * (.75 - .35 * pl.spin)), m); draw_in.set_instance_shader_parameter("amt", pl.spin); if pl.spin < .15: snd("ion_up", pl.p, -7, 1, .7)

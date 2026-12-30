@@ -7,7 +7,7 @@ const ACTS := [ # name, what it says, key, button (-1: only on one of the two)
 	["up", "Move up", KEY_W, -1], ["down", "Move down", KEY_S, -1], ["left", "Move left", KEY_A, -1], ["right", "Move right", KEY_D, -1],
 	["fire", "Fire", -MOUSE_BUTTON_LEFT, RT], ["nade", "Grenade", -MOUSE_BUTTON_RIGHT, LT], ["dash", "Dash", KEY_SPACE, JOY_BUTTON_LEFT_SHOULDER], ["slam", "Ground slam", KEY_SHIFT, -1],
 	["use", "Glory kill, use", KEY_F, JOY_BUTTON_A], ["rage", "Rage", KEY_C, JOY_BUTTON_Y], ["relic", "Use artifact", KEY_Q, JOY_BUTTON_B], ["turret", "Place turret", KEY_E, JOY_BUTTON_X],
-	["swap", "Change turret", KEY_R, JOY_BUTTON_BACK], ["next", "Next weapon", 0, JOY_BUTTON_RIGHT_SHOULDER],
+	["swap", "Reload, change turret", KEY_R, JOY_BUTTON_BACK], ["next", "Next weapon", 0, JOY_BUTTON_RIGHT_SHOULDER],
 	["gun1", "Pistols", KEY_1, JOY_BUTTON_DPAD_UP], ["gun2", "Automatic", KEY_2, JOY_BUTTON_DPAD_RIGHT], ["gun3", "Explosive", KEY_3, JOY_BUTTON_DPAD_DOWN], ["gun4", "Heavy", KEY_4, JOY_BUTTON_DPAD_LEFT],
 	["light", "Flashlight", KEY_L, JOY_BUTTON_RIGHT_STICK], ["view", "Change view", KEY_V, JOY_BUTTON_LEFT_STICK], ["sneak", "Sneak", KEY_CTRL, -1], ["build", "Build, in Holdout", KEY_B, -1], ["crew", "Crew orders", KEY_T, -1],
 	["turn_l", "Camera left", KEY_COMMA, -1], ["turn_r", "Camera right", KEY_PERIOD, -1], ["tilt_u", "Camera higher", KEY_PAGEUP, -1], ["tilt_d", "Camera lower", KEY_PAGEDOWN, -1], ["zoom_i", "Camera closer", KEY_EQUAL, -1], ["zoom_o", "Camera further", KEY_MINUS, -1], ["home", "Camera reset", KEY_HOME, -1], ["mute", "Sound on, off", KEY_M, -1]]

@@ -23,6 +23,6 @@ void fragment() {
 	if (style == 8) { vec2 b = abs(fract(p / 2.0) - 0.5) * 2.0; seam = smoothstep(0.03, 0.0, abs(max(b.x, b.y) - 0.72)) * 0.6; c = tint * mix(0.75, 1.05, n); }
 	if (style == 9) { float k = mod(floor(p.x / size) + 2.0 * floor(p.y / size), 4.0); c = (k < 0.5 ? vec3(0.6, 0.2, 0.22) : k < 1.5 ? vec3(0.66, 0.5, 0.15) : k < 2.5 ? vec3(0.16, 0.36, 0.5) : tint) * mix(0.7, 1.1, n); }
 	c *= 1.0 - seam * 0.75;
-	ALBEDO = c; ROUGHNESS = 0.8; METALLIC = style == 0 ? 0.35 : 0.0;
+	ALBEDO = c; ROUGHNESS = 0.8; METALLIC = 0.0;
 	EMISSION = c * (style == 2 ? 0.22 : style == 1 ? 0.12 : style == 7 ? 0.3 : style > 7 ? 0.16 : style > 4 ? 0.07 : 0.05) * lamp;
 }

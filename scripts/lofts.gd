@@ -110,11 +110,45 @@ static func raise(L: Level) -> void:
 			if L.flights.any(func(e: Dictionary) -> bool: return e.up and absf(e.o.x - i * T) < 3.4): continue
 			for j in N:
 				if over(L, i, j) and over(L, i - 1, j) and is_equal_approx(walls(L, i, j), walls(L, i - 1, j)) and walls(L, i, j) > 3.4: at_.append(Transform3D(Basis(), Vector3(i * T, walls(L, i, j), (j + .5) * T)))
-		L.many(st.commit(), L.wmat(th.wall * .6, th.flesh * .3, .7), at_, false)
+		L.many(st.commit(), steel(L, th), at_, false)
+		trim(L, th)
 	for n in L.get_children().slice(n0):
 		L.remove_child(n)
 		L.roof.add_child(n)
 	L.add_child(L.roof)
+## Beams have to be seen against a pale wall as beams, not as bites out of it.
+static func steel(L: Level, th: Dictionary) -> ShaderMaterial:
+	return L.wmat((th.wall as Color).lerp(Color(.3, .29, .28), .7), th.flesh * .3, .1)
+## Where wall and ceiling meet: a channel along the top, and a shoe on the wall under each beam's end.
+static func trim(L: Level, th: Dictionary) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	L.box(st, Vector3(0, -.09, .05), Vector3(T + .1, .18, .1))
+	L.box(st, Vector3(0, -.2, .035), Vector3(T + .07, .04, .07))
+	var shoe := SurfaceTool.new()
+	shoe.begin(Mesh.PRIMITIVE_TRIANGLES)
+	L.box(shoe, Vector3(0, -.63, .16), Vector3(.5, .08, .32))
+	L.box(shoe, Vector3(0, -.86, .05), Vector3(.42, .52, .1))
+	L.box(shoe, Vector3(0, -.8, .16), Vector3(.07, .3, .22))
+	var runs := []
+	var ends := []
+	var all: Array = L.upper[1].duplicate()
+	for id: int in L.upper[3]: all.append_array(L.upper[3][id])
+	for f: Transform3D in all:
+		var u := f.basis.z.normalized()
+		var c := f.origin + u * .5
+		var i := floori(c.x / T)
+		var j := floori(c.z / T)
+		if not L.inner(i, j) or not over(L, i, j): continue
+		var h := walls(L, i, j)
+		runs.append(Transform3D(f.basis.orthonormalized(), f.origin + Vector3.UP * h))
+		if absf(u.z) < .5 or h <= 3.4: continue
+		for x: int in [i, i + 1]: # a beam runs over every third seam
+			if x % 3 != 0 or x < 3 or L.flights.any(func(e: Dictionary) -> bool: return e.up and absf(e.o.x - x * T) < 3.4): continue
+			if x == i + 1 and L.inner(i + 1, j) and not L.inner(i + 1, j - signi(int(u.z))): continue # the next piece of wall puts it there
+			ends.append(Transform3D(f.basis.orthonormalized(), Vector3(x * T, h, f.origin.z)))
+	L.many(st.commit(), steel(L, th), runs, false)
+	L.many(shoe.commit(), steel(L, th), ends, false)
 ## Daylight, or whatever is up there, falls into a yard inside a building.
 static func shine(L: Level) -> void:
 	if L.heights.is_empty() or L.sky(): return

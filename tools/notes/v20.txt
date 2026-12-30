@@ -1,0 +1,10 @@
+Map maker: everything you see can be picked and changed now, also the lamps, pipes and doors a place comes with. Click it, then move it, change it or throw it out
+Pull the round handle over whatever you picked to hang it higher or lower
+Every piece has its own size, height, tilt and tint, and any light can have any colour
+Monsters can be bigger, faster, tougher or meaner, one by one
+Lamps, walls and floors in colours of your own, for each floor of a map
+Fake fire: looks like the real thing, burns nobody, and everybody walks through it
+New start for a map: no weapons at all. Fists until you find something better
+The Service Pistol holds 16 rounds and has to be reloaded. He never runs out of magazines. R, or View on a controller, reloads early
+Smoke hides the fire behind it
+Mended: ragged black walls and ceilings seen from close by, and a flashlight that burned pale walls white

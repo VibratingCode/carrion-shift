@@ -2,7 +2,7 @@ class_name Arms
 ## The armoury. Every item has its own model, its own moving parts and its own way of killing.
 const GROUPS := ["Sidearms", "Automatics", "Explosives", "Heavies", "Artifacts", "Turrets", "Armour"]
 const LIST := [
-	{id = "nine", name = "Service Pistol", group = 0, rate = .2, dmg = 21.0, ammo = -1, price = 0, blurb = "Standard 9 mm sidearm. Weak, reliable, and it never runs dry."},
+	{id = "nine", name = "Service Pistol", group = 0, rate = .2, dmg = 21.0, ammo = -1, price = 0, blurb = "Standard 9 mm sidearm. Sixteen in the magazine, and he never runs out of magazines."},
 	{id = "shotgun", name = "Riot Shotgun", group = 0, rate = .62, dmg = 17.0, ammo = 60, pack = 24, price = 500, refill = 60, blurb = "12 gauge pump action. Takes a husk apart in one pull."},
 	{id = "pistols", tier = 1, name = "Twin .45s", group = 0, rate = .12, dmg = 16.0, ammo = -1, price = 900, blurb = "A matched pair of heavy automatics. Unlimited magazines."},
 	{id = "judge", tier = 1, name = ".44 Magnum", group = 0, rate = .52, dmg = 95.0, ammo = 48, pack = 24, price = 700, refill = 80, blurb = "Heavy slugs that glance from body to body, up to six of them."},
@@ -130,20 +130,28 @@ static func rack(t: float) -> float: return smoothstep(.17, .28, t) * (1 - smoot
 static func broke(t: float) -> float: return smoothstep(.16, .3, t) * (1 - smoothstep(.9, 1.0, t))
 ## Where the hands hold each gun, in the gun's own space.
 const GRIP := {nine = Vector3(.015, -.1, -.03), shotgun = Vector3(0, -.03, .42), judge = Vector3(.02, -.13, -.09), leech = Vector3(.02, -.09, -.02), rattler = Vector3(0, -.13, .14), carbine = Vector3(0, -.03, .33), ripsaw = Vector3(0, -.13, .33), hornet = Vector3(0, -.03, .18), grinder = Vector3(.12, .02, .16), thumper = Vector3(0, -.05, .26), rainmaker = Vector3(0, -.1, .34), limpet = Vector3(0, -.065, .11), sinkhole = Vector3(.1, -.03, .12), crematory = Vector3(0, -.06, .36), winter = Vector3(0, -.14, .22), sunline = Vector3(.05, -.06, .02), choir = Vector3(0, -.08, .08), laser = Vector3(0, -.03, .26), rocket = Vector3(0, -.05, .24), plasma = Vector3(0, -.07, .12), ion = Vector3(0, -.11, .1), orb = Vector3(0, -.065, .08), magma = Vector3(.12, .02, .14)}
+## The pistol's magazine: how far out of the grip it is, while the reload runs from 0 to 1.
+static func mag_off(u: float) -> float: return 0.0 if u <= .1 else -7.0 * (u - .1) * (u - .1) - .04 * smoothstep(.1, .14, u) if u < .3 else -.24 * (1 - smoothstep(.42, .58, u))
 static func left_hand(id: String, s: Dictionary) -> Vector3:
 	var h: Vector3 = GRIP.get(id, Vector3(0, -.05, .28)); var t: float = s.since
 	if id == "shotgun": h.z -= .1 * rack(t)
+	elif id == "nine" and s.get("load", 0.0) > 0:
+		var u: float = s.load; var low := Vector3(0, -.175, -.078) + Vector3(0, .964, .267) * mag_off(u) if u > .3 else Vector3(0, -.42, -.15)
+		h = h.lerp(Vector3(.16, -.42, -.2).lerp(low, smoothstep(.32, .45, u)), smoothstep(.06, .24, u)).lerp(h, smoothstep(.62, .8, u))
 	elif id == "thumper":
 		h.y -= .1 * broke(t)
 		var go := smoothstep(.34, .48, t) * (1 - smoothstep(.84, .96, t)); var load := smoothstep(.56, .7, t)
 		h = h.lerp(Vector3(.2, -.32, -.12).lerp(Vector3(.02, .04, -.03), load), go)
 	return h
 static func right_hand(id: String) -> Vector3: return {shotgun = Vector3(0, -.06, .03), grinder = Vector3(0, .17, -.05), magma = Vector3(0, .17, -.05), hornet = Vector3(-.005, -.1, -.05), sinkhole = Vector3(-.005, -.12, -.17), sunline = Vector3(-.005, -.12, -.16), choir = Vector3(-.005, -.11, -.14), plasma = Vector3(-.005, -.1, -.11), ion = Vector3(-.005, -.12, -.14), limpet = Vector3(-.005, -.1, -.1), rocket = Vector3(-.005, -.05, -.05), rattler = Vector3(0, -.09, -.06), carbine = Vector3(0, -.09, -.07)}.get(id, Vector3(-.005, -.1, -.06))
+const LOAD_S := 1.15 # seconds a reload takes
 static func ex(t: float, k: float) -> float: return exp(-t * k) if t >= 0 else 0.0
 static func move(n: Node3D, id: String, s: Dictionary, d: float) -> void:
 	var t: float = s.since; var c: float = s.clock
 	match id:
-		"nine": n.get_node("Slide").position.z = -.06 * ex(t, 26)
+		"nine":
+			var u: float = s.get("load", 0.0); n.get_node("Slide").position.z = -.06 * maxf(ex(t, 26), float(s.get("empty", false)) * (1 - smoothstep(.74, .78, u)))
+			var m: Node3D = n.get_node("Well/Mag"); m.position.y = mag_off(u); m.visible = u < .25 or u > .42
 		"shotgun": n.get_node("Forend").position.z = -.1 * rack(t)
 		"rattler": n.get_node("Bolt").position.z = .05 - .07 * absf(sin(c * 46)) * s.on
 		"carbine": n.get_node("Bolt").position.z = .02 - .06 * ex(t, 30)
@@ -188,7 +196,9 @@ static func recoil(id: String, s: Dictionary) -> Transform3D:
 			# kick, then the whole gun rolls and dips against the hand that racks it
 			var k := rack(t); var jolt := ex(absf(t - .29), 34) - ex(absf(t - .47), 30)
 			r = Vector3(-.34 * ex(t, 10) - .2 * k, .1 * k, .34 * k); p = Vector3(.0, .03 * k, -.17 * ex(t, 10) + .05 * k - .045 * jolt)
-		"nine": r.x = -.3 * ex(t, 15); p.z = -.025 * ex(t, 20)
+		"nine":
+			var u: float = s.get("load", 0.0); var k := smoothstep(0, .14, u) * (1 - smoothstep(.8, 1, u)); var jolt := ex(absf(u - .58) * LOAD_S, 24) * float(u > 0) - .7 * ex(absf(u - .77) * LOAD_S, 26) * float(u > 0)
+			r = Vector3(-.3 * ex(t, 15) - .32 * k, .18 * k, .5 * k); p = Vector3(.02 * k, .12 * k + .018 * jolt, -.025 * ex(t, 20) - .03 * k)
 		"rattler": p = Vector3(sin(c * 131), cos(c * 113), 0) * .009 * s.on; r = Vector3(-.04, sin(c * 37) * .02, .03 * sin(c * 61)) * s.on
 		"carbine": p.z = -.045 * ex(t, 18); r.x = -.05 * ex(t, 14) - .03 * s.on
 		"thumper": var o := broke(t); r = Vector3(-.7 * ex(t, 7) - .22 * o, 0, -.3 * o); p = Vector3(.02 * o, -.03 * o, -.18 * ex(t, 8)); p.y += .035 * ex(absf(t - 1.0), 26)

@@ -17,7 +17,7 @@ static func but(sets: Array, ids: Array) -> Array: return shelf(sets).filter(fun
 const ROOMS_TAB := 7
 const FAVES := 29
 const PAINTS := [21, 22]
-const HAZARDS := [["h_void", "Void", "A hole with no bottom"], ["h_fire", "Undying fire", "Burns forever"], ["h_acid", "Acid", "Eats him, and them"], ["h_lava", "Lava", "Worse"], ["h_steam", "Steam jets", "Scalding. Good with a rhythm"], ["h_shock", "Live floor", "Electric. Holds him where he stands"], ["h_gas", "Toxic gas", "Slows him down and wears him out. A fog repeller keeps it off"]]
+const HAZARDS := [["h_void", "Void", "A hole with no bottom"], ["h_fire", "Undying fire", "Burns forever"], ["h_faux", "Fake fire", "Looks like fire and does nothing. Everybody walks right through it"], ["h_acid", "Acid", "Eats him, and them"], ["h_lava", "Lava", "Worse"], ["h_steam", "Steam jets", "Scalding. Good with a rhythm"], ["h_shock", "Live floor", "Electric. Holds him where he stands"], ["h_gas", "Toxic gas", "Slows him down and wears him out. A fog repeller keeps it off"]]
 const STORY := [["person", "Person", "One of the crew. Can talk, follow him, or guard a place"], ["event", "Event", "Drag a box. Things happen, one after another, when he walks in, or on a signal"], ["secret", "Secret wall", "Drag over floor. Looks like solid wall until he uses it or shoots it"], ["fog", "Fog", "Drag a box. Thick, and any colour"]]
 ## Things that cover tiles, not stand on a spot.
 const AREAS := ["zone", "door", "secdoor", "event", "secret", "fog", "roof", "push", "field"]
@@ -111,7 +111,7 @@ static func tab(i: int) -> Array:
 		17: return shelf([Stage.HOUSE])
 		18: return shelf([Stage.DREAD])
 		19: return shelf([Stage.FLOORS])
-		20: return shelf([Stage.WALLS])
+		20: return shelf([Stage.WALLS, Stage.FITS])
 		21: return Coat.list(false)
 		22: return Coat.list(true)
 		23: return shelf([Stage.MOUTHS])

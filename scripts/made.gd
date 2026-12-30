@@ -12,7 +12,8 @@ const KITS := [
 	["Pistol only", {}],
 	["Basic guns", {shotgun = 60, rattler = 320}],
 	["Well armed", {shotgun = 60, carbine = 480, thumper = 24, plasma = 40}],
-	["Every gun", {}]]
+	["Every gun", {}],
+	["No weapons", {}]]
 const GOALS := [["auto", "Whatever is on the map"], ["reach", "Get to the exit"], ["nests", "Destroy the nests"], ["kill", "Kill everything"], ["boss", "Kill the boss"], ["finds", "Find the parts"], ["hold", "Hold out"], ["cargo", "Bring the cargo out"], ["none", "Never ends"]]
 const TUNES := [["", "Normal"], ["park", "Car park"], ["pipes", "Pipes"], ["pools", "Pools"], ["waltz", "Waltz"], ["party", "Party"], ["siren", "Siren"]]
 const FLOW := [0.0, 11.0, 6.0, 2.8] # seconds between strays
@@ -21,7 +22,9 @@ const RULES := {goal = "auto", secs = 90, hard = 1.0, kit = 1, flow = 0, dark = 
 const STYLES := ["Shutter", "Sliding steel", "Glass", "Blast door", "Bars"]
 const HOWS := [["card", "Card, switch or zone"], ["scan", "Security scan"], ["wire", "A signal"], ["near", "Walking up to it"]]
 ## What belongs to one floor. The floor he is on lies open in the map itself, the others are packed away in "floors".
-const FLOOR := ["theme", "seed", "tiles", "things", "fl", "wl", "sky", "hour", "days", "open", "tall"]
+const FLOOR := ["theme", "seed", "tiles", "things", "fl", "wl", "sky", "hour", "days", "open", "tall", "gone", "plain", "hl", "hw", "hf", "meat"]
+## What each of those is when nobody has touched it.
+const EMPTY := {sky = 0, hour = -1.0, days = 0, open = false, tall = 0.0, gone = [], plain = false, hl = "", hw = "", hf = "", meat = -1.0}
 const BOSSES := ["forkman", "drain", "stoker", "voice", "matriarch", "landlord"]
 var g: Node
 var on := false
@@ -74,7 +77,7 @@ static func blank() -> Dictionary:
 	for y in N:
 		for x in N:
 			s += "." if Rect2i(12, 12, 16, 16).has_point(Vector2i(x, y)) else " "
-	return {v = 2, name = "", theme = 0, seed = 7, tiles = s, start = [40.0, 50.0], exit = [40.0, 29.0], things = [], rules = RULES.duplicate(true), floors = [{}], at = 0, sf = 0, ef = 0, notes = "", fl = "", wl = "", sky = 0, hour = -1.0, days = 0, open = false, tall = 0.0}
+	return {v = 2, name = "", theme = 0, seed = 7, tiles = s, start = [40.0, 50.0], exit = [40.0, 29.0], things = [], rules = RULES.duplicate(true), floors = [{}], at = 0, sf = 0, ef = 0, notes = "", fl = "", wl = "", sky = 0, hour = -1.0, days = 0, open = false, tall = 0.0, gone = [], plain = false, hl = "", hw = "", hf = "", meat = -1.0, face = -1.0}
 ## Fills in whatever an older file does not have, and throws out what makes no sense.
 static func mend(m: Dictionary) -> Dictionary:
 	var b := blank()
@@ -84,7 +87,7 @@ static func mend(m: Dictionary) -> Dictionary:
 	for k: String in RULES:
 		if not m.rules.has(k):
 			m.rules[k] = RULES[k] if not RULES[k] is Array else []
-	m.rules.kit = clampi(int(m.rules.kit), 0, 3)
+	m.rules.kit = clampi(int(m.rules.kit), 0, 4)
 	m.rules.flow = clampi(int(m.rules.flow), 0, 3)
 	m.rules.secs = int(m.rules.secs)
 	if not m.floors is Array or m.floors.is_empty():
@@ -103,7 +106,7 @@ static func mend(m: Dictionary) -> Dictionary:
 		else:
 			for k in FLOOR:
 				if not m.floors[i].has(k):
-					m.floors[i][k] = b[k] if k not in ["tiles", "things"] else [] if k == "things" else " ".repeat(N * N)
+					m.floors[i][k] = b[k] if k not in ["tiles", "things", "gone"] else [] if k in ["things", "gone"] else " ".repeat(N * N)
 			mend_floor(m.floors[i])
 	if not (m.start is Array and m.start.size() == 2):
 		m.start = b.start
@@ -120,6 +123,13 @@ static func mend_floor(m: Dictionary) -> void:
 	m["days"] = clampi(int(m["days"]), 0, 3)
 	m.open = bool(m.open)
 	m.tall = clampf(float(m.tall), 0, Lofts.HIGH)
+	if not m.gone is Array:
+		m.gone = []
+	m.gone = m.gone.map(func(q: Variant) -> String: return str(q))
+	m.plain = bool(m.plain)
+	m.meat = clampf(float(m.meat), -1, 2)
+	for k: String in ["hl", "hw", "hf"]:
+		m[k] = str(m[k]) if str(m[k]).is_valid_html_color() else ""
 	if not m.things is Array:
 		m.things = []
 	var s := String(m.tiles).rpad(N * N, " ").substr(0, N * N)
@@ -140,7 +150,7 @@ static func swap(m: Dictionary, i: int) -> void:
 	m.floors[m.at] = was
 	var to: Dictionary = m.floors[i]
 	for k: String in FLOOR:
-		m[k] = to[k] if to.has(k) else {sky = 0, hour = -1.0, days = 0, open = false, tall = 0.0}.get(k, "")
+		m[k] = to[k] if to.has(k) else EMPTY[k] if k != "gone" and EMPTY.has(k) else [] if k == "gone" else ""
 	m.rules.dark = to.get("dark", false)
 	m.rules.power = to.get("power", 1.0)
 	m.floors[i] = {name = to.get("name", "")}
@@ -156,6 +166,19 @@ static func spared(t: Dictionary) -> bool:
 	return t.get("never", false) or t.get("turned", false)
 static func theme_on(m: Dictionary, i: int) -> int:
 	return int(m.theme if i == int(m.at) else m.floors[i].get("theme", 0))
+## The place as this map wants it: its own colours for lamps, walls and floor, and how much flesh there is.
+static func theme_of(m: Dictionary, i := -1) -> Dictionary:
+	var f: Dictionary = m if i < 0 or i == int(m.get("at", 0)) else m.floors[i]
+	var th: Dictionary = Level.THEMES[int(f.get("theme", 0))]
+	if f.get("hl", "") == "" and f.get("hw", "") == "" and f.get("hf", "") == "" and float(f.get("meat", -1)) < 0:
+		return th
+	th = th.duplicate()
+	for q: Array in [["hl", "lamp"], ["hw", "wall"], ["hf", "floor"]]:
+		if f.get(q[0], "") != "":
+			th[q[1]] = Color(str(f[q[0]]))
+	if float(f.get("meat", -1)) >= 0:
+		th.flesh = float(f.meat)
+	return th
 static func solid_cells(t: Dictionary) -> Array:
 	var o := []
 	var r := rect(t)
@@ -224,6 +247,116 @@ static func lights(L: Level) -> void:
 	L.lamps = L.lamps.filter(func(p: Vector3) -> bool: return not L.solid(p.x, p.z))
 	if L.lamps.is_empty():
 		L.lamps.append(Vector3(L.start.x, 2.8, L.start.y))
+static func car_of(L: Level, c: Array) -> Dictionary:
+	for t: Dictionary in L.plan.get("things", []):
+		if t.k == "car" and car_cells(t)[0] == c[0][0]:
+			return t
+	return {}
+static func car(L: Level, c: Array) -> Node3D:
+	var any := randi() % 3
+	var t := car_of(L, c)
+	var n := Yard.make("car%d" % (any if int(t.get("which", 0)) <= 0 else mini(int(t.which), 3) - 1))
+	L.add_child(n)
+	n.position = v3(c[1])
+	n.rotation.y = c[2]
+	pose(n, t)
+	return n
+## ---------- how one thing stands: higher, bigger, leaning, another colour ----------
+const POSE := ["hi", "big", "sx", "sy", "sz", "tip", "roll", "tint", "lum", "glow"]
+static func pose(n: Node3D, t: Dictionary) -> void:
+	if not POSE.any(func(k: String) -> bool: return t.has(k)):
+		return
+	n.position.y += float(t.get("hi", 0))
+	var s := Vector3(float(t.get("sx", 1)), float(t.get("sy", 1)), float(t.get("sz", 1))) * float(t.get("big", 1))
+	n.basis = Basis.from_euler(Vector3(deg_to_rad(float(t.get("tip", 0))), n.rotation.y, deg_to_rad(float(t.get("roll", 0))))) * Basis.from_scale(s.clampf(.02, 40))
+	var tint := str(t.get("tint", ""))
+	var lum := float(t.get("lum", 1))
+	var glow_ := str(t.get("glow", ""))
+	for q: Node in [n] + n.find_children("*", "Node3D", true, false):
+		if q is GeometryInstance3D and tint != "" and not q is Label3D:
+			q.material_overlay = wash(tint)
+		if q is Light3D:
+			q.light_energy *= lum
+			if lum <= 0:
+				q.visible = false
+			if glow_ != "":
+				q.light_color = Color(glow_)
+static var washes := {}
+static func wash(c: String) -> StandardMaterial3D: # colours whatever it lies over
+	if not washes.has(c):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		m.disable_fog = true
+		m.disable_receive_shadows = true
+		m.albedo_color = Color(c)
+		washes[c] = m
+	return washes[c]
+## The same for somebody alive.
+static func suit(m: Horde.Mon, t: Dictionary) -> void:
+	var big := clampf(float(t.get("big", 1)), .3, 4)
+	var fast := float(t.get("fast", 1))
+	var fierce := float(t.get("fierce", 1))
+	m.size *= big
+	if big != 1 or fast != 1 or fierce != 1:
+		m.k = m.k.duplicate()
+		m.k.r *= big
+		m.k.speed *= fast
+		m.k.dmg *= fierce
+	m.top *= float(t.get("tough", 1))
+	m.hp = m.top
+## How high the ceiling is over a spot, or 0 where there is none.
+static func above(L: Level, p: Vector2) -> float:
+	if L == null:
+		return 0.0
+	var i := clampi(floori(p.x / T), 0, N - 1)
+	var j := clampi(floori(p.y / T), 0, N - 1)
+	if not L.covered(p) and not Lofts.over(L, i, j):
+		return 0.0
+	var h := L.top_at(p)
+	return h if h < 39 else 0.0
+## What a light hangs in: on a cable from the ceiling, on a wall, or nothing at all.
+const LOOKS := [["", "bulb on a cable"], ["bulb", "bare bulb"], ["tube", "ceiling light"], ["bar", "strip on a wall"], ["cage", "caged lamp on a wall"], ["sconce", "wall lamp"], ["none", "nothing, only light"]]
+const WALLED := {bar = .55, cage = .5, sconce = .45}
+static func lamp_body(n: Node3D, t: Dictionary, L: Level) -> void:
+	var c := Color(String(t.get("c", "ffd9a0")))
+	var y: float = t.get("y", 2.7)
+	var dark := Arms.steel(Color(.12, .12, .13), .7, .5)
+	var top := above(L, v2(t.p))
+	var look: String = t.get("look", "")
+	match look:
+		"none":
+			pass
+		"tube":
+			Arms.part(n, Arms.block(1.3, .07, .34), dark, Vector3(0, y + .02, 0))
+			Arms.part(n, Arms.block(1.2, .05, .26), glow(c, 4.0), Vector3(0, y - .03, 0))
+			if top > y + .1:
+				for x in [-.5, .5]:
+					Arms.part(n, Arms.tube(.012, top - y), dark, Vector3(x, (y + top) / 2, 0))
+		"bar":
+			Arms.part(n, Arms.block(1.0, .1, .06), glow(c, 4.5), Vector3(0, y - .12, -.43))
+			Arms.part(n, Arms.block(1.2, .1, .2), dark, Vector3(0, y - .02, -.43))
+			Arms.part(n, Arms.block(1.2, .08, .2), dark, Vector3(0, y - .22, -.43))
+		"cage":
+			Arms.part(n, Arms.block(.2, .28, .16), glow(c, 5.0), Vector3(0, y - .1, -.4))
+			var by := Level.new()
+			Arms.part(n, Rooms.mesh(Rooms.cage.bind(by)), Arms.steel(Color(.2, .12, .075), .7, .55), Vector3(0, y - 2.05, -.5))
+			by.free()
+		"sconce":
+			var s := CylinderMesh.new()
+			s.top_radius = .13
+			s.bottom_radius = .085
+			s.height = .22
+			Arms.part(n, s, glow(c, 3.2), Vector3(0, y - .15, -.25))
+			var gilt := Arms.steel(Color(.75, .5, .16), .95, .25)
+			Arms.part(n, Arms.block(.1, .34, .05), gilt, Vector3(0, y - .28, -.42))
+			Arms.part(n, Arms.block(.03, .03, .2), gilt, Vector3(0, y - .3, -.33))
+		_:
+			Arms.part(n, Arms.tube(.16, .1, .1), dark, Vector3(0, y + .1, 0))
+			Arms.part(n, Forge.ball(.11), glow(c, 6.0), Vector3(0, y, 0))
+			if look == "" and top > y + .2:
+				Arms.part(n, Arms.tube(.013, top - y - .12), dark, Vector3(0, (y + .12 + top) / 2, 0))
+				Arms.part(n, Arms.tube(.07, .04), dark, Vector3(0, top - .02, 0))
 static func scenery(L: Level, th: Dictionary) -> void:
 	if ["F", "C", "B"].any(func(c: String) -> bool: return L.plan.tiles.contains(c)) or L.style == 3:
 		Outside.pieces(L, th)
@@ -231,11 +364,7 @@ static func scenery(L: Level, th: Dictionary) -> void:
 		Wilds.build(L)
 	if L.style != 5:
 		for c: Array in L.cars:
-			var n := Yard.make("car%d" % (randi() % 3))
-			L.add_child(n)
-			n.position = v3(c[1])
-			n.rotation.y = c[2]
-			c.append(n)
+			c.append(car(L, c))
 	if L.style != 3:
 		return
 	var xs := []
@@ -308,8 +437,7 @@ static func things_look(t: Dictionary, g: Node) -> Node3D:
 		"light":
 			c = Color(String(t.get("c", "ffd9a0")))
 			var y: float = t.get("y", 2.7)
-			Arms.part(n, Arms.tube(.16, .1, .1), Arms.steel(Color(.12, .12, .13), .7, .5), Vector3(0, y + .1, 0))
-			Arms.part(n, Forge.ball(.11), glow(c, 6.0), Vector3(0, y, 0))
+			lamp_body(n, t, g.level)
 			var l := OmniLight3D.new()
 			l.name = "L"
 			l.light_color = c
@@ -354,8 +482,8 @@ static func things_look(t: Dictionary, g: Node) -> Node3D:
 			for k in 3:
 				g.fx.splat(t.p[0] + sin(k * 2.1) * .3 * t.get("s", 1.0), t.p[1] + cos(k * 2.1) * .3 * t.get("s", 1.0), t.get("s", 1.0) * (1.0 - .2 * k), t.get("c", "") == "green", .6)
 	n.position = v3(v2(t.p))
-	if t.k not in ["light"]:
-		n.rotation.y = deg_to_rad(t.get("r", 0))
+	n.rotation.y = deg_to_rad(t.get("r", 0))
+	pose(n, t)
 	return n
 static func body(t: Dictionary, g: Node) -> Horde.Corpse:
 	var c := Horde.Corpse.new()
@@ -548,6 +676,12 @@ func enter(m: Dictionary, at := Vector2.INF) -> void:
 	g.sfx.enter(rules.tune)
 	var pl: Player = g.player
 	pl.p = v2(data.start) if at == Vector2.INF else at
+	if float(data.face) >= 0:
+		var u := deg_to_rad(float(data.face))
+		pl.aim = Vector2(sin(u), cos(u))
+		pl.target = pl.p + pl.aim * 6
+		pl.yaw = u
+		g.look = Vector2(u, 0)
 	pl.v = Vector2()
 	pl.push = Vector2()
 	pl.fall = 0
@@ -561,15 +695,18 @@ func enter(m: Dictionary, at := Vector2.INF) -> void:
 		for t: Dictionary in things_on(data, i):
 			g.need += int(t.k == "find" or t.get("w", "") == "find" and t.k in ["locker_", "sbox"])
 			secrets_all += int(t.k == "secret" and not t.get("quiet", false))
+	if rules.kit == 4: # with what he was born with
+		pl.own = {}
+		pl.nades = 0
 	for id: String in KITS[rules.kit][1]:
 		pl.give(id, KITS[rules.kit][1][id])
 	if rules.kit == 3:
 		for w: Dictionary in Arms.LIST:
 			if w.group < 4:
 				pl.give(w.id, 9999)
-	if rules.kit > 1:
+	if rules.kit in [2, 3]:
 		pl.armour = 100
-	if rules.kit > 0:
+	if rules.kit in [1, 2, 3]:
 		pl.select(clampi(Arms.LIST.find(Arms.find(["nine", "shotgun", "carbine", "carbine"][rules.kit])), 0, 99))
 	if stack == null:
 		stack = Stack.new()
@@ -607,7 +744,7 @@ func raise() -> void:
 	g.level = L
 	L.plan = data
 	g.add_child(L)
-	L.build(Level.THEMES[i], false, data.seed, g.fx.vp.get_texture())
+	L.build(theme_of(data), false, data.seed, g.fx.vp.get_texture())
 	g.air(L.airy())
 	g.fx.reset(L)
 	L.last_cell = -1
@@ -933,6 +1070,7 @@ func place(t: Dictionary, L: Level) -> void:
 	if t.k == "nest":
 		var it: Horde.Mon = g.horde.add("nest", L.slide(p, 1.2))
 		it.never = t.get("never", false)
+		suit(it, t)
 		g.nests += int(not spared(t))
 		if t.get("turned", false):
 			g.horde.befriend(it)
@@ -945,11 +1083,11 @@ func place(t: Dictionary, L: Level) -> void:
 		return
 	if t.k.begins_with("w_"):
 		g.drop(t.k, p, int(Arms.find(t.k.substr(2)).get("ammo", 0)) if int(t.get("n", 0)) <= 0 else int(t.n))
-		still(p)
+		still(p, t)
 		return
 	if t.k.begins_with("t_") or t.k in ["cash", "med", "plate", "ammo", "nade", "duck", "tin", "hot"]:
 		g.drop(t.k, p, int(t.get("n", {cash = 100, med = 30, plate = 35}.get(t.k, 1))))
-		still(p)
+		still(p, t)
 		return
 	match t.k:
 		"door":
@@ -965,7 +1103,7 @@ func place(t: Dictionary, L: Level) -> void:
 		"find":
 			var n := things_look(t, g)
 			g.add_child(n)
-			n.position.y = L.low(p) * -1.0
+			n.position.y -= L.low(p)
 			g.finds.append([p, n])
 			return
 		"card", "portal", "switch", "light", "text", "fire", "blood":
@@ -981,15 +1119,39 @@ func place(t: Dictionary, L: Level) -> void:
 				"light":
 					bulbs.append([n.get_node("L"), t.get("e", 3.0), int(t.get("f", 0)), randf() * 9, t, not t.get("off", false)])
 				"fire":
-					g.bosses.fires.append([p, .95 * t.get("s", 1.0), 1e9, minf(9999, Tale.harm(t))])
+					g.bosses.fires.append([p, .95 * t.get("s", 1.0), 1e9, minf(9999, Tale.harm(t)) if not t.get("fake", false) and float(t.get("hi", 0)) < 1.5 else 0.0])
 			return
 	if g.meshes.has(t.k):
-		g.prop(t.k, p, 1e9 if t.get("hard", false) else {barrel = 25.0, crate = 45.0, coolant = 60.0}.get(t.k, 40.0), deg_to_rad(t.get("r", 0)))
+		stand(t, {barrel = 25.0, crate = 45.0, coolant = 60.0}.get(t.k, 40.0), .5)
+## Something solid, or only the look of it if he is to walk through or under it. Gives back what the game keeps of it, or nothing.
+func stand(t: Dictionary, hp: float, wide: float, must := false) -> Array:
+	var p := v2(t.p)
+	var a: Array = []
+	if must or not airy(t):
+		a = g.prop(t.k, p, 1e9 if t.get("hard", false) or hp <= 0 else float(t.hp) if float(t.get("hp", 0)) > 0 else hp, deg_to_rad(t.get("r", 0)), wide * clampf(float(t.get("big", 1)), .1, 4))
+	if a.is_empty():
+		var n: Node3D = g.meshes[t.k].duplicate()
+		room.add_child(n)
+		n.position = v3(p, 0.0 if t.k == "float" else -g.level.low(p))
+		n.rotation.y = deg_to_rad(t.get("r", 0))
+		pose(n, t)
+		last_ = n
+		return []
+	pose(a[3], t)
+	last_ = a[3]
+	return a
+var last_: Node3D
+static func airy(t: Dictionary) -> bool:
+	return t.get("soft", false) or float(t.get("hi", 0)) > 1.9 or float(t.get("hi", 0)) < -1.5
 ## Pickups are put down exactly where they were drawn.
-func still(p: Vector2) -> void:
+func still(p: Vector2, t := {}) -> void:
 	var a: Array = g.drops[-1]
 	a[1] = p
 	a[2].position = v3(p, .1)
+	pose(a[2], t)
+	a[2].set_meta("hi", float(t.get("hi", 0)))
+	if int(t.get("n", 0)) > 0:
+		a[2].set_meta("n", int(t.n))
 func spawn(t: Dictionary, rise: bool) -> Array:
 	var o := []
 	var n := clampi(int(t.get("n", 1)), 1, 30)
@@ -1001,6 +1163,7 @@ func spawn(t: Dictionary, rise: bool) -> Array:
 			p = v2(t.p)
 		var m: Horde.Mon = g.horde.add(t.k, p, rise)
 		m.never = t.get("never", false)
+		suit(m, t)
 		if t.get("turned", false):
 			g.horde.befriend(m)
 			o.append(m)
@@ -1024,6 +1187,8 @@ func spawn(t: Dictionary, rise: bool) -> Array:
 func call_boss(t: Dictionary) -> Horde.Mon:
 	var m: Horde.Mon = g.bosses.call_up(t.k, v2(t.p))
 	m.never = t.get("never", false)
+	m.top *= float(t.get("tough", 1))
+	m.hp = m.top
 	if t.k == "voice":
 		g.bosses.disguise(m)
 	return m

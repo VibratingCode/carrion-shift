@@ -80,6 +80,11 @@ static func desk(g: Node, k: Node) -> void:
 	g.tell("the wheel changes nothing", JSON.stringify(k.m) == was)
 	# a list
 	var pl := row(k, "Place")
+	var up: Node = pl
+	while not up is ScrollContainer: up = up.get_parent()
+	up.scroll_vertical = 0 # the wheel above has scrolled it away
+	await g.wait(.2)
+	pl = row(k, "Place")
 	await Trial.click(g, pl.get_global_rect().end - Vector2(80, 17))
 	await g.wait(.3)
 	g.tell("the middle of a value opens the list", is_instance_valid(d.pop_))

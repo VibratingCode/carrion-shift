@@ -216,8 +216,13 @@ const WEST := {
 	west_safe = ["Open safe", 0.62, 186, "s", "They dropped some on the way out"],
 	west_coffins = ["Coffins in a row", 0.65, 195, "s", "Two taken, one waiting"],
 	west_piano = ["Saloon piano", 0.65, 195, "s", "The stool is still warm"]}
-const SETS := [CLINIC, PLANT, STREET, HOUSE, DREAD, FLOORS, WALLS, TALE, KEEPS, DEEP, JOB, WAYS, POSTS, PENS, PASS, MOUTHS, WARD, LOBBY, SCENE, TRACE, WILD, SCHOOL, JAIL, FAITH, WAR, FARM, FAIR, SEA, RAIL, DINER, ORBIT, CASTLE, WEST]
-const SHOPS := ["clinic", "plant", "street", "house", "dread", "marks", "marks", "tale", "tale", "deep", "deep", "deep", "deep", "cells", "cells", "mouths", "ward", "lobby", "scene", "trace", "wild", "school", "jail", "faith", "war", "farm", "fair", "sea", "rail", "diner", "orbit", "castle", "west"]
+## What comes with a place on its walls. Built by Rooms, in the colours of wherever they hang.
+const FITS := {
+	f_pipes = ["Wall pipes", 0, 0, "w", "Three, and a valve box"], f_lines = ["Pipe bundle", 0, 0, "w", "Runs along the wall. Put a few in a row"], f_hot = ["Hot pipe", 0, 0, "w", "Glows a little"], f_growth = ["Growth", 0, 0, "w", "Swollen, and wet"],
+	f_hdoor = ["Hotel door", 0, 0, "w", "Shut. It was always shut"], f_ldoor = ["Heavy door", 0, 0, "w", "Dark wood. Nobody opens"], f_rail = ["Hand rail", 0, 0, "w", "Runs along the wall. Put a few in a row"],
+	f_ball0 = ["Red balloons", 0, 0, "w", "Two, tied to the wall"], f_ball1 = ["Orange balloons", 0, 0, "w", "Two, tied to the wall"], f_ball2 = ["Blue balloons", 0, 0, "w", "Two, tied to the wall"], f_ball3 = ["Green balloons", 0, 0, "w", "Two, tied to the wall"]}
+const SETS := [CLINIC, PLANT, STREET, HOUSE, DREAD, FLOORS, WALLS, TALE, KEEPS, DEEP, JOB, WAYS, POSTS, PENS, PASS, MOUTHS, WARD, LOBBY, SCENE, TRACE, WILD, SCHOOL, JAIL, FAITH, WAR, FARM, FAIR, SEA, RAIL, DINER, ORBIT, CASTLE, WEST, FITS]
+const SHOPS := ["clinic", "plant", "street", "house", "dread", "marks", "marks", "tale", "tale", "deep", "deep", "deep", "deep", "cells", "cells", "mouths", "ward", "lobby", "scene", "trace", "wild", "school", "jail", "faith", "war", "farm", "fair", "sea", "rail", "diner", "orbit", "castle", "west", "fits"]
 static var all_ := {}
 static func info(id: String) -> Array:
 	if all_.is_empty(): for d: Dictionary in SETS: all_.merge(d)
@@ -239,12 +244,14 @@ static func key(id: String) -> String:
 		stamp_ = t.md5_text().substr(0, 10) if t != "" else "-"
 	return "stage_%s_%s" % [stamp_, id]
 static func stock(g: Node, id: String) -> Node3D:
+	if FITS.has(id): return Rooms.fitting_node(g.level, id)
 	if g.meshes.has(id): return g.meshes[id]
 	if not has(id): return null
 	var n: Node3D = Arms.shelf_get(key(id))
 	if n == null: n = make(id); Arms.shelf_put(key(id), n)
 	g.meshes[id] = n; return n
 static func make(id: String) -> Node3D:
+	if FITS.has(id): return Rooms.fitting_node(null, id)
 	var n := Node3D.new(); var at := 0
 	for i in SETS.size(): if SETS[i].has(id): at = i
 	var shop: GDScript = load("res://scripts/stage/%s.gd" % SHOPS[at]); shop.build(n, id); (load("res://scripts/stage/backs.gd") as GDScript).finish(n, id); Smith.weld(n, true); return n
@@ -346,7 +353,7 @@ static func screen(n: Node3D, what: int, size: Vector2, c: Color, p: Vector3, r 
 	var q := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = size; pm.orientation = PlaneMesh.FACE_Z; q.mesh = pm; q.material_override = screens[id]; q.position = p; q.rotation = r; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(q); return q
 ## Fire that keeps moving. Each tongue is a sheet that turns to face you.
 static func fire(n: Node3D, p: Vector3, s: float, light := true) -> void:
-	if not paints.has("flame"): var m := ShaderMaterial.new(); m.shader = load("res://shaders/flame.gdshader"); paints["flame"] = m
+	if not paints.has("flame"): var m := ShaderMaterial.new(); m.shader = load("res://shaders/flame.gdshader"); m.render_priority = -4; m.next_pass = ShaderMaterial.new(); m.next_pass.shader = load("res://shaders/flame_depth.gdshader"); m.next_pass.render_priority = -3; paints["flame"] = m # flames first, then smoke, which can then lie over them
 	if not paints.has("flameq"): var qm := QuadMesh.new(); qm.size = Vector2(1, 1); qm.center_offset = Vector3(0, .5, 0); paints["flameq"] = qm
 	for i in 3:
 		var q := MeshInstance3D.new(); q.mesh = paints["flameq"]; q.material_override = paints["flame"]; q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; q.custom_aabb = AABB(Vector3(-1, 0, -1), Vector3(2, 1.2, 2))

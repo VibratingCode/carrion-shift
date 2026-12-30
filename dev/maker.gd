@@ -182,7 +182,7 @@ static func cell(p: Vector2) -> Vector2i: return Vector2i(floori(p.x / T), floor
 static func idx(c: Vector2i) -> int: return clampi(c.x, 0, N - 1) + clampi(c.y, 0, N - 1) * N
 static func inside(c: Vector2i) -> bool: return c.x > 0 and c.y > 0 and c.x < N - 1 and c.y < N - 1
 ## Everything that changes the map goes through here, so it can all be taken back.
-func act(f: Callable) -> void: var was := JSON.stringify(m); f.call(); write_grid(); note(was)
+func act(f: Callable) -> void: var was := JSON.stringify(m); claim(); f.call(); write_grid(); note(was)
 func note(was: String) -> void:
 	if was == JSON.stringify(m): return
 	undo_.append(was); if undo_.size() > 300: undo_.pop_front()
@@ -456,8 +456,10 @@ func aim(id: String, p: Vector2, r: float, ignore := [], near_too := true) -> Ar
 		var q := wall_near(p)
 		if q.is_empty(): return [w, r, "Point at a wall"]
 		w = q[0]; r = q[1]
+	elif id == "light" or Gadgets.is_air(id): # up in the air there is room for everything
+		if inside(cell(w)): return [w, r, ""]
 	elif id == "car":
-		r = 90 if int(r) % 180 else 0
+		r = fposmod(snappedf(r, 90), 360)
 		w = (Vector2(cell(w)) + Vector2(.5, .5)) * T
 	elif cling and Stage.stands(id):
 		var q := wall_near(p, 1.6)
@@ -514,7 +516,110 @@ func near(p: Vector2, r := .9) -> Variant:
 	for t: Dictionary in m.things: # an area is caught by any of its floor, the smallest first
 		if t.has("q") and free_to(t) and (Made.field(Made.rect(t)).has_point(p) if t.get("mask", "") == "" else cell(p) in Tale.tiles(t)) and Made.rect(t).get_area() < small: small = Made.rect(t).get_area(); best = t
 	return best
-func is_sel(t: Dictionary) -> bool: return sel.any(func(q: Dictionary) -> bool: return is_same(q, t) or q.k == t.k and t.k in ["start", "exit"])
+func is_sel(t: Dictionary) -> bool: return sel.any(func(q: Dictionary) -> bool: return is_same(q, t) or q.k == t.k and t.k in ["start", "exit"] or q.has("own") and q.own == t.get("own", ""))
+## ---------- what came with the place: a lamp on its wall, a pipe, a door. It turns into a thing of this map as soon as anybody does something to it ----------
+func claim() -> bool:
+	var some := false
+	for t: Dictionary in sel:
+		if not t.has("own"): continue
+		t.fit = t.own; t.erase("own"); m.things.append(t); some = true
+		if t.fit not in m.gone: m.gone.append(t.fit)
+	return some
+## Lets the place have it back, the way it was.
+func put_back() -> void:
+	var L: Array = sel.filter(func(t: Dictionary) -> bool: return t.has("fit"))
+	if L.is_empty(): return
+	act(func() -> void:
+		for t: Dictionary in L: m.gone.erase(t.fit)
+		drop_out(L))
+	sel = []; desk.panel(); desk.say("Back where it was")
+## Every lamp of the place at once, or every fitting on its walls.
+func take_all(lamps: bool) -> void:
+	if stale: rebuild()
+	var L: Array = g.level.fits.map(func(f: Dictionary) -> Dictionary: return f.t).filter(func(t: Dictionary) -> bool: return (t.k == "light") == lamps)
+	if L.is_empty(): desk.say("There are none left"); Sfx.play("nope", -14); return
+	use("pick"); sel = L; act(func() -> void: pass); desk.panel(); desk.say("%d of them are yours now" % L.size())
+## ---------- by eye: whatever is really under the pointer, on a wall or up in the air ----------
+var cursor := Vector2.INF # where a click came from, while it is being dealt with
+var pointer := Vector2.INF # where the mouse is
+static func box_of(n: Node3D, t: Dictionary) -> AABB:
+	if n.has_meta("box"): return n.get_meta("box")
+	var o := AABB(); var some := false; var inv := n.global_transform.affine_inverse()
+	for q: Node in [n] + n.find_children("*", "GeometryInstance3D", true, false):
+		if not q is GeometryInstance3D or not q.visible: continue
+		var b: AABB = inv * q.global_transform * q.get_aabb()
+		if b.size == Vector3(): continue
+		o = o.merge(b) if some else b; some = true
+	if t.k == "light": var c := AABB(Vector3(-.25, float(t.get("y", 2.7)) - .3, -.25), Vector3(.5, .5, .5)); o = o.merge(c) if some else c; some = true
+	if some: o = o.grow(.05)
+	n.set_meta("box", o); return o
+func seen_at(s: Vector2) -> Variant:
+	if g.level == null: return null
+	var o: Vector3 = g.cam.project_ray_origin(s); var u: Vector3 = g.cam.project_ray_normal(s); var got := []
+	var hit := func(x: Transform3D, b: AABB, t: Dictionary, wall: bool) -> void:
+		if b.size == Vector3() or wall and x.basis.z.normalized().dot(u) > .12: return # its back is to us
+		var inv := x.affine_inverse(); var h: Variant = b.intersects_ray(inv * o, inv.basis * u)
+		if h != null: got.append([(x * (h as Vector3)).distance_to(o), b.get_volume() * absf(x.basis.determinant()), t])
+	for q: Array in vis:
+		if not is_instance_valid(q[1]) or q[2].has("q") or q[2].k == "person" or String(q[2].k).begins_with("stair") or not free_to(q[2]): continue
+		hit.call(q[1].global_transform, box_of(q[1], q[2]), q[2], Stage.on_wall(q[2].k))
+	for t: Dictionary in m.things:
+		if t.has("q") or not free_to(t): continue
+		var big := float(t.get("big", 1))
+		if Horde.KIND.has(t.k) and g.lib.kinds.has(t.k): var r: float = Horde.KIND[t.k].r * Horde.KIND[t.k].size * big; hit.call(Transform3D(Basis(), v(Made.v2(t.p))), AABB(Vector3(-r, 0, -r), Vector3(r * 2, float(g.lib.kinds[t.k].meta.h) * Horde.KIND[t.k].size * big, r * 2)), t, false)
+		elif t.k == "person": hit.call(Transform3D(Basis(), v(Made.v2(t.p))), AABB(Vector3(-.4, 0, -.4), Vector3(.8, 1.9, .8)), t, false)
+	if hide.is_empty() or not hide.has(4): if lock.is_empty() or not lock.has(4): for f: Dictionary in g.level.fits: hit.call(f.x, (f.box as AABB).grow(.04), f.t, f.t.k != "light")
+	if got.is_empty(): return null
+	got.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var best: Array = got[0]
+	for q: Array in got.slice(1): # something small inside or behind something big and open is what was meant
+		if q[1] < best[1] * .3 and q[0] - best[0] < 3.5 and not (Stage.flat(q[2].k) or q[2].k in ["text"]): best = q
+	return best[2]
+func at_hand(p: Vector2, r := .9) -> Variant:
+	if cursor != Vector2.INF:
+		var t: Variant = seen_at(cursor)
+		if t != null: return t
+	return near(p, r)
+## ---------- up and down ----------
+const HEAVY := ["start", "exit", "stairup", "stairdown", "liftcab", "ladderup", "ladderdown", "shaft", "portal", "switch", "person", "body", "blood"]
+static func lifts(t: Dictionary) -> bool: return not t.has("q") and t.k not in HEAVY and not Horde.KIND.has(t.k) and not Gadgets.is_logic(t.k) and t.k != "a_sound"
+static func by_y(t: Dictionary) -> bool: return t.k == "light" or Gadgets.is_air(t.k)
+static func height(t: Dictionary) -> float: return float(t.get("y", 2.7 if t.k == "light" else 0.0)) if by_y(t) else float(t.get("hi", 0))
+static func set_height(t: Dictionary, h: float) -> void:
+	h = snappedf(clampf(h, .05 if t.k == "light" else -3.0 if not by_y(t) else 0.0, 24), .01)
+	if by_y(t): t.y = h
+	elif h == 0: t.erase("hi")
+	else: t.hi = h
+func raise_sel(d: float) -> void:
+	var L := sel.filter(func(t: Dictionary) -> bool: return lifts(t))
+	if L.is_empty(): Sfx.play("nope", -16); return
+	act(func() -> void: for t: Dictionary in L: set_height(t, height(t) + d))
+	desk.sync(); desk.say("%.2f m off the floor" % height(L[0]))
+var raising := {} # the handle over whatever is picked is being pulled: {y, px, was}
+func anchor() -> Vector3:
+	var t: Dictionary = sel[0]; var y := height(t); if not by_y(t) and not Stage.on_wall(t.k): y += .3
+	return v(Made.v2(t.p), y + (1.4 if Stage.on_wall(t.k) else 0.0))
+func handle() -> Vector2:
+	if tool != "pick" or sel.is_empty() or not lifts(sel[0]) or g.cam.is_position_behind(anchor()): return Vector2.INF
+	return g.cam.unproject_position(anchor()) + Vector2(0, -46)
+func lift_on(y: float) -> void:
+	if not raising.on:
+		if absf(y - raising.y) < 3: return
+		raising.on = true; if claim(): rebuild()
+	var d: float = (raising.y - y) / raising.px; if snap: d = snappedf(d, .05)
+	for i in sel.size():
+		if not lifts(sel[i]): continue
+		set_height(sel[i], raising.was[i] + d)
+		for q: Array in vis: if is_same(q[2], sel[i]) and is_instance_valid(q[1]): if not q[1].has_meta("y0"): q[1].set_meta("y0", q[1].position.y - raising.was[i])
+		for q: Array in vis: if is_same(q[2], sel[i]) and is_instance_valid(q[1]): q[1].position.y = float(q[1].get_meta("y0")) + height(sel[i])
+	desk.say("%.2f m off the floor" % height(sel[0])); desk.sync()
+func lift_off() -> void:
+	if raising.get("on", false): note(stroke); desk.panel()
+	raising = {}
+## Puts it exactly there, however odd a place that is.
+func set_at(i: int, x: float) -> void:
+	act(func() -> void: for t: Dictionary in sel: t.p[i] = snappedf(clampf(x, .2, 79.8), .01); if t.k in ["start", "exit"]: m[t.k] = t.p)
+	desk.sync()
 func drop_out(list: Array) -> void: m.things = m.things.filter(func(t: Dictionary) -> bool: return not list.any(func(q: Dictionary) -> bool: return is_same(q, t))); if list.any(func(q: Dictionary) -> bool: return q.k == "exit"): m.exit = null
 func erase_at(p: Vector2) -> void:
 	if wallish() and tool != "wipe":
@@ -627,11 +732,11 @@ func press(p: Vector2, wipe := false) -> void:
 		var was := began
 		down = false; use("pick"); down = true; began = was
 	match tool:
-		"wire": connect_(near(p, 1.5))
+		"wire": connect_(at_hand(p, 1.5))
 		"pick":
 			var u: Variant = grip_at(p)
 			if u != null: grip = [u, Made.rect(sel[0]), sel[0].duplicate()]; return
-			var t: Variant = near(p)
+			var t: Variant = at_hand(p)
 			if t == null:
 				if not Input.is_key_pressed(KEY_SHIFT) and not Input.is_key_pressed(KEY_CTRL): sel = []
 			else:
@@ -658,11 +763,15 @@ func drag(p: Vector2) -> void:
 	if grip != null: stretch(p); last = p; return
 	if tool == "pick":
 		if moving.size() == 1 and not moving[0][0].has("q") and moving[0][0].k not in ["start", "exit"] and (p.distance_to(began) > .3 or last != Vector2.INF):
+			if claim(): rebuild()
 			var t: Dictionary = moving[0][0]
 			var a := aim(t.k, p + (moving[0][1] if not Stage.on_wall(t.k) else Vector2()), t.get("r", 0), [t], false)
+			if Made.WALLED.has(t.get("look", "")): # a lamp made for a wall looks for one
+				var q := wall_near(p, 1.4); if not q.is_empty(): a = [q[0] + Vector2(sin(deg_to_rad(q[1])), cos(deg_to_rad(q[1]))) * (Made.WALLED[t.look] - .06), q[1], ""]
 			if a[2] == "": t.p = [snappedf(a[0].x, .01), snappedf(a[0].y, .01)]; t.r = int(a[1]); touched = true
 			refused = a[2]; last = p
 		elif not moving.is_empty() and (p.distance_to(began) > .3 or last != Vector2.INF):
+			if claim(): rebuild()
 			for q: Array in moving:
 				var w: Vector2 = p + q[1]; if snap: w = (w / .5).round() * .5
 				if q[0].has("q"): var o := Vector2i((p / T + q[2]).round()); o = o.clamp(Vector2i.ONE, Vector2i(N - 1, N - 1) - Vector2i(int(q[0].q[2]), int(q[0].q[3]))); q[0].q[0] = o.x; q[0].q[1] = o.y; w = (Vector2(o) + Vector2(q[0].q[2], q[0].q[3]) / 2) * T
@@ -738,7 +847,9 @@ func release(p: Vector2) -> void:
 	if painting != null and is_instance_valid(desk) and m.things.any(func(t: Dictionary) -> bool: return is_same(t, painting)): sel = [painting]; desk.panel()
 	painting = null
 	if touched: note(stroke)
-func settle() -> void: if down: release(hover)
+func settle() -> void:
+	if not raising.is_empty(): lift_off()
+	if down: release(hover)
 func area(r: Rect2i) -> void:
 	r = r.intersection(Rect2i(1, 1, N - 2, N - 2)); if r.get_area() == 0: return
 	if piece in ["zone", "event", "fog", "roof"] and r.size == Vector2i.ONE: r = r.grow(2).intersection(Rect2i(1, 1, N - 2, N - 2))
@@ -776,7 +887,7 @@ func lift(r: Rect2i) -> Dictionary:
 		o.get_or_add("wl", []).append(wl.slice((r.position.x + y * N) * 4, (r.end.x + y * N) * 4).get_string_from_ascii())
 	for t: Dictionary in m.things:
 		if not r.has_point(cell(Made.v2(t.p))): continue
-		var c := t.duplicate(true); c.p = [t.p[0] - r.position.x * T, t.p[1] - r.position.y * T]; o.things.append(c)
+		var c := t.duplicate(true); c.erase("fit"); c.p = [t.p[0] - r.position.x * T, t.p[1] - r.position.y * T]; o.things.append(c)
 		if c.has("q"): c.q[0] -= r.position.x; c.q[1] -= r.position.y
 	return o
 ## The whole room somebody clicked in: its floor, the walls and doors round it, and everything inside. What lies next door stays behind.
@@ -858,7 +969,7 @@ func stamp_tile(c: Vector2i, x: int, y: int) -> void:
 func under_stamp(c: Vector2i) -> bool: return c.x >= 0 and c.y >= 0 and c.x < stamp.w and c.y < stamp.h and stamp.rows[c.y][c.x] != " "
 func copies(list: Array) -> Array:
 	var o := []
-	for t: Dictionary in list: if t.k not in ["start", "exit"]: var c := t.duplicate(true); m.things.append(c); o.append(c); touched = true
+	for t: Dictionary in list: if t.k not in ["start", "exit"]: var c := t.duplicate(true); c.erase("own"); c.erase("fit"); m.things.append(c); o.append(c); touched = true
 	return o
 func twin() -> void:
 	if sel.is_empty(): return
@@ -876,7 +987,7 @@ func spin(k: int) -> void:
 		return
 	if not sel.is_empty() and tool == "pick": act(turn_sel.bind(k)); desk.sync()
 	else: turn = posmod(turn + k * (15 if piece != "car" else 90), 360); desk.sync()
-func turn_sel(k: int) -> void: for t: Dictionary in sel: t.r = fposmod((90 if int(t.get("r", 0)) == 0 else 0) if t.k == "car" else t.get("r", 0) + k * 15, 360)
+func turn_sel(k: int) -> void: for t: Dictionary in sel: t.r = fposmod(t.get("r", 0) + k * (90 if t.k == "car" else 15), 360)
 func choose(id: String) -> void:
 	piece = id; stamp = {}; if tool in ["pick", "wipe", "copy", "wire"] or P.area(id) and id not in P.AREAS and tool in ["frame", "scatter"] or id in P.AREAS and tool != "box" or tool == "scatter" or not ground() and not P.area(id) and tool in ["box", "line", "fill", "frame"]: tool = "brush"
 	if id == "ceil": tool = "fill" # one click, one room
@@ -898,7 +1009,7 @@ func eyedrop(p: Vector2) -> void:
 	piece = t.k if t != null and (not t.has("q") or P.paint(t.k)) else char(grid[idx(cell(p))]); tool = "brush"; if P.home(piece) >= 0: tab = P.home(piece)
 	if t != null: turn = int(t.get("r", 0))
 	desk.tray(); desk.sync()
-const FREE := ["never", "no", "every", "least", "sly", "most", "all", "from", "up", "style", "turned", "r", "n", "on", "sends", "style", "how", "back", "scans", "card", "mobs", "say", "off", "hard", "name", "cmd", "w", "out", "beat", "dmg", "s", "side", "arc", "hit", "then", "must", "role", "code", "wrong", "c", "hint", "quiet", "again", "secs", "when", "f"]
+const FREE := ["never", "no", "every", "least", "sly", "most", "all", "from", "up", "style", "turned", "r", "n", "on", "sends", "style", "how", "back", "scans", "card", "mobs", "say", "off", "hard", "name", "cmd", "w", "out", "beat", "dmg", "s", "side", "arc", "hit", "then", "must", "role", "code", "wrong", "c", "hint", "quiet", "again", "secs", "when", "f", "hi", "big", "sx", "sy", "sz", "tip", "roll", "tint", "lum", "glow", "soft", "hp", "tough", "fast", "fierce", "fake", "look", "which"]
 ## ---------- picking several ----------
 ## Everything standing in a box, and the zones and hazards that are wholly in it.
 func within(r: Rect2) -> Array:
@@ -920,7 +1031,13 @@ func set_these(who: Array, key: String, w: Variant) -> void:
 	act(func() -> void: for t: Dictionary in who: t[key] = w)
 	desk.sync()
 func set_all(key: String, w: Variant) -> void: act(set_each.bind(key, w)); desk.sync()
-func set_each(key: String, w: Variant) -> void: for t: Dictionary in sel: if t.has(key) or key in FREE: t[key] = w
+func set_each(key: String, w: Variant) -> void:
+	for t: Dictionary in sel:
+		if not t.has(key) and key not in FREE: continue
+		if key in PLAIN and str(w) == str(PLAIN[key]): t.erase(key)
+		else: t[key] = w
+## What these are when nobody has changed them. Not worth writing down.
+const PLAIN := {hi = 0.0, big = 1.0, sx = 1.0, sy = 1.0, sz = 1.0, tip = 0.0, roll = 0.0, tint = "", lum = 1.0, glow = "", soft = false, tough = 1.0, fast = 1.0, fierce = 1.0, fake = false, look = "", which = 0}
 func keep_room(called := "") -> void:
 	if stamp.is_empty(): return
 	var n := 1; while FileAccess.file_exists("%s/rooms/room-%d.json" % [dir(), n]): n += 1
@@ -985,6 +1102,7 @@ func cut_out(gone: bool) -> void:
 	var c := Vector2()
 	for t: Dictionary in L: c += Made.v2(t.p) / L.size()
 	clip = {at = [c.x, c.y], things = L.duplicate(true)}
+	for t: Dictionary in clip.things: t.erase("own"); t.erase("fit")
 	if gone: bin_sel()
 	desk.say("%d thing%s %s. Ctrl V puts %s down where you point, on any map" % [L.size(), "" if L.size() == 1 else "s", "cut" if gone else "copied", "it" if L.size() == 1 else "them"])
 func paste() -> void:
@@ -1010,7 +1128,7 @@ func add_floor(up: bool, same: bool) -> void:
 	raise_floor(up, same); note(was); landed(); desk.say("%s, %s" % [Made.floor_name(m, m.at), "above" if up else "below"])
 func raise_floor(up: bool, same: bool) -> void:
 	var i := int(m.at) + (1 if up else 0)
-	m.floors.insert(i, {name = "", theme = m.theme, seed = m.seed + 1, tiles = m.tiles if same else " ".repeat(N * N), things = [], fl = m.fl if same else "", wl = m.wl if same else "", sky = m.sky, dark = m.rules.dark, power = m.rules.power})
+	m.floors.insert(i, {name = "", theme = m.theme, seed = m.seed + 1, tiles = m.tiles if same else " ".repeat(N * N), things = [], fl = m.fl if same else "", wl = m.wl if same else "", sky = m.sky, dark = m.rules.dark, power = m.rules.power, gone = [], plain = m.plain, hl = m.hl, hw = m.hw, hf = m.hf, meat = m.meat})
 	for k: String in ["at", "sf", "ef"]: if int(m[k]) >= i: m[k] = int(m[k]) + 1
 	Made.swap(m, i)
 func bin_floor(i: int) -> void:
@@ -1066,19 +1184,22 @@ func pick_room(d: Dictionary) -> void: tool = "copy"; stamp = d.duplicate(true);
 ## ---------- what you see ----------
 func rebuild() -> void:
 	stale = false; var t0 := Time.get_ticks_msec(); write_grid(); if g.level: g.level.queue_free(); g.level = null
-	var i: int = m.theme; g.idx = i; var L := Level.new(); g.level = L; L.plan = m.duplicate(true); g.add_child(L); L.build(Level.THEMES[i], false, m.seed, g.fx.vp.get_texture()); L.power = m.rules.power; L.unlock(); if L.door: L.door.visible = m.exit != null and int(m.at) == int(m.ef)
+	var i: int = m.theme; g.idx = i; var L := Level.new(); g.level = L; L.plan = m.duplicate(true); g.add_child(L); L.build(Made.theme_of(m), false, m.seed, g.fx.vp.get_texture()); L.power = m.rules.power; L.unlock(); if L.door: L.door.visible = m.exit != null and int(m.at) == int(m.ef)
 	g.fx.reset(L); g.mood(); mood(); seed(m.seed); var had := vis; vis = []; bodies.clear(); airs.clear()
 	for t: Dictionary in m.things:
 		if not shown(t): continue
 		if t.k == "body": bodies.append(t); continue
 		if Gadgets.is_air(t.k): airs.append({t = t, p = Vector2(), due = 0.0}); continue
-		if Horde.KIND.has(t.k) or t.k in ["zone", "car", "event", "secret", "fog", "roof"]: continue
-		var key := JSON.stringify(t) + str(i if t.k in ["find", "med"] else "%d %d" % [i, m.at] if t.k.begins_with("stair") else 0); var node: Node3D = null; var old_: Array = []
+		if Horde.KIND.has(t.k) or t.k in ["zone", "event", "secret", "fog", "roof"]: continue
+		if t.k == "car": # already stands there, built with the ground
+			for c: Array in L.cars: if c.size() > 3 and Made.car_cells(t)[0] == c[0][0]: vis.append(["", c[3], t, [], {}])
+			continue
+		var key := JSON.stringify(t) + str(i if t.k in ["find", "med"] else "%d %d" % [i, m.at] if t.k.begins_with("stair") else "%.2f" % Made.above(L, Made.v2(t.p)) if t.k == "light" else str(L.look_of.hash()) if String(t.k).begins_with("f_") else 0); var node: Node3D = null; var old_: Array = []
 		if t.k not in ["door", "blood", "fire"]: for q: Array in had: if q[0] == key and is_instance_valid(q[1]) and not q[1].is_queued_for_deletion(): node = q[1]; old_ = q; had.erase(q); break
 		if node == null: node = model(t, L); if node == null: continue
 		if old_.is_empty(): vis.append([key, node, t, Stage.lives(node) if Stage.has(t.k) else [], Tale.dress(g, t, node) if t.k == "person" else {}])
 		else: old_[2] = t; vis.append(old_)
-	for q: Array in had: if is_instance_valid(q[1]): q[1].queue_free()
+	for q: Array in had: if is_instance_valid(q[1]) and q[2].k != "car": q[1].queue_free()
 	for n: Node3D in other_ends:
 		n.queue_free()
 	other_ends.clear()
@@ -1116,7 +1237,9 @@ func model(t: Dictionary, L: Level) -> Node3D:
 	elif t.k == "person": n = Node3D.new(); g.add_child(n); return n
 	elif Stage.has(t.k): n = Stage.stock(g, t.k).duplicate(); Stage.words(n, t.k, String(t.get("say", "")).replace("|", "\n"))
 	else: return null
-	n.position = Made.v3(p, 0.0 if Stage.on_wall(t.k) or t.k == "float" or t.k in ["text", "light"] else -L.low(p)); if t.k != "light": n.rotation.y = deg_to_rad(t.get("r", 0))
+	n.position = Made.v3(p, 0.0 if Stage.on_wall(t.k) or t.k == "float" or t.k in ["text", "light"] else -L.low(p)); n.rotation.y = deg_to_rad(t.get("r", 0))
+	if t.k not in ["card", "portal", "switch", "light", "text", "find", "fire", "blood"]: Made.pose(n, t)
+	elif float(t.get("hi", 0)) != 0: n.position.y += float(t.hi)
 	g.add_child(n); return n
 ## Working light, so that a dark map can still be drawn.
 func mood() -> void:
@@ -1148,22 +1271,23 @@ func run(d: float) -> void:
 	if not moving.is_empty() and down:
 		for q: Array in vis:
 			if not is_instance_valid(q[1]) or q[2].has("q") or q[2].k == "person" or not moving.any(func(x: Array) -> bool: return is_same(x[0], q[2])): continue
+			if q[2].k == "car": continue
 			q[1].position.x = q[2].p[0]; q[1].position.z = q[2].p[1]
-			if Stage.on_wall(q[2].k): q[1].rotation.y = deg_to_rad(q[2].r)
+			if Stage.on_wall(q[2].k) or q[2].k == "light": q[1].rotation.y = deg_to_rad(q[2].r)
 	for q: Array in vis:
 		if not is_instance_valid(q[1]): continue
 		if not q[3].is_empty() and far < 90: Stage.move(q[3], beat(), v(hover, 1.2) if prefs.moves else q[1].position + Vector3(0, 1.2, 3))
 		if Pens.has(q[2].k): Pens.put(lib, Stage.part(q[1], "beast"), q[2], beat(), v(hover, 1.0) if prefs.moves else q[1].position + Vector3(0, 1, 3), q[4])
 		if q[2].k == "person": q[4].p = Made.v2(q[2].p); q[4].t0 = beat() * .3; Tale.show_(lib, q[4], g.level.low(q[4].p))
 		if prefs.moves and P.hazard(q[2].k) and not q[2].get("off", false): Tale.smoke(g.fx, q[2].k, Tale.tiles(q[2]), d)
-	for q: Array in vis: if is_instance_valid(q[1]) and q[2].k == "light": var l: OmniLight3D = q[1].get_node("L"); l.light_energy = q[2].e * (1.0 if int(q[2].f) == 0 or not prefs.moves else (1.0 if sin(clock * 23 + q[2].p[0]) * sin(clock * 7.3 + q[2].p[1]) > -.25 else .15) if int(q[2].f) == 1 else .25 + .75 * absf(sin(clock * 1.6 + q[2].p[0])))
+	for q: Array in vis: if is_instance_valid(q[1]) and q[2].k == "light": var l: OmniLight3D = q[1].get_node("L"); l.light_energy = q[2].e * float(q[2].get("lum", 1)) * (1.0 if int(q[2].f) == 0 or not prefs.moves else (1.0 if sin(clock * 23 + q[2].p[0]) * sin(clock * 7.3 + q[2].p[1]) > -.25 else .15) if int(q[2].f) == 1 else .25 + .75 * absf(sin(clock * 1.6 + q[2].p[0])))
 	for q: Dictionary in airs: # smoke and the like: whatever is picked, and all of it once things may move
 		if (prefs.moves or is_sel(q.t)) and not q.t.get("off", false): q.p = Made.v2(q.t.p); Gadgets.puff(g.fx, q, d)
 	phantom(lib); desk.tick(d)
 func beast(lib: Lib, t: Dictionary, i: int) -> void:
 	var K: Dictionary = Horde.KIND[t.k]; var p := Made.v2(t.p); if i > 0: p = g.level.slide(p + Vector2.from_angle(i * 2.4) * .75 * sqrt(i) * (1.0 + K.r), K.r)
 	var ambush := int(t.get("wake", 0)) == 2 or Made.BOSSES.has(t.k)
-	lib.put(lib.kinds[t.k], true, Transform3D(Basis(Vector3.UP, deg_to_rad(t.get("r", 0)) + i * 1.3).scaled(Vector3.ONE * K.size), v(p, -g.level.low(p))), Lib.frame("idle", beat() * .32 + p.x * .37 + i * .21), 0, (.25 + .1 * sin(clock * 3)) if is_sel(t) else 0.0, .35 if ambush else 0.0)
+	lib.put(lib.kinds[t.k], true, Transform3D(Basis(Vector3.UP, deg_to_rad(t.get("r", 0)) + i * 1.3).scaled(Vector3.ONE * K.size * float(t.get("big", 1))), v(p, -g.level.low(p))), Lib.frame("idle", beat() * .32 + p.x * .37 + i * .21), 0, (.25 + .1 * sin(clock * 3)) if is_sel(t) else 0.0, .35 if ambush else 0.0)
 ## What is about to happen, in see-through.
 var roomy := Vector3i(-1, -1, -1)
 var roomed := []
@@ -1242,12 +1366,12 @@ func pad_press(b: int, on: bool) -> bool:
 		return false
 	hover = at
 	match b:
-		JOY_BUTTON_A: press(hover)
+		JOY_BUTTON_A: cursor = g.cam.unproject_position(v(at)); press(hover); cursor = Vector2.INF
 		JOY_BUTTON_B:
 			if tool == "copy" and not stamp.is_empty(): stamp = {}
 			else: press(hover, true)
 		JOY_BUTTON_X when tool == "copy" and not stamp.is_empty() and stamp.get("name", "") == "": desk.ask_room()
-		JOY_BUTTON_X: use("pick"); var t: Variant = near(hover); sel = [t] if t != null else []; desk.panel(); desk.take_pad()
+		JOY_BUTTON_X: use("pick"); cursor = g.cam.unproject_position(v(at)); var t: Variant = at_hand(hover); cursor = Vector2.INF; sel = [t] if t != null else []; desk.panel(); desk.take_pad()
 		JOY_BUTTON_Y: spin(1)
 		JOY_BUTTON_LEFT_SHOULDER: undo()
 		JOY_BUTTON_RIGHT_SHOULDER: redo()
@@ -1296,8 +1420,10 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	if not sel.is_empty() and c in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
 		nudge({KEY_LEFT: Vector2(-1, 0), KEY_RIGHT: Vector2(1, 0), KEY_UP: Vector2(0, -1), KEY_DOWN: Vector2(0, 1)}[c]); desk.sync(); return
 	match c:
-		KEY_PAGEUP: to_floor(int(m.at) + 1)
-		KEY_PAGEDOWN: to_floor(int(m.at) - 1)
+		KEY_PAGEUP, KEY_PAGEDOWN:
+			var way_ := 1 if c == KEY_PAGEUP else -1
+			if sel.any(func(t: Dictionary) -> bool: return lifts(t)): raise_sel(way_ * (.05 if e.shift_pressed else .25))
+			else: to_floor(int(m.at) + way_)
 		KEY_SLASH: desk.seek()
 		KEY_QUOTELEFT: desk.fold()
 		KEY_F5: play()
@@ -1330,14 +1456,20 @@ func mouse(e: InputEvent) -> void:
 		if e.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			if e.shift_pressed or e.alt_pressed: want_yaw -= e.relative.x * .007; want_tilt = clampf(want_tilt + e.relative.y * .006, .35, 1.5); over_top = false
 			else: want_at = (want_at - (Vector2(e.relative.x, e.relative.y / maxf(.4, sin(tilt)))).rotated(-yaw) * far * .00072).clamp(Vector2(2, 2), Vector2(78, 78)); at = want_at
-		look_at_(e.position); if down: drag(hover)
+		look_at_(e.position); pointer = e.position
+		if not raising.is_empty(): lift_on(e.position.y)
+		elif down: drag(hover)
 	elif e is InputEventMouseButton:
 		if e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and e.pressed:
 			var up: bool = e.button_index == MOUSE_BUTTON_WHEEL_UP
 			if up: zoom(.86, hover)
 			else: zoom(1.16)
 		elif e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
-			look_at_(e.position)
-			if not e.pressed: release(hover)
+			look_at_(e.position); pointer = e.position
+			if not e.pressed and not raising.is_empty(): lift_off()
+			elif not e.pressed: release(hover)
+			elif e.button_index == MOUSE_BUTTON_LEFT and handle().distance_to(e.position) < 17:
+				var a := anchor(); var px: float = g.cam.unproject_position(a).distance_to(g.cam.unproject_position(a + Vector3.UP)); desk.let_go(); stroke = JSON.stringify(m)
+				raising = {y = e.position.y, px = maxf(px, 40), was = sel.map(func(t: Dictionary) -> float: return height(t)), on = false}
 			elif e.alt_pressed and tool != "pick": desk.let_go(); eyedrop(hover)
-			else: desk.let_go(); press(hover, e.button_index == MOUSE_BUTTON_RIGHT)
+			else: desk.let_go(); cursor = e.position; press(hover, e.button_index == MOUSE_BUTTON_RIGHT); cursor = Vector2.INF

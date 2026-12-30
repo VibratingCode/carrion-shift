@@ -39,7 +39,7 @@ Download `CarrionShift-launcher.zip` from the [Releases page](../../releases/lat
 
 ## Map maker
 
-`Carrion Shift Map Maker.exe` stands next to the launcher from v16 on, and the launcher has a button for it. Draw a map, press Play to walk into it, press F5 to be back at the table. There are over 550 pieces, twelve worlds of story props from a school to the Wild West, open skies with weather and hours, ceilings as high or low as you like, invisible barriers, smoke and sound, floors on top of each other in one world, signals, waves, bosses, secrets, hazards and spawn points, and maps can be strung together into a campaign. Props hold against everything until you let them break. Your maps are plain files in the `maps` folder beside it. Help is on the bar at the top.
+`Carrion Shift Map Maker.exe` stands next to the launcher from v16 on, and the launcher has a button for it. Draw a map, press Play to walk into it, press F5 to be back at the table. There are over 550 pieces, twelve worlds of story props from a school to the Wild West, open skies with weather and hours, ceilings as high or low as you like, invisible barriers, smoke and sound, floors on top of each other in one world, signals, waves, bosses, secrets, hazards and spawn points, and maps can be strung together into a campaign. Everything you see can be picked and changed, also the lamps, pipes and doors a place comes with: where it hangs, its size, tilt and colour, and how big, fast or tough each monster is. Props hold against everything until you let them break. Your maps are plain files in the `maps` folder beside it. Help is on the bar at the top.
 
 ![The map maker](docs/map-maker.jpg)
 
@@ -59,7 +59,9 @@ Before each new game you choose a sidearm, a main gun, an artifact, armour and a
 | Ground slam | Shift | A |
 | Glory kill, beside a staggered monster | F | A |
 | Rage, when the meter is full | C | Y |
-| Artifact, turret, change turret | Q, E, R | B, X, View |
+| Reload the Service Pistol | R | View |
+| Artifact, turret | Q, E | B, X |
+| Change turret, with the pistol full or put away | R | View |
 | Weapons | 1 to 4, wheel | D-pad, RB |
 | Change view | V | Click left stick |
 | Turn and tilt the view from above | Hold the wheel and move, or , . and PgUp PgDn | Hold View, right stick |

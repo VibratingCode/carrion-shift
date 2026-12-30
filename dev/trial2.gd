@@ -277,7 +277,9 @@ static func hazards(g: Node, k: Node) -> void:
 		await Trial.walk(g, C(20, 22.5), .5)
 		await g.snap("m2_" + id)
 		await Trial.walk(g, C(20, 18), 1.3)
-		g.tell(id + " hurts", g.player.hp + g.player.armour < was - 5 or g.state == "end", "%.0f to %.0f, %s" % [was, g.player.hp + g.player.armour, g.state])
+		if id == "h_faux":
+			g.tell("h_faux only looks like it", g.player.hp + g.player.armour >= was and g.state == "play", "%.0f to %.0f" % [was, g.player.hp + g.player.armour])
+		else: g.tell(id + " hurts", g.player.hp + g.player.armour < was - 5 or g.state == "end", "%.0f to %.0f, %s" % [was, g.player.hp + g.player.armour, g.state])
 		g.god = true
 		if g.state != "make":
 			g.to_title()

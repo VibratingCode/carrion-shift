@@ -30,6 +30,7 @@ static func go(g: Node, what: String) -> void:
 		"maker_out", "maker_keep", "maker_rooms", "maker_sky", "maker_walk", "maker_paint", "maker_mouths", "maker_solid", "maker_still", "maker_every1", "maker_every2", "maker_every3", "maker_every4", "maker_every5", "maker_every6", "maker_buttons", "maker_time": await load("res://dev/trial3.gd").go(g, k, what)
 		"maker_w0", "maker_w1", "maker_w2", "maker_w3", "maker_w4", "maker_w5", "maker_w6", "maker_w7", "maker_w8", "maker_w9", "maker_w10", "maker_w11": await load("res://dev/gallery.gd").world(g, k, int(what.substr(7)))
 		"maker_desk", "maker_skies", "maker_bars", "maker_places1", "maker_places2", "maker_places3", "maker_windows": await load("res://dev/trial4.gd").go(g, k, what)
+		"maker_seen", "maker_smoke", "maker_own", "maker_kinds", "maker_pose", "maker_faux", "maker_bare", "maker_mag": await load("res://dev/trial5.gd").go(g, k, what)
 		"maker_a": await places(g, k, [0, 1, 2, 3, 4])
 		"maker_b": await places(g, k, [7, 8, 5, 6, 10])
 		"maker_c": await places(g, k, [11, 12, 13, 14, 15, 16])

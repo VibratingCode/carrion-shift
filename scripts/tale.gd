@@ -3,10 +3,10 @@ class_name Tale extends Node3D
 ## and what the ground, the walls and the machines do to him. Made owns one for every floor.
 const N := 40
 const T := 2.0
-const HAZ := ["h_void", "h_fire", "h_acid", "h_lava", "h_steam", "h_shock", "h_gas"]
+const HAZ := ["h_void", "h_fire", "h_acid", "h_lava", "h_steam", "h_shock", "h_gas", "h_faux"] # the last one only looks like fire
 ## How much a hazard hurts in a second. The last one is the end of him.
 const HURT := [["Stings", 7.0], ["Burns", 20.0], ["Hurts badly", 45.0], ["Deadly", 110.0], ["Instant death", 1e6]]
-const USUAL := {h_void = 4, h_fire = 2, h_acid = 2, h_lava = 3, h_steam = 2, h_shock = 2, h_gas = 1, fire = 2}
+const USUAL := {h_void = 4, h_fire = 2, h_acid = 2, h_lava = 3, h_steam = 2, h_shock = 2, h_gas = 1, h_faux = 0, fire = 2}
 const SOUNDS := [["alarm", "Alarm"], ["roar", "Roar"], ["squeal", "Squeal"], ["it_tannoy", "Loudspeaker"], ["it_thunder", "Thunder"], ["it_knock", "Knocking"], ["it_creak", "Creak"], ["it_bell", "Bell"], ["it_static", "Static"], ["it_heart", "Heartbeat"], ["it_horn", "Horn"], ["it_choir", "Choir"], ["it_gurgle", "Gurgle"], ["it_clock", "Clock"]]
 ## What an event can do: id, name, kind of value (t text, c colour, m monsters, s sound, u music, n number, i item, w signal, l lights, - nothing)
 const ACTS := [["say", "Say", "t"], ["title", "Title card", "t"], ["goal", "New goal", "t"], ["wait", "Wait", "n"], ["mobs", "Monsters come", "m"], ["open", "Open doors", "c"], ["shut", "Shut doors", "c"], ["wire", "Send signal", "w"], ["lights", "Lights", "l"], ["sound", "Sound", "s"], ["tune", "Music", "u"], ["shake", "Shake", "-"], ["give", "Give him", "i"], ["heal", "Heal him", "n"], ["hurt", "Hurt him", "n"], ["sky", "Weather", "y"], ["hour", "Time of day", "h"], ["look", "Look here", "n"], ["here", "Bring him here", "-"], ["win", "He wins", "-"], ["lose", "He loses", "-"]]
@@ -58,6 +58,8 @@ static func harm(t: Dictionary) -> float:
 	return HURT[clampi(int(t.get("dmg", USUAL.get(t.k, 2))), 0, HURT.size() - 1)][1]
 ## ---------- how hazards look; the map maker uses these too ----------
 static func pool(k: String, cells: Array) -> Node3D:
+	if k == "h_faux":
+		k = "h_fire"
 	var n := Node3D.new()
 	if cells.is_empty():
 		return n
@@ -148,7 +150,7 @@ static func smoke(fx: Fx, k: String, cells: Array, d: float) -> void:
 		"h_acid":
 			if randf() < d * 2.5 * k0:
 				fx.puff(v3(c, .1), .3, Color(.5, .8, .1, .2), 1.1, Vector3(0, .7, 0))
-		"h_fire", "h_lava":
+		"h_fire", "h_lava", "h_faux":
 			if randf() < d * 4 * k0:
 				fx.spawn(fx.glow, v3(c, .2), Vector3(randfn(0, .4), randf_range(1.5, 3), randfn(0, .4)), randf_range(.03, .07), 1.1, Color(1, .4, .08), 3, 0, 0, .4, 0, 1)
 		"h_shock":
@@ -197,20 +199,24 @@ func place(t: Dictionary, L: Level) -> bool:
 		m.room.add_child(n)
 		n.position = v3(p, -L.low(p))
 		n.rotation.y = deg_to_rad(t.get("r", 0))
+		Made.pose(n, t)
 		loose.append({t = t, p = p, n = n})
 		lives.append_array(Stage.lives(n))
 		return true
 	if Stage.stands(t.k):
-		a = g.prop(t.k, p, 1e9 if t.get("hard", false) or i[2] <= 0 else float(i[2]), deg_to_rad(t.get("r", 0)), i[1])
-		if a.is_empty():
+		a = m.stand(t, float(i[2]), i[1], Pens.has(t.k) or Stage.POSTS.has(t.k))
+		n = m.last_
+		if a.is_empty() and (Pens.has(t.k) or Stage.POSTS.has(t.k)):
+			n.queue_free()
 			return true
-		n = a[3]
-		by_node[n] = t
+		if not a.is_empty():
+			by_node[n] = t
 	else:
 		n = src.duplicate()
 		m.room.add_child(n)
 		n.position = v3(p, 0.0 if i[3] == "w" else -L.low(p))
 		n.rotation.y = deg_to_rad(t.get("r", 0))
+		Made.pose(n, t)
 	lives.append_array(Stage.lives(n))
 	if t.get("thru", false):
 		var lid := Stage.part(n, "lid")
@@ -338,12 +344,12 @@ func warn() -> void:
 	b.resize(N * N)
 	var some := false
 	for h: Dictionary in haz:
-		if h.on:
+		if h.on and h.k != "h_faux":
 			for c: Vector2i in h.cells:
 				b[c.x + c.y * N] = 1
 				some = true
 	for t: Dictionary in m.data.things:
-		if t.k == "fire":
+		if t.k == "fire" and not t.get("fake", false) and float(t.get("hi", 0)) < 1.5:
 			var c := Vector2i(Made.v2(t.p) / T)
 			if Rect2i(0, 0, N, N).has_point(c):
 				b[c.x + c.y * N] = 1
@@ -707,6 +713,8 @@ func run_haz(d: float) -> void:
 			continue
 		if not h.cells.is_empty() and (Vector2(h.cells[0]) * T).distance_to(pl.p) < 40:
 			smoke(g.fx, h.k, h.cells, d)
+		if h.k == "h_faux": # looks are all it has
+			continue
 		h.tick -= d
 		if h.tick > 0:
 			continue
@@ -945,7 +953,7 @@ func against(q: Dictionary) -> void:
 	o.k = {hp = 110.0, speed = 3.7, r = .4, dmg = 7.0, reach = 0.0, cd = 1.0, cash = 18, size = 1.0, mass = 1.2, meat = 8, cry = "die", pitch = 1.0, ichor = false}
 	o.lib = q.kind
 	o.p = q.p
-	o.top = o.k.hp * g.opt.hard
+	o.top = o.k.hp * g.opt.hard * float(q.t.get("tough", 1))
 	o.hp = o.top
 	o.state = "man"
 	o.never = q.t.get("never", false)
@@ -1040,7 +1048,7 @@ func run_foe(q: Dictionary, d: float) -> void:
 	o.yaw = q.yaw
 static func dress(g: Node, t: Dictionary, to: Node) -> Dictionary:
 	var w: Dictionary = Camp.CREW.filter(func(c: Dictionary) -> bool: return c.kind == t.get("w", "guard"))[0]
-	var q := {t = t, w = w, kind = g.lib.kinds[w.kind], p = Made.v2(t.p), home = Made.v2(t.p), yaw = deg_to_rad(t.get("r", 0)), hp = 220.0, t0 = randf(), moving = 0.0, cd = randf(), since = 9.0, gun = null, line = 0, gore = -1.0, bub = "", bub_t = 0.0, role = int(t.get("role", 0))}
+	var q := {t = t, w = w, kind = g.lib.kinds[w.kind], p = Made.v2(t.p), home = Made.v2(t.p), yaw = deg_to_rad(t.get("r", 0)), hp = 220.0 * float(t.get("tough", 1)), t0 = randf(), moving = 0.0, cd = randf(), since = 9.0, gun = null, line = 0, gore = -1.0, bub = "", bub_t = 0.0, role = int(t.get("role", 0))}
 	q.kit = Folk.wear(w.kind, .3, false)
 	to.add_child(q.kit)
 	q.plates = q.kit.find_children("*", "MeshInstance3D", true, false).filter(func(x: Node) -> bool: return x.name != &"Shade")

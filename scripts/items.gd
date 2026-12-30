@@ -254,13 +254,23 @@ func aura() -> void:
 	run_on(null, Player.RAGE, func(_e: Dictionary, d: float) -> void:
 		var pl: Player = g.player; if randf() < d * 26: g.fx.spawn(g.fx.glow, v3(pl.p + Vector2(randfn(0, .25), randfn(0, .25)), randf_range(.4, 1.7)), Vector3(0, 1.6, 0), .1, .4, Color(1, .15, .05), 3, 0, 0, 1, .8, 1.3)
 		if randf() < d * 6: g.fx.flash(v3(pl.p, 1.4), Color(1, .12, .05), 2.2, .3, 6))
-func punch(p: Vector2, u: Vector2, side: int) -> void:
+## The empty one hits the floor.
+func dropped_mag(gun: Node3D) -> void:
+	var n := Node3D.new(); add_child(n); Guns.magazine(n); n.global_transform = (gun.get_node("Well") as Node3D).global_transform * Transform3D(Basis(), Vector3(0, -.2, 0)); var s := {v = Vector3(randf_range(-.4, .4), -1.2, randf_range(-.4, .4)), hit = 0, w = Vector3(randf_range(-7, 7), randf_range(-4, 4), randf_range(-7, 7))}
+	run_on(n, 9.0, func(_e: Dictionary, d: float) -> void:
+		if s.hit > 2: return
+		s.v.y -= 9.8 * d; n.position += s.v * d; n.rotation += s.w * d
+		if n.position.y < .03 and s.v.y < 0:
+			n.position.y = .03; s.hit += 1; s.v = Vector3(s.v.x * .5, -s.v.y * .3, s.v.z * .5); s.w *= .5
+			if s.hit == 1: snd("thump_tink", v2(n.position), -16, .7)
+			if s.hit > 2: n.rotation = Vector3(PI / 2, n.rotation.y, PI / 2))
+func punch(p: Vector2, u: Vector2, side: int, hard := 0.0) -> void:
 	var pw: float = g.player.power; snd("punch", p, -7, randf_range(.9, 1.15)); board("fist_arc", v3(p + u * 1.15, 1.25), .95, .16, Color(1, .22, .08, randf()))
 	var n := 0
 	for o: Horde.Mon in g.horde.near(p, 4.5):
 		var to := o.p - p; if o.dead or to.length() > 2.3 + o.k.r or to.normalized().dot(u) < .25 and to.length() > 1: continue
-		n += 1; g.horde.hurt(o, 120 * pw, Vector3(u.x - u.y * .5 * side, .35, u.y + u.x * .5 * side), chest(o), "fist")
-	if n > 0: snd("punch_hit", p, -1, randf_range(.85, 1.1)); g.shake(.28); g.player.hp = minf(g.player.top, g.player.hp + .8 * n)
+		n += 1; g.horde.hurt(o, (120.0 if hard <= 0 else hard) * pw, Vector3(u.x - u.y * .5 * side, .35, u.y + u.x * .5 * side), chest(o), "fist")
+	if n > 0: snd("punch_hit", p, -1, randf_range(.85, 1.1)); g.shake(.28); if hard <= 0: g.player.hp = minf(g.player.top, g.player.hp + .8 * n)
 	for a: Array in g.props.duplicate(): if (a[1] as Vector2).distance_to(p + u) < 1.4: g.prop_hurt(a, 60)
 func ripsaw(u: Vector2, m: Vector3, dmg: float) -> void:
 	snd("ripsaw", v2(m), -8, randf_range(.95, 1.1)); g.shake(.08); var n := Node3D.new(); add_child(n); n.position = m; var b := solid(mesh.saw, "chrome", Transform3D()); b.reparent(n, false); b.rotation = Vector3(0, 0, PI / 2); var f := Vfx.node("saw_blur", mesh.sawdisc); n.add_child(f); f.rotation.x = PI / 2; f.position.y = .012

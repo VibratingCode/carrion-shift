@@ -194,7 +194,7 @@ func to_title() -> void:
 func next_exhibit() -> void: exhibit = (exhibit + 1) % TALES.size(); ui.l.beast.text = TALES.values()[exhibit]; Sfx.play(Horde.KIND[TALES.keys()[exhibit]].cry, -4, Horde.KIND[TALES.keys()[exhibit]].pitch)
 func fresh() -> void:
 	for k: String in boosts.keys(): wear_off(k)
-	player.own = {nine = -1}; player.cur = 0; player.fury = 0; player.rage = 0; player.exe = {}; player.air = 0; player.land = 0; player.slam_cd = 0; player.cash = 0; player.nades = 3; player.armour = 0; kills = 0
+	player.own = {nine = -1}; player.cur = 0; player.mag = Player.MAG; player.loading = -1.0; player.fury = 0; player.rage = 0; player.exe = {}; player.air = 0; player.land = 0; player.slam_cd = 0; player.cash = 0; player.nades = 3; player.armour = 0; kills = 0
 	for k in ups: ups[k] = 0
 	player.lit = true; player.gear = []; player.relic = ""; player.relic_cd = 0; player.dress(""); player.kits = {nailer = 1, coil = 0, butcher = 0, lantern = 0, undertaker = 0}; player.tur = "nailer"
 	apply(); player.hp = player.top
@@ -611,28 +611,28 @@ func run_drops(d: float) -> void:
 	for a: Array in drops:
 		a[4] += d; var to: Vector2 = player.p - a[1]; var l := to.length(); var want: bool = player.hp > 0 and not (a[0] == "med" and player.hp >= player.top) and not (a[0] == "plate" and player.armour >= 100)
 		if want and a[4] > .35 and l < player.magnet: a[1] += to / maxf(l, .1) * d * (11 - l * 1.5)
-		a[2].position = Vector3(a[1].x, .12 + .07 * sin(a[4] * 3), a[1].y); a[2].rotation.y += d * 1.6
+		a[2].position = Vector3(a[1].x, .12 + .07 * sin(a[4] * 3) + float(a[2].get_meta("hi", 0.0)), a[1].y); a[2].rotation.y += d * 1.6
 		if want and l < .75: take(a); a[2].queue_free()
 		elif a[0] == "cash" and a[4] > 40: a[2].queue_free()
 		else: keep.append(a)
 	drops = keep
 func take(a: Array) -> void:
-	var k: String = a[0]
+	var k: String = a[0]; var some := int(a[2].get_meta("n", 0)) if a[2] != null else 0 # a handmade map can say how much
 	match k:
 		"cash": items.pocket(); player.cash += a[3]; Sfx.play("pickup", -15, 1.4, .04)
-		"med": player.hp = minf(player.top, player.hp + 35); Sfx.play("powerup", -8)
-		"plate": player.armour = minf(100, player.armour + 35); Sfx.play("powerup", -8, .8)
-		"duck": player.cash += 300; items.snd("duck", player.p, 0); ui.say("Golden duck, $300", 1.6)
+		"med": player.hp = minf(player.top, player.hp + (some if some > 0 else 35)); Sfx.play("powerup", -8)
+		"plate": player.armour = minf(100, player.armour + (some if some > 0 else 35)); Sfx.play("powerup", -8, .8)
+		"duck": player.cash += some if some > 0 else 300; items.snd("duck", player.p, 0); ui.say("Golden duck, $%d" % (some if some > 0 else 300), 1.6)
 		"tin", "hot": boost(k)
-		"nade": player.nades += 2; Sfx.play("pickup", -6)
+		"nade": player.nades += some if some > 0 else 2; Sfx.play("pickup", -6)
 		"ammo":
 			var o := player.own.keys().filter(func(x: String) -> bool: return player.own[x] >= 0); Sfx.play("pickup", -5, .8)
 			if o.is_empty(): player.cash += 25; return
 			var id: String = o.pick_random() if player.ammo() < 0 or randf() < .4 else player.w().id
-			for w: Dictionary in Arms.LIST: if w.id == id: player.give(id, int(w.pack * .5))
-		"t_nailer", "t_coil", "t_butcher", "t_lantern", "t_undertaker": player.kits[k.substr(2)] += 1; Sfx.play("powerup", -5, 1.2); ui.say(Arms.find(k.substr(2)).name, 1.4)
+			for w: Dictionary in Arms.LIST: if w.id == id: player.give(id, some if some > 0 else int(w.pack * .5))
+		"t_nailer", "t_coil", "t_butcher", "t_lantern", "t_undertaker": player.kits[k.substr(2)] += maxi(1, some); Sfx.play("powerup", -5, 1.2); ui.say(Arms.find(k.substr(2)).name, 1.4)
 		_: player.give(k.substr(2), a[3]); Sfx.play("powerup", -4); for i in Arms.LIST.size(): if "w_" + Arms.LIST[i].id == k:
-			if player.w().id == "nine" or not player.w().id in [deeds.kit.side, deeds.kit.main]: player.select(i) # never out of the hands you packed it for
+			if player.w().id in ["nine", "fists"] or not player.w().id in [deeds.kit.side, deeds.kit.main]: player.select(i) # never out of the hands you packed it for
 			ui.say(Arms.LIST[i].name, 1.4)
 func lob(from: Vector2, to: Vector2, r: float, dmg: float, slow: bool) -> void:
 	var v := to - from; var l := minf(v.length(), 15); var t := clampf(l / (12 if slow else 17), .25, 1.1); v = v.normalized() * l / t
@@ -693,7 +693,7 @@ func key_press(k: int, real_key := 0) -> void:
 		KEY_1, KEY_2, KEY_3, KEY_4: player.pick(k - KEY_1)
 		KEY_Q: player.use_relic()
 		KEY_E: player.use_turret()
-		KEY_R: player.next_turret()
+		KEY_R: if not player.reload(): player.next_turret()
 		KEY_T: if camp.on: camp.shout()
 		KEY_B: if camp.on: camp.toggle()
 		KEY_F:
@@ -801,7 +801,7 @@ func pad_play(b: int) -> void:
 func back_up() -> void:
 	if back_used or state != "play" or chase.on: back_used = false; return
 	if camp.on: camp.toggle()
-	else: player.next_turret()
+	elif not player.reload(): player.next_turret()
 static func stick(x: float, y: float, dead: float) -> Vector2:
 	var v := Vector2(x, y); var l := v.length()
 	return Vector2() if l < dead else v / l * minf(1, (l - dead) / (.95 - dead))

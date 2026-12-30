@@ -250,6 +250,53 @@ func roomy(p: Vector2, r: float) -> bool:
 	return not solid(p.x, p.y)
 func box(st: SurfaceTool, c: Vector3, s: Vector3) -> void:
 	var m := BoxMesh.new(); m.size = s; st.append_from(m, 0, Transform3D(Basis(), c))
+## ---------- what comes with a place: every lamp and fitting is known by name, so a handmade map can move it, change it or leave it out ----------
+var gone := {} # names of the ones this map has taken over or thrown away
+var fits: Array = [] # {key, t: the thing it would be, y, box}
+var look_of := {} # the colours and all that it was built with
+var lamp_no: Array = [] # which one each lamp was, before any were taken away
+var lamp_turn := {}
+var kit_nodes := {}
+static func lamp_key(p: Vector3) -> String: return "L:%d,%d" % [roundi(p.x * 4), roundi(p.z * 4)]
+## Fittings on walls. Only those that are still where the place put them get built.
+func fit(id: String, list: Array) -> void:
+	var o := list
+	if not plan.is_empty():
+		o = []
+		var parts_ := Rooms.fitting(self, id)
+		for t: Transform3D in ([] if plan.get("plain", false) else list):
+			var u := t.basis.z.normalized(); var c := t.origin - u * .5; var way := roundi(rad_to_deg(atan2(u.x, u.z)))
+			var key := "%s:%d,%d,%d" % [id, floori(c.x / T), floori(c.z / T), way]
+			if gone.has(key): continue
+			o.append(t)
+			var th := {k = id, p = [snappedf(t.origin.x, .01), snappedf(t.origin.z, .01)], r = posmod(way, 360)}
+			if t.origin.y > .01: th.hi = snappedf(t.origin.y, .01)
+			var s := t.basis.get_scale()
+			for q: Array in [["sx", s.x], ["sy", s.y], ["sz", s.z]]: if absf(q[1] - 1) > .01: th[q[0]] = snappedf(q[1], .01)
+			var b: AABB = parts_[0][0].get_aabb()
+			for q: Array in parts_.slice(1): b = b.merge(q[0].get_aabb())
+			th.own = key; fits.append({key = key, t = th, x = t, box = b})
+	for q: Array in Rooms.fitting(self, id): many(q[0], q[1], o, q[2])
+## The same for a row of lamps on walls: out from the wall by this much and up by that.
+func lamp_row(list: Array, out: float, up: float) -> Array:
+	if plan.is_empty(): return list
+	var o := []
+	for t: Transform3D in list:
+		var key := lamp_key(t.origin + t.basis.z * out + Vector3.UP * up); lamp_turn[key] = posmod(roundi(rad_to_deg(atan2(t.basis.z.x, t.basis.z.z))), 360)
+		if not gone.has(key): o.append(t)
+	return o
+func own_lamps(th: Dictionary) -> void:
+	var o := []
+	for n in lamps.size():
+		var p: Vector3 = lamps[n]; var key := lamp_key(p)
+		if gone.has(key): continue
+		var c: Color = Color.from_hsv(fmod(n * .19, 1.0), .42, 1) if style == 9 else th.lamp; c = Color(minf(c.r, 1), minf(c.g, 1), minf(c.b, 1))
+		var e: float = {0: 3.4, 8: 1.8, 5: 2.6, 6: 2.4, 9: 2.8, 10: 2.7}.get(style, 2.3) * float(plan.rules.get("power", 1.0))
+		var t := {k = "light", p = [snappedf(p.x, .01), snappedf(p.z, .01)], r = lamp_turn.get(key, 0), c = c.to_html(false), e = snappedf(e, .1), s = 7.5 if style == 8 else 10.0, f = 2 if style == 10 else int(n % 6 == 2 and style in [2, 5, 6, 8, 11]), y = snappedf(p.y + .15, .01), look = ({0: "bar", 6: "cage", 8: "sconce"}.get(style, "bulb") if lamp_turn.has(key) else "tube" if style in [1, 2, 5, 7, 9, 10, 11] or covered(Vector2(p.x, p.z)) else "none"), own = key}
+		lamp_no.append(n); o.append(p); fits.append({key = key, t = t, x = Transform3D(Basis(Vector3.UP, deg_to_rad(t.r)), Vector3(p.x, 0, p.z)), box = AABB(Vector3(-.4, p.y - .3, -.4), Vector3(.8, .7, .8))})
+	lamps.assign(o)
+func _notification(what_: int) -> void:
+	if what_ == NOTIFICATION_PREDELETE: for id: String in kit_nodes: if is_instance_valid(kit_nodes[id]): kit_nodes[id].free()
 func many(mesh: Mesh, mat: Material, xs: Array, shadow := true) -> void:
 	if xs.is_empty(): return
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = xs.size()
@@ -263,6 +310,7 @@ func wmat(tint: Color, flesh: float, metal := .4, glow := Color.BLACK, power := 
 	if style == 11 or not plan.is_empty(): skins.append(m)
 	return m
 func draw(th: Dictionary, gore: Texture2D) -> void:
+	look_of = th; gone = {}; for key: Variant in plan.get("gone", []): gone[str(key)] = true
 	var pm := PlaneMesh.new(); pm.size = Vector2(SIZE, SIZE)
 	var fm := ShaderMaterial.new(); fm.shader = load("res://shaders/floor.gdshader")
 	for p in [["tiles", load("res://textures/%s.png" % th.get("tex", "floor"))], ["bump", load("res://textures/%s_n.png" % th.get("tex", "floor"))], ["gore", gore], ["tint", th.floor], ["flesh", th.flesh * .8]]: fm.set_shader_parameter(p[0], p[1])
@@ -319,29 +367,24 @@ func draw(th: Dictionary, gore: Texture2D) -> void:
 	if coats:
 		Coat.spread(self, f.material_override); if houses: houses.setup(self); Roofs.lamps(self); houses.run(Vector2(-9, -9), 0, 0.0)
 	if not flights.is_empty(): lamps.assign(lamps.filter(func(p: Vector3) -> bool: return not flights.any(func(e: Dictionary) -> bool: return Stack.covers(e, Vector2(p.x, p.z), .4))))
+	if not plan.is_empty(): lit = lamp_row(lit, .55, 1.95); own_lamps(th)
 	if style == 0: box(st, Vector3(0, .82, .02), Vector3(1.5, .92, .07)); box(st, Vector3(0, 1.78, .02), Vector3(1.5, .72, .07))
 	if style == 0: for x in [-.66, .66]: for y in [.45, 1.18, 1.5, 2.06]: box(st, Vector3(x, y, .06), Vector3(.05, .05, .03))
 	var skin := st.commit(); many(skin, wmat(wall, th.flesh * .8), faces); upper = [skin, faces, th, painted]; Coat.hang(self, painted); many(skin, wmat(wall, th.flesh * .8), backs[0]); Coat.hang(self, backs[1])
-	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for p in [[-.45, .06], [-.25, .045], [.42, .075]]:
-		var c := CylinderMesh.new(); c.top_radius = p[1]; c.bottom_radius = p[1]; c.height = 2.3; c.radial_segments = 12; st.append_from(c, 0, Transform3D(Basis(), Vector3(p[0], 1.2, .14)))
-		for y in [.5, 1.3, 2.0]: box(st, Vector3(p[0], y, .1), Vector3(p[1] * 2.7, .06, .2))
-	box(st, Vector3(.05, 1.15, .1), Vector3(.34, .5, .16))
-	many(st.commit(), wmat(wall.lerp(Color(.3, .18, .1), .35), th.flesh * .6, .7), pipes)
+	fit("f_pipes", pipes)
 	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	box(st, Vector3(0, 1.98, .12), Vector3(1.0, .1, .06)); many(st.commit(), wmat(th.lamp, 0, 0, th.lamp, 4.5), lit, false)
 	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	box(st, Vector3(0, 2.08, .12), Vector3(1.2, .1, .2)); box(st, Vector3(0, 1.88, .12), Vector3(1.2, .08, .2)); many(st.commit(), wmat(wall * .6, 0, .8), lit)
-	var sp := SphereMesh.new(); sp.radius = .5; sp.height = 1; sp.radial_segments = 20; sp.rings = 12
-	var tm := StandardMaterial3D.new(); tm.albedo_color = Color(.3, .025, .025); tm.roughness = .22
-	var ns := NoiseTexture2D.new(); ns.as_normal_map = true; ns.bump_strength = 14; var fn := FastNoiseLite.new(); fn.frequency = .03; ns.noise = fn; ns.seamless = true
-	tm.normal_enabled = true; tm.normal_texture = ns; many(sp, tm, tumours)
+	fit("f_growth", tumours)
 	var n := 0
 	for p: Vector3 in ([] if sky() and plan.is_empty() else lamps):
 		var l := OmniLight3D.new(); l.position = p; l.light_color = th.lamp; l.light_energy = 3.4 if style == 0 else 2.3; l.omni_range = 10.0; l.omni_attenuation = 1.3; l.distance_fade_enabled = true; l.distance_fade_begin = 30; l.distance_fade_length = 8; l.light_volumetric_fog_energy = 1.4
-		l.set_meta("bad", n % 6 == 2); n += 1; add_child(l); l.add_to_group("lamps")
+		if not lamp_no.is_empty(): n = lamp_no[lamps.find(p)]
+		l.set_meta("bad", n % 6 == 2); add_child(l); l.add_to_group("lamps")
 		if style == 9: l.light_color = Color.from_hsv(fmod(n * .19, 1.0), .42, 1)
 		if style == 8: l.light_energy = 1.7; l.omni_range = 7.5
+		n += 1
 	lift = Node3D.new(); lift.position = Vector3(goal.x, 0, goal.y); add_child(lift)
 	var ring := MeshInstance3D.new(); var tr := TorusMesh.new(); tr.inner_radius = 1.5; tr.outer_radius = 1.68; tr.rings = 64; ring.mesh = tr; ring.scale.y = .3
 	var rm := StandardMaterial3D.new(); rm.albedo_color = Color.BLACK; rm.emission_enabled = true; rm.emission = Color(1, .1, .05); rm.emission_energy_multiplier = 1.5; ring.material_override = rm; ring.name = "Ring"; lift.add_child(ring)
@@ -467,7 +510,7 @@ func top() -> float:
 func lid(th: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/ceiling.gdshader")
 	if stacked and Stack.open_up(self): m.set_shader_parameter("wells", Stack.holes(self, false)); m.set_shader_parameter("holed", true)
-	for q in [["tint", th.wall * .55 if style == 0 else {1: Color(.5, .5, .5), 2: Color(.8, .74, .52), 5: Color(.2, .21, .22), 6: Color(.12, .09, .07), 7: Color(.75, .8, .8), 8: Color(.42, .34, .26), 9: Color(.62, .56, .46), 10: Color(.3, .26, .23), 11: Color(.5, .45, .3)}[style]], ["lamp", th.lamp], ["style", style]]: m.set_shader_parameter(q[0], q[1])
+	for q in [["tint", (th.wall as Color).lerp(Color(.2, .19, .18), .5) if style == 0 else {1: Color(.5, .5, .5), 2: Color(.8, .74, .52), 5: Color(.2, .21, .22), 6: Color(.12, .09, .07), 7: Color(.75, .8, .8), 8: Color(.42, .34, .26), 9: Color(.62, .56, .46), 10: Color(.3, .26, .23), 11: Color(.5, .45, .3)}[style]], ["lamp", th.lamp], ["style", style]]: m.set_shader_parameter(q[0], q[1])
 	return m
 func indoors(on: bool) -> void:
 	if roof: roof.visible = on
@@ -494,7 +537,8 @@ func indoors(on: bool) -> void:
 	elif h > 0: # girders
 		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); box(st, Vector3(0, -.05, 0), Vector3(.34, .1, SIZE)); box(st, Vector3(0, -.3, 0), Vector3(.08, .5, SIZE)); box(st, Vector3(0, -.55, 0), Vector3(.34, .08, SIZE)); var at_ := []
 		for i in range(3, N, 3): if not flights.any(func(e: Dictionary) -> bool: return e.up and absf(e.o.x - i * T) < 3.4): at_.append(Transform3D(Basis(), Vector3(i * T, h, SIZE / 2)))
-		many(st.commit(), wmat(th.wall * .6, th.flesh * .3, .7), at_, false)
+		many(st.commit(), Lofts.steel(self, th), at_, false)
+		Lofts.trim(self, th)
 	for n in get_children().slice(n0): remove_child(n); roof.add_child(n)
 	add_child(roof)
 var nav := Nav.new()

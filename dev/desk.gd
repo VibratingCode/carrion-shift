@@ -201,7 +201,8 @@ func choose_from(b: Control, names_: Array, at: int, step: Callable) -> void:
 		var s := ScrollContainer.new(); s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; s.custom_minimum_size = Vector2(230, minf(names_.size() * 35.0, 420)); v.add_child(s); var o := VBoxContainer.new(); o.add_theme_constant_override("separation", 3); o.size_flags_horizontal = SIZE_EXPAND_FILL; s.add_child(o)
 		for i in names_.size():
 			var q := btn(o, str(names_[i]), func() -> void: pop_.queue_free(); step.call(i - maxi(0, at)); Sfx.play("it_ui_tick", -12); sync(), 16, 32); q.bg.material.set_shader_parameter("on", 1.0 if i == at else 0.0)
-			if i == at: s.ensure_control_visible.call_deferred(q))
+			if i == at: s.ensure_control_visible.call_deferred(q)
+		if b.has_meta("mix"): btn(v, "Mix a colour", func() -> void: pop_.queue_free(); (b.get_meta("mix") as Callable).call(), 16, 34))
 ## ---------- the pieces, in a panel next to the tools ----------
 func shelf() -> void:
 	bottom.set_anchors_preset(PRESET_LEFT_WIDE); bottom.offset_left = RAIL; bottom.offset_right = RAIL + SHELF; bottom.offset_top = TOP; bottom.offset_bottom = -FOOT; bottom.mouse_filter = MOUSE_FILTER_IGNORE; add_child(bottom); var r := plate(bottom); r.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -319,7 +320,7 @@ func map_panel() -> void:
 			head("How it plays", 24); var goals := Made.GOALS.map(func(q: Array) -> String: return q[1].replace("Whatever is on the map", "Automatic"))
 			line("To win", func() -> String: return goals[maxi(0, Made.GOALS.map(func(q: Array) -> String: return q[0]).find(k.m.rules.goal))], func(s: int) -> void: set_.call("goal", turn(Made.GOALS.map(func(q: Array) -> String: return q[0]), k.m.rules.goal, s)); panel.call_deferred(), Callable(), goals)
 			if R.goal == "hold": line("For", func() -> String: return "%d s" % k.m.rules.secs, func(s: int) -> void: set_.call("secs", clampi(k.m.rules.secs + s * 15, 15, 900)), func(x: float) -> void: set_.call("secs", clampi(int(x), 5, 900)))
-			line("He starts with", func() -> String: return Made.KITS[k.m.rules.kit][0], func(s: int) -> void: set_.call("kit", posmod(k.m.rules.kit + s, 4)), Callable(), names_of(Made.KITS, 0).slice(0, 4))
+			line("He starts with", func() -> String: return Made.KITS[k.m.rules.kit][0], func(s: int) -> void: set_.call("kit", posmod(k.m.rules.kit + s, Made.KITS.size())), Callable(), names_of(Made.KITS, 0))
 			line("Monsters are", func() -> String: return "%d%% tough" % roundi(k.m.rules.hard * 100), func(s: int) -> void: set_.call("hard", clampf(snappedf(k.m.rules.hard + s * .25, .25), .5, 5)), func(x: float) -> void: set_.call("hard", clampf(x / 100, .5, 5)))
 			line("More keep coming", func() -> String: return FLOWS[k.m.rules.flow], func(s: int) -> void: set_.call("flow", posmod(k.m.rules.flow + s, 4)), Callable(), FLOWS)
 			line("Then on to", func() -> String: return "nothing" if k.m.rules.next == "" else k.m.rules.next, func(s: int) -> void: set_.call("next", turn([""] + k.maps().map(func(f: String) -> String: return f.get_file().trim_suffix(".json")), k.m.rules.next, s)), Callable(), ["nothing"] + k.maps().map(func(f: String) -> String: return f.get_file().trim_suffix(".json")))
@@ -342,12 +343,22 @@ func map_panel() -> void:
 				line("Time of day", func() -> String: return hour_words(float(k.m.hour)), func(s: int) -> void: k.act(func() -> void: k.m.hour = hour_step(float(k.m.hour), s)); panel.call_deferred(), func(x: float) -> void: k.act(func() -> void: k.m.hour = clampf(x, -1, 24)); panel.call_deferred())
 				if float(m.hour) >= 0: line("The day goes by", func() -> String: return DAYS[int(k.m.days)], func(s: int) -> void: k.act(func() -> void: k.m.days = posmod(int(k.m.days) + s, 4)), Callable(), DAYS)
 			if air_: line("Weather", func() -> String: return Skies.LIST[clampi(int(k.m.sky), 0, Skies.LIST.size() - 1)][0], func(s: int) -> void: k.act(func() -> void: k.m.sky = posmod(int(k.m.sky) + s, Skies.LIST.size())), Callable(), names_of(Skies.LIST, 0))
-			gap(6); head("Light and sound", 24)
+			gap(6); head("Light", 24)
 			line("Lights", func() -> String: return "only yours" if k.m.rules.dark else "as usual", func(_s: int) -> void: set_.call("dark", not k.m.rules.dark))
 			line("Brightness", func() -> String: return "%d%%" % roundi(k.m.rules.power * 100), func(s: int) -> void: set_.call("power", clampf(snappedf(k.m.rules.power + s * .1, .1), 0, 1)), func(x: float) -> void: set_.call("power", clampf(x / 100, 0, 1)))
+			tone("Lamp light", func() -> String: return k.m.hl, func(c: String) -> void: k.act(func() -> void: k.m.hl = c))
+			var mine_: int = g.level.fits.filter(func(f: Dictionary) -> bool: return f.t.k == "light").size() if g.level else 0
+			if mine_ > 0: btn(rows, "Make all its lamps yours", func() -> void: k.take_all(true), 16, 34).val.text = str(mine_)
+			gap(6); head("Walls and floor", 24)
+			tone("Walls", func() -> String: return k.m.hw, func(c: String) -> void: k.act(func() -> void: k.m.hw = c)); tone("Floor", func() -> String: return k.m.hf, func(c: String) -> void: k.act(func() -> void: k.m.hf = c))
+			line("Flesh on them", func() -> String: return "as usual" if float(k.m.meat) < 0 else "%d%%" % roundi(float(k.m.meat) * 100), func(s: int) -> void: k.act(func() -> void: k.m.meat = (0.0 if s > 0 else -1.0) if float(k.m.meat) < 0 else -1.0 if float(k.m.meat) + s * .1 < -.01 else minf(2, snappedf(float(k.m.meat) + s * .1, .1))), func(x: float) -> void: k.act(func() -> void: k.m.meat = clampf(x / 100, 0, 2)))
+			line("Pipes and fittings", func() -> String: return "none" if k.m.plain else "as usual", func(_s: int) -> void: k.act(func() -> void: k.m.plain = not k.m.plain); panel.call_deferred(), Callable(), ["as usual", "none"])
+			var on_walls: int = g.level.fits.size() - mine_ if g.level else 0
+			if on_walls > 0 and not m.plain: btn(rows, "Make all its fittings yours", func() -> void: k.take_all(false), 16, 34).val.text = str(on_walls)
+			gap(6); head("Sound and details", 24)
 			line("Music", func() -> String: return Made.TUNES.filter(func(q: Array) -> bool: return q[0] == k.m.rules.tune)[0][1], func(s: int) -> void: set_.call("tune", turn(Made.TUNES.map(func(q: Array) -> String: return q[0]), k.m.rules.tune, s)), Callable(), names_of(Made.TUNES))
 			line("Dirt and details", func() -> String: return "no. %d" % (k.m.seed % 1000), func(s: int) -> void: k.act(func() -> void: k.m.seed = maxi(1, k.m.seed + s)))
-			gap(8); para("Nothing is selected, so this is about the whole map. Press V and click a thing to change that instead.")
+			gap(8); para("Nothing is selected, so this is about the whole map. Press V and click any thing to change that instead: a lamp on its wall, a pipe, a door, whatever you see.")
 const DAYS := ["no, it stays", "slowly", "an hour a minute", "fast"]
 static func hour_words(h: float) -> String: return "by the weather" if h < 0 else "%02d:%02d" % [int(h) % 24, int(fmod(h, 1) * 60)]
 static func hour_step(h: float, s: int) -> float: return (0.0 if s > 0 else 23.5) if h < 0 else -1.0 if h + s * .5 < 0 or h + s * .5 >= 24 else h + s * .5
@@ -371,6 +382,55 @@ func thing_head(t: Dictionary, info: Array, same: bool) -> void:
 	var a := words(v, info[1] if one else "%d %s" % [k.sel.size(), "things" if not same else "of these"], 25); a.add_theme_font_override("font", ui.big); a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if same: words(v, info[1] if not one else P.TABS[maxi(0, P.home(t.k))], 15, Ui.DIM).add_theme_font_override("font", small)
 	if same and info[2] != "": para(info[2])
+## ---------- any colour there is ----------
+func hue_name(c: String) -> String: return "its own" if c == "" else P.HUE_NAMES[P.HUES.find(c)] if c in P.HUES else "#" + c
+## Steps through the ready-made ones; the list has one more, to mix your own.
+func tone(cap: String, get_: Callable, set_: Callable, own := true) -> void:
+	var L: Array = ([""] if own else []) + P.HUES
+	line(cap, func() -> String: return hue_name(str(get_.call())), func(s: int) -> void: set_.call(turn(L, str(get_.call()), s)), Callable(), L.map(func(c: String) -> String: return hue_name(c)))
+	var b: Control = rows.get_child(-1); b.set_meta("mix", func() -> void: mix(cap, str(get_.call()), set_))
+	var dot := ColorRect.new(); dot.mouse_filter = MOUSE_FILTER_IGNORE; b.add_child(dot); dot.set_anchors_preset(PRESET_BOTTOM_RIGHT); dot.offset_left = -96; dot.offset_right = -30; dot.offset_top = -7; dot.offset_bottom = -4
+	syncs.append(func() -> void: if is_instance_valid(dot): dot.visible = str(get_.call()) != ""; dot.color = Color(str(get_.call())) if dot.visible else Color.WHITE)
+func mix(cap: String, was: String, set_: Callable) -> void:
+	var v := window(cap, 560, 700); var c := ColorPicker.new(); c.edit_alpha = false; c.color = Color(was) if was != "" else Color.WHITE
+	c.presets_visible = false; c.color_modes_visible = false; c.sampler_visible = false; c.picker_shape = ColorPicker.SHAPE_HSV_RECTANGLE; c.size_flags_horizontal = SIZE_SHRINK_CENTER; v.add_child(c)
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 12); v.add_child(h)
+	choice(h, "Use it", func() -> void: var w := c.color.to_html(false); shut(); set_.call(w); sync(), 22, 46, 210); choice(h, "Back", shut, 22, 46, 210)
+## ---------- what every single thing has: where, how high, how big, which way it leans, its colour ----------
+var fine := false
+func fine_rows(who: Array, one: bool) -> void:
+	var t: Dictionary = who[0]; var alive: bool = Horde.KIND.has(t.k)
+	if t.has("q") or t.k in ["stairup", "stairdown"]: return
+	gap(4); var b := btn(rows, "Place, size, tilt, colour" if not alive and t.k != "person" else "Place, size, strength", func() -> void: fine = not fine; panel(), 17, 36); b.val.text = "hide" if fine else "show"; b.val.modulate = Ui.GOLD; b.bg.material.set_shader_parameter("on", 1.0 if fine else 0.0)
+	if not fine: return
+	var num := func(cap: String, key: String, d: float, lo: float, hi: float, by: float, fmt: String, times := 1.0) -> void:
+		line(cap, func() -> String: return "mixed" if differ(who, key, d) else fmt % (float(who[0].get(key, d)) * times), func(s: int) -> void: k.set_all(key, clampf(snappedf(float(who[0].get(key, d)) + s * by, by), lo, hi)), func(x: float) -> void: k.set_all(key, clampf(x / times, lo, hi)))
+	if one:
+		for i in 2: line(["From the left", "From the top"][i], func() -> String: return "%.2f m" % float(who[0].p[i]), func(s: int) -> void: k.set_at(i, snappedf(float(who[0].p[i]) + s * .1, .1)), func(x: float) -> void: k.set_at(i, x))
+	if t.k in ["start", "exit"]: return
+	if alive:
+		if t.k != "nest" and not Made.BOSSES.has(t.k):
+			num.call("Size", "big", 1.0, .3, 4, .1, "%d%%", 100.0); num.call("Speed", "fast", 1.0, .1, 4, .1, "%d%%", 100.0); num.call("Hits", "fierce", 1.0, 0, 10, .25, "%d%%", 100.0)
+		num.call("Health", "tough", 1.0, .1, 50, .25, "%d%%", 100.0); return
+	if t.k == "person": num.call("Health", "tough", 1.0, .1, 50, .25, "%d%%", 100.0); return
+	if t.k in ["body", "blood"] or Gadgets.is_air(t.k) or Gadgets.mine(t.k): return
+	if k.lifts(t) and not k.by_y(t): num.call("Off the floor", "hi", 0.0, -3, 24, .1, "%.2f m")
+	if t.k == "light": return
+	num.call("Size", "big", 1.0, .1, 10, .1, "%d%%", 100.0); num.call("Only wider", "sx", 1.0, .1, 10, .1, "%d%%", 100.0); num.call("Only taller", "sy", 1.0, .1, 10, .1, "%d%%", 100.0); num.call("Only deeper", "sz", 1.0, .1, 10, .1, "%d%%", 100.0)
+	num.call("Leans forward", "tip", 0.0, -180, 180, 5, "%d°"); num.call("Leans sideways", "roll", 0.0, -180, 180, 5, "%d°")
+	tone("Tint", func() -> String: return str(who[0].get("tint", "")), func(c: String) -> void: k.set_all("tint", c))
+	if shines(t.k):
+		num.call("Its light", "lum", 1.0, 0, 6, .25, "%d%%", 100.0); tone("Colour of its light", func() -> String: return str(who[0].get("glow", "")), func(c: String) -> void: k.set_all("glow", c))
+	if (Stage.stands(t.k) or P.PROPS.any(func(q: Array) -> bool: return q[0] == t.k)) and t.k != "car" and not Pens.has(t.k) and not Stage.POSTS.has(t.k):
+		line("He walks", func() -> String: return "mixed" if differ(who, "soft", false) else "right through it" if who[0].get("soft", false) else "round it", func(_s: int) -> void: k.set_all("soft", not who[0].get("soft", false)), Callable(), ["round it", "right through it"])
+	if P.breaks(t.k) and not t.get("hard", false):
+		var usual: float = Stage.info(t.k)[2] if Stage.has(t.k) else {barrel = 25.0, coolant = 60.0, crate = 45.0}.get(t.k, 40.0)
+		num.call("Takes", "hp", usual, 1, 20000, 10, "%d damage")
+	btn(rows, "All as it was made", func() -> void: k.act(func() -> void: for q: Dictionary in k.sel: for key: String in Made.POSE + ["soft", "hp"]: q.erase(key)); panel(), 15, 30)
+## Does it have a lamp of its own?
+func shines(id: String) -> bool:
+	for q: Array in k.vis: if q[2].k == id and is_instance_valid(q[1]): return not q[1].find_children("*", "Light3D", true, false).is_empty()
+	return false
 func thing_panel() -> void:
 	var t: Dictionary = k.sel[0]; var same: bool = k.sel.all(func(q: Dictionary) -> bool: return q.k == t.k); var info := P.find(t.k); thing_head(t, info, same)
 	gap(2); var val := func(key: String, d: Variant) -> Variant: return k.sel[0].get(key, d) if not k.sel.is_empty() else d
@@ -444,9 +504,15 @@ func thing_panel() -> void:
 			"cargo", "cryo": para("Set To win to Bring the cargo out, and he has to carry this to the exit.")
 			"stairup", "stairdown", "ladderup", "ladderdown", "liftcab": btn(rows, "Make the other end", func() -> void: k.other_end(t), 16, 34); para({stairup = "The staircase already goes through to the floor above. This only makes that floor, or clears the ground there. It takes 2 by 3 tiles on both floors.", stairdown = "The staircase already comes up from the floor below. This only makes that floor, or clears the ground there. It takes 2 by 3 tiles on both floors.", liftcab = "Puts a lift in the same place on every floor. He rides it, with nothing in between, as long as they are over each other."}.get(t.k, "Puts the matching one on the next floor, right over or under this one, so that he climbs from one to the other. If there is no such floor yet it makes one."))
 			"light":
-				line("Colour", func() -> String: return P.HUE_NAMES[maxi(0, P.HUES.find(val.call("c", "ffd9a0")))], func(s: int) -> void: k.set_all("c", turn(P.HUES, val.call("c", "ffd9a0"), s))); num.call("Brightness", "e", .5, 16, .5, "%.1f"); num.call("Reach", "s", 2, 30, 1, "%d m"); num.call("Height", "y", .3, 6, .3, "%.1f m"); line("It", func() -> String: return ["burns steadily", "flickers", "breathes"][int(val.call("f", 0))], func(s: int) -> void: k.set_all("f", posmod(int(val.call("f", 0)) + s, 3))); yes.call("At first", "off", "on", "off")
+				tone("Colour", func() -> String: return str(val.call("c", "ffd9a0")), func(c: String) -> void: k.set_all("c", c), false); num.call("Brightness", "e", .1, 40, .5, "%.1f"); num.call("Reach", "s", 1, 60, 1, "%d m"); num.call("Height", "y", .05, 24, .1, "%.2f m"); pick.call("Hangs in", "look", Made.LOOKS, ""); line("It", func() -> String: return ["burns steadily", "flickers", "breathes"][int(val.call("f", 0))], func(s: int) -> void: k.set_all("f", posmod(int(val.call("f", 0)) + s, 3))); yes.call("At first", "off", "on", "off")
 			"text": entry("It says", t.say, func(w: String) -> void: k.set_all("say", w), 120); num.call("Size", "s", .25, 5, .25, "%.2f"); hue.call("Colour", "c"); line("It is", func() -> String: return "standing up" if val.call("up", false) else "on the floor", func(_s: int) -> void: k.set_all("up", not val.call("up", false)))
-			"fire": num.call("Size", "s", .5, 3, .25, "%.2f"); pick.call("Hurts", "dmg", harms(), Tale.USUAL.fire)
+			"fire":
+				num.call("Size", "s", .5, 3, .25, "%.2f"); yes.call("It is", "fake", "real fire", "only the look of it", true)
+				if t.get("fake", false): para("Hurts nobody. He and everybody else walk right through it.")
+				else: pick.call("Hurts", "dmg", harms(), Tale.USUAL.fire)
+			"car": pick.call("Which one", "which", [[0, "any"], [1, "the first"], [2, "the second"], [3, "the third"]], 0)
+			"start":
+				line("He looks", func() -> String: return "where the mouse is" if float(k.m.face) < 0 else "%d° round" % int(k.m.face), func(s: int) -> void: k.act(func() -> void: k.m.face = -1.0 if float(k.m.face) >= 0 and float(k.m.face) + s * 15 < 0 else 0.0 if float(k.m.face) < 0 else fmod(float(k.m.face) + s * 15, 360)), func(x: float) -> void: k.act(func() -> void: k.m.face = fposmod(x, 360) if x >= 0 else -1.0))
 			"blood": num.call("Size", "s", .5, 4, .25, "%.2f"); line("Colour", func() -> String: return "sour" if val.call("c", "") == "green" else "red", func(_s: int) -> void: k.act(func() -> void: for q: Dictionary in k.sel: q.c = "" if q.get("c", "") == "green" else "green"))
 			"body": line("Who", func() -> String: return P.find(val.call("w", "husk"))[1], func(s: int) -> void: k.set_all("w", pick_kind(val.call("w", "husk"), s)))
 			"zone": zone_panel(t)
@@ -469,10 +535,10 @@ func thing_panel() -> void:
 			if float(t.get("every", 0)) > 0: num.call("Alive at once", "most", 1, 40, 1, "%d"); line("In all", func() -> String: return "no end to them" if int(val.call("all", 0)) == 0 else str(int(val.call("all", 0))), func(s: int) -> void: k.set_all("all", clampi(int(val.call("all", 0)) + s, 0, 200)), func(x: float) -> void: k.set_all("all", clampi(int(x), 0, 200)))
 			para("As soon as a floor has one spawn point, whatever turns up during play on it comes out of spawn points and nowhere else. Zones and events can ask for one number. A signal opens or shuts it.")
 		if P.hazard(t.k):
-			pick.call("Hurts", "dmg", harms(), Tale.USUAL[t.k])
+			if t.k != "h_faux": pick.call("Hurts", "dmg", harms(), Tale.USUAL[t.k])
 			if t.k == "h_void": para("Instant death swallows him. Anything less and he climbs back out, hurt.")
 			line("Comes and goes", func() -> String: return "never stops" if float(val.call("beat", 0)) == 0 else "every %.1f s" % float(val.call("beat", 0)), func(s: int) -> void: k.set_all("beat", clampf(float(val.call("beat", 0)) + s * .5, 0, 20))); yes.call("At first", "off", "on", "off")
-			para("%d tiles. Paint over its edge to make it grow, erase to trim it, or select it and drag a grip. Monsters walk round it." % Tale.tiles(t).size())
+			para("%d tiles. Paint over its edge to make it grow, erase to trim it, or select it and drag a grip. %s" % [Tale.tiles(t).size(), "Monsters walk round it." if t.k != "h_faux" else "Nobody minds it: they walk right through."])
 		if Pens.has(t.k) and t.k != "penbroke":
 			line("Holds", func() -> String: return P.find(Pens.who(k.sel[0]))[1] if not k.sel.is_empty() else "", func(s: int) -> void: k.set_all("w", turn(Pens.KINDS, Pens.who(k.sel[0]), s)))
 			pick.call("If it breaks", "out", [[0, "it gets out"], [1, "it dies"]], 0)
@@ -482,7 +548,12 @@ func thing_panel() -> void:
 		if t.k in ["portal"]: yes.call("At first", "off", "on", "off")
 		if P.hears(t) and not Horde.KIND.has(t.k): sig.call("Pens open on" if Pens.has(t.k) else "Listens to signal", "on")
 		if P.sends(t): sig.call("Sends signal", "sends"); para("J, then click this, then what it should set off." if int(t.get("sends", 0)) == 0 else heard_by(int(t.sends)))
-		if not t.has("q") and not Stage.on_wall(t.k) and t.k not in ["zone", "door", "light", "start", "exit", "blood", "fire", "portal", "switch", "card"]: line("Facing", func() -> String: return "%d°" % int(val.call("r", 0)), func(s: int) -> void: k.spin(s))
+		if not t.has("q") and not Stage.on_wall(t.k) and t.k not in ["zone", "door", "start", "exit", "blood", "fire", "portal", "switch"]: line("Facing", func() -> String: return "%d°" % int(val.call("r", 0)), func(s: int) -> void: k.spin(s), func(x: float) -> void: k.set_all("r", fposmod(x, 360) if t.k != "car" else fposmod(snappedf(x, 90), 360)))
+		if t.k in ["med", "plate", "ammo", "nade", "duck"] or t.k.begins_with("t_"):
+			line({med = "Heals", plate = "Armour", duck = "Worth", ammo = "Rounds"}.get(t.k, "How many"), func() -> String: return "mixed" if differ(k.sel, "n", 0) else "as usual" if int(val.call("n", 0)) <= 0 else str(int(val.call("n", 0))), func(s: int) -> void: k.set_all("n", clampi(int(val.call("n", 0)) + s * (1 if t.k == "nade" or t.k.begins_with("t_") else 10), 0, 5000)), func(x: float) -> void: k.set_all("n", clampi(int(x), 0, 5000)))
+		if t.has("own"): para("This came with the place. Move it or change it, and it is yours.")
+		elif k.sel.any(func(q: Dictionary) -> bool: return q.has("fit")): btn(rows, "Put it back as it was", func() -> void: k.put_back(), 16, 34)
+		fine_rows(k.sel, k.sel.size() == 1)
 	else: group_panel()
 	if k.sel.size() > 1:
 		gap(4); btn(rows, "Line up, side to side", func() -> void: k.line_up(1), 16, 34); btn(rows, "Line up, front to back", func() -> void: k.line_up(0), 16, 34)
@@ -558,6 +629,15 @@ func group_panel() -> void:
 		pick.call(pens, "Hold", "w", Pens.KINDS.map(func(q: String) -> Array: return [q, P.find(q)[1]]), "husk")
 		pick.call(pens, "If they break", "out", [[0, "it gets out"], [1, "it dies"]], 0)
 	head("All of them", 22)
+	var stuff: Array = of.call(func(q: Dictionary) -> bool: return k.lifts(q) and not k.by_y(q))
+	if not stuff.is_empty():
+		num.call(stuff, "Off the floor", "hi", -3, 24, .1, "%.2f m", 0.0)
+		num.call(stuff, "Size", "big", .1, 10, .1, "%.2f times", 1.0)
+		pick.call(stuff, "Tint", "tint", [["", "its own"]] + range(P.HUES.size()).map(func(i: int) -> Array: return [P.HUES[i], P.HUE_NAMES[i]]), "")
+	var lamps_: Array = of.call(func(q: Dictionary) -> bool: return q.k == "light")
+	if not lamps_.is_empty():
+		num.call(lamps_, "Brightness", "e", .1, 40, .5, "%.1f", 3.0)
+		pick.call(lamps_, "Light", "c", range(P.HUES.size()).map(func(i: int) -> Array: return [P.HUES[i], P.HUE_NAMES[i]]), "ffd9a0")
 	var alive: Array = of.call(func(q: Dictionary) -> bool: return Horde.KIND.has(q.k))
 	if not alive.is_empty():
 		pick.call(alive, "Can be killed", "never", [[false, "yes"], [true, "never"]], false)
@@ -924,8 +1004,8 @@ func new_map() -> void:
 	for q: Array in Samples.LIST: choice(ex, "Example: " + q[1], func() -> void: shut(); var d := Samples.make(q[0]); k.fresh_map(d, d.name); tiles_again(), 20, 46, 325)
 const HELP := [["Look around", [["W A S D", "move"], ["Q  E", "turn"], ["Wheel", "closer, further"], ["Middle mouse", "drag the map"], ["Shift + middle", "tilt and turn"], ["Tab", "from above"], ["Space", "the whole map"]]],
 	["Draw", [["Left mouse", "use the tool"], ["Right mouse", "erase"], ["Hold and move", "slide it into place"], ["Hold + Shift", "aim it"], ["1 to 9", "group, again: next kind"], ["/", "find a piece"], ["[  ]", "size"], ["T", "turn it"], ["Y", "mirror a copy"], ["M", "mirror as you draw"], ["I, or Alt + click", "pick what is there"], ["K", "snap"]]],
-	["Change", [["V, then click", "change a thing"], ["Ctrl + click", "one more"], ["Shift + click", "all up to there"], ["Alt + drag", "a copy of it"], ["Ctrl D", "make another"], ["Del", "take away"], ["Ctrl Z   Ctrl Y", "undo, redo"], ["Arrows", "nudge it"], ["Ctrl C  X  V", "copy, cut, paste"], ["J", "connect two things"], ["Ctrl S", "save"]]],
-	["Play", [["F5", "play, and back again"], ["F6", "play from the cursor"], ["F2, playing", "nothing can hurt you"], ["V, playing", "the other views"], ["L, Ctrl playing", "light off, sneak"], ["PgUp  PgDn", "the other floors"], ["P", "show the last run"], ["N,  G", "work light, grid"]]]]
+	["Change", [["V, then click", "change a thing"], ["Ctrl + click", "one more"], ["Shift + click", "all up to there"], ["Alt + drag", "a copy of it"], ["Ctrl D", "make another"], ["Del", "take away"], ["Ctrl Z   Ctrl Y", "undo, redo"], ["Arrows", "nudge it"], ["PgUp  PgDn", "higher, lower"], ["Ctrl C  X  V", "copy, cut, paste"], ["J", "connect two things"], ["Ctrl S", "save"]]],
+	["Play", [["F5", "play, and back again"], ["F6", "play from the cursor"], ["F2, playing", "nothing can hurt you"], ["V, playing", "the other views"], ["L, Ctrl playing", "light off, sneak"], ["PgUp  PgDn", "floors, if nothing is picked"], ["P", "show the last run"], ["N,  G", "work light, grid"]]]]
 const HELP_PAD := [["Look around", [["Left stick", "move"], ["Right stick", "turn, closer"], ["L3", "from above"]]], ["Draw", [["A", "use the tool"], ["B", "erase"], ["Down", "next tool"], ["Left, right", "next piece"], ["Up", "next kind"], ["LT, RT", "next group"], ["Y", "turn it"], ["R3", "size"], ["Hold A", "slide it into place"]]], ["Change", [["X", "change what is here"], ["B", "back to the map"], ["LB, RB", "undo, redo"]]], ["Play", [["Start", "play"], ["Back", "menu, floors, save"], ["Back, More", "test options, layers"]]]]
 func help() -> void:
 	var v := window("How it works", 1240, 760); var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 26); v.add_child(h)
@@ -996,6 +1076,16 @@ func pt(p: Vector2, y := .05) -> Vector2: return g.cam.unproject_position(Vector
 func ring(p: Vector2, r: float, c: Color, w := 2.0, y := .06) -> void:
 	var o := PackedVector2Array(); for i in 33: o.append(pt(p + Vector2.from_angle(i * TAU / 32) * r, y))
 	over.draw_polyline(o, c, w, true)
+## Round the thing itself, wherever it hangs. What stands on the floor gets a ring.
+func outline(t: Dictionary, c: Color, w: float) -> void:
+	var x := Transform3D(); var b := AABB()
+	for q: Array in k.vis: if is_same(q[2], t) and is_instance_valid(q[1]) and (Stage.on_wall(t.k) or t.k == "light" or absf(k.height(t)) > .3): x = q[1].global_transform; b = k.box_of(q[1], t)
+	if t.has("own"): for f: Dictionary in g.level.fits: if f.key == t.own: x = f.x; b = f.box
+	if b.size == Vector3(): ring(Made.v2(t.p), 1.0, c, w); return
+	var o: Array[Vector2] = []
+	for i in 8: var e := x * b.get_endpoint(i); if g.cam.is_position_behind(e): return
+	for i in 8: o.append(g.cam.unproject_position(x * b.get_endpoint(i)))
+	for q: Array in [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]]: over.draw_line(o[q[0]], o[q[1]], c, w * .7, true)
 func quad(r: Rect2, c: Color, fill := .12, w := 2.0) -> void: var o := PackedVector2Array([pt(r.position), pt(Vector2(r.end.x, r.position.y)), pt(r.end), pt(Vector2(r.position.x, r.end.y))]); draw_quad(o, c, fill, w)
 func draw_quad(o: PackedVector2Array, c: Color, fill: float, w: float) -> void:
 	if fill > 0: over.draw_colored_polygon(o, Color(c, fill))
@@ -1091,14 +1181,25 @@ func draw_over() -> void:
 	if k.tool == "copy" and (clear_() or k.down):
 		var r: Rect2i = Rect2i(k.corner(k.hover), Vector2i(int(k.stamp.w), int(k.stamp.h))) if not k.stamp.is_empty() else k.boxed(k.cell(k.began), k.cell(k.hover)) if k.down else Rect2i(k.cell(k.hover), Vector2i.ONE); quad(Made.field(r), Color(.5, .8, 1), .08, 2)
 	if k.tool == "pick" and not k.down and clear_():
-		var t: Variant = k.near(k.hover)
+		var t: Variant = k.seen_at(k.pointer) if k.pointer != Vector2.INF and not g.pad else null
+		if t == null: t = k.near(k.hover)
 		if t != null and not k.is_sel(t):
 			if t.has("q"): quad(Made.field(Made.rect(t)), Color(1, 1, 1, .6), .05, 2)
-			else: ring(Made.v2(t.p), 1.0, Color(1, 1, 1, .6), 2)
+			else: outline(t, Color(1, 1, 1, .7), 2)
+	if k.tool == "pick" and close:
+		for f: Dictionary in g.level.fits:
+			if f.t.k != "light" or k.is_sel(f.t): continue
+			var a_ := pt(Made.v2(f.t.p), float(f.t.y) - .15); over.draw_circle(a_, 6.5, Color(0, 0, 0, .55), true, -1, true); over.draw_circle(a_, 4.0, Color(String(f.t.c), .9), true, -1, true)
+	if k.tool == "pick": for t: Dictionary in k.sel: if t.has("own"): outline(t, Color.WHITE, 3)
+	var top_: Vector2 = k.handle() if not modal else Vector2.INF
+	if top_ != Vector2.INF: # pull it up or down by this
+		var foot := pt(Made.v2(k.sel[0].p), .02); var mid_: Vector2 = g.cam.unproject_position(k.anchor()); over.draw_dashed_line(foot, mid_, Color(1, 1, 1, .6), 1.5, 5); over.draw_line(mid_, top_, Color(1, 1, 1, .8), 1.5, true)
+		var hot: bool = not k.raising.is_empty() or k.pointer.distance_to(top_) < 17; over.draw_circle(top_, 15, Color(0, 0, 0, .75), true, -1, true); over.draw_arc(top_, 14, 0, TAU, 32, Ui.GOLD if hot else Color.WHITE, 2, true)
+		for y in [-1, 1]: over.draw_colored_polygon(PackedVector2Array([top_ + Vector2(0, y * 9), top_ + Vector2(-5, y * 3), top_ + Vector2(5, y * 3)]), Ui.GOLD if hot else Color.WHITE)
 	if g.pad and not held: var c := over.size / 2; for i in 4: var u := Vector2.from_angle(i * PI / 2); over.draw_line(c + u * 5, c + u * 15, Color.WHITE, 2.5, true)
 ## ---------- pictures ----------
 const PEN := {".": Color(.66, .6, .53), "~": Color(.15, .5, .62), "#": Color(.27, .22, .21), "R": Color(.72, .38, .1), "P": Color(.62, .6, .55), "F": Color(.4, .47, .52), "C": Color(.5, .2, .1), "B": Color(.48, .47, .45), " ": Color(.06, .045, .045), "T": Color(.09, .2, .07), "H": Color(.15, .34, .1), "K": Color(.34, .33, .31), "I": Color(.3, .31, .36)}
-const HAZE := {h_void = Color(0, 0, 0), h_fire = Color(1, .4, .05), h_acid = Color(.45, .85, .1), h_lava = Color(.9, .2, .02), h_steam = Color(.8, .85, .9), h_shock = Color(.4, .65, 1), h_gas = Color(.55, .6, .15)}
+const HAZE := {h_void = Color(0, 0, 0), h_fire = Color(1, .4, .05), h_faux = Color(1, .62, .3), h_acid = Color(.45, .85, .1), h_lava = Color(.9, .2, .02), h_steam = Color(.8, .85, .9), h_shock = Color(.4, .65, 1), h_gas = Color(.55, .6, .15)}
 func map_pic(m: Dictionary, start := true, exit := true) -> Texture2D:
 	var im := Image.create(80, 80, false, Image.FORMAT_RGBA8); for y in 80: for x in 80: im.set_pixel(x, y, PEN[m.tiles[x / 2 + y / 2 * 40]])
 	var fl: String = m.get("fl", "")
@@ -1128,7 +1229,7 @@ func shoot(v: SubViewport, id: String) -> void: v.render_target_update_mode = Su
 ## Photographs every piece once, from the real models.
 func photos() -> void:
 	var b := booth(); var v: SubViewport = b[0]; var c: Camera3D = b[1]; pic_view = v; tiles_again(); finishes(); var lib := Lib.new(); v.add_child(lib)
-	for q in [["roof", Color(.5, .8, .55), 1], ["start", Color(.3, 1, .4), 0], ["exit", Color(.3, .8, 1), 0], ["zone", Color(1, .75, .2), 1], ["door", Color(1, .1, .05), 2], ["secdoor", Color(1, .55, .05), 2], ["event", Color(.45, .75, 1), 1], ["secret", Color(1, .45, 1), 1], ["fog", Color(.75, .8, .85), 3], ["blood", Color(.4, .01, .01), 3], ["fire", Color(1, .45, .08), 4], ["h_fire", Color(1, .4, .05), 4], ["h_void", Color(.12, .1, .13), 3], ["h_acid", Color(.45, .9, .1), 3], ["h_lava", Color(1, .25, .02), 3], ["h_steam", Color(.85, .9, .95), 4], ["h_shock", Color(.35, .6, 1), 3], ["h_gas", Color(.6, .65, .15), 4]]: show_pic(q[0], sign_(q[1], q[2]))
+	for q in [["roof", Color(.5, .8, .55), 1], ["start", Color(.3, 1, .4), 0], ["exit", Color(.3, .8, 1), 0], ["zone", Color(1, .75, .2), 1], ["door", Color(1, .1, .05), 2], ["secdoor", Color(1, .55, .05), 2], ["event", Color(.45, .75, 1), 1], ["secret", Color(1, .45, 1), 1], ["fog", Color(.75, .8, .85), 3], ["blood", Color(.4, .01, .01), 3], ["fire", Color(1, .45, .08), 4], ["h_fire", Color(1, .4, .05), 4], ["h_faux", Color(1, .72, .45), 4], ["h_void", Color(.12, .1, .13), 3], ["h_acid", Color(.45, .9, .1), 3], ["h_lava", Color(1, .25, .02), 3], ["h_steam", Color(.85, .9, .95), 4], ["h_shock", Color(.35, .6, 1), 3], ["h_gas", Color(.6, .65, .15), 4]]: show_pic(q[0], sign_(q[1], q[2]))
 	drawn_pics()
 	var todo := []
 	for i: int in P.order(): if i not in [0, 2, P.ROOMS_TAB, P.FAVES] + P.PAINTS: todo.append_array(P.tab(i))

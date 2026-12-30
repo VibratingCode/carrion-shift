@@ -118,45 +118,84 @@ static func hall_lamps(L: Level) -> void:
 static func dress(L: Level, th: Dictionary, faces: Array, floor_: MeshInstance3D, gore: Texture2D) -> void:
 	match L.style:
 		5:
-			for c: Array in L.cars: var n := Yard.make("car%d" % (randi() % 3)); L.add_child(n); n.position = Vector3(c[1].x, 0, c[1].y); n.rotation.y = c[2] + (PI if randf() < .5 else 0.0) + randfn(0, .03); c.append(n)
+			for c: Array in L.cars: var n := Made.car(L, c); var flip := (PI if randf() < .5 else 0.0) + randfn(0, .03); n.rotation.y += flip if not Made.car_of(L, c).get("which", 0) else 0.0; c.append(n)
 			(floor_.material_override as ShaderMaterial).set_shader_parameter("wet", 1.0)
 		6:
-			var rust := Arms.steel(Color(.2, .12, .075), .7, .55); var lag := Arms.steel(Color(.42, .39, .33), .0, .85); var brass := Arms.steel(Color(.45, .27, .08), .9, .35); var hot := Arms.steel(Color(.3, .06, .02), .6, .5, Color(1, .2, .02) * .7)
-			L.many(mesh(func(st: SurfaceTool) -> void: bar(st, .32, .13, .16); bar(st, 2.2, .1, .13)), rust, faces)
-			L.many(mesh(func(st: SurfaceTool) -> void: bar(st, .66, .075, .11); bar(st, .82, .05, .09)), lag, faces)
-			L.many(mesh(straps.bind(L)), brass, faces)
-			var warm := faces.filter(func(_t: Transform3D) -> bool: return randf() < .14); L.many(mesh(func(st: SurfaceTool) -> void: bar(st, 1.62, .085, .12)), hot, warm)
+			fit6(L, faces)
+			var rust := Arms.steel(Color(.2, .12, .075), .7, .55)
 			var lit := []
 			for i in faces.size(): if i % 9 == 4: var t: Transform3D = faces[i]; lit.append(t); L.lamps.append(t.origin + t.basis.z * .5 + Vector3.UP * 1.9)
+			lit = L.lamp_row(lit, .5, 1.9)
 			L.many(mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.95, .1), Vector3(.2, .28, .16))), L.wmat(th.lamp, 0, 0, th.lamp, 5.0), lit, false); L.many(mesh(cage.bind(L)), rust, lit)
 		7: if not L.wet.is_empty(): basin(L, floor_, gore)
 		8:
-			var wood := Arms.steel(Color(.2, .075, .03), .0, .3); var dark := Arms.steel(Color(.08, .03, .015), .0, .35); var gilt := Arms.steel(Color(.75, .5, .16), .95, .25); var doors := []; var lit := []
+			var gilt := Arms.steel(Color(.75, .5, .16), .95, .25); var doors := []; var lit := []
 			for i in faces.size():
 				var t: Transform3D = faces[i]; var p := t.origin + t.basis.z * 3.0; var c := Vector2i(floori(p.x / 2), floori(p.z / 2)); if not L.at(c.x, c.y): continue # only where there is room to stand back from it
 				if i % 5 == 1: doors.append(t); L.doors.append([Vector2(t.origin.x, t.origin.z), Vector2(t.basis.z.x, t.basis.z.z)])
 				elif i % 5 == 3 and i % 2: lit.append(t); L.lamps.append(t.origin + t.basis.z * .45 + Vector3.UP * 1.85)
-			L.many(mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.07, .03), Vector3(.94, 2.1, .06)); for y in [.55, 1.55]: for x in [-.22, .22]: L.box(st, Vector3(x, y, .07), Vector3(.3, .76, .03))), wood, doors)
-			L.many(mesh(frame.bind(L)), dark, doors)
-			L.many(mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.62, .1), Vector3(.17, .09, .02)); L.box(st, Vector3(.38, 1.02, .1), Vector3(.05, .16, .02)); var s := SphereMesh.new(); s.radius = .04; s.height = .08; st.append_from(s, 0, Transform3D(Basis(), Vector3(.38, 1.05, .15)))), gilt, doors)
+			L.fit("f_hdoor", doors); lit = L.lamp_row(lit, .45, 1.85)
 			L.many(mesh(func(st: SurfaceTool) -> void: var c := CylinderMesh.new(); c.top_radius = .13; c.bottom_radius = .085; c.height = .22; st.append_from(c, 0, Transform3D(Basis(), Vector3(0, 1.85, .2)))), L.wmat(th.lamp, 0, 0, th.lamp, 3.2), lit, false)
 			L.many(mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.72, .03), Vector3(.1, .34, .05)); L.box(st, Vector3(0, 1.7, .12), Vector3(.03, .03, .2)); L.box(st, Vector3(0, 1.72, .2), Vector3(.05, .05, .05))), gilt, lit)
 		9:
 			var where := []; for t: Transform3D in faces: if randf() < .3: where.append(t)
 			for k in 4: # bunches tied along the walls
-				var some := where.filter(func(_t: Transform3D) -> bool: return randf() < .4); var c: Color = [Color(.75, .02, .05), Color(.9, .55, .02), Color(.02, .25, .7), Color(.05, .45, .1)][k]
-				L.many(mesh(func(st: SurfaceTool) -> void: for q in 2: st.append_from(Forge.ball(.2, Vector3(.9, 1.15, .9), 18), 0, Transform3D(Basis(), Vector3(-.5 + k * .3 + q * .17, 1.95 + .2 * ((k + q) % 2) - q * .18, .34 + .14 * q)))), Arms.steel(c, .0, .12), some)
-				L.many(mesh(func(st: SurfaceTool) -> void: for q in 2: L.box(st, Vector3(-.5 + k * .3 + q * .17, 1.2, .34 + .14 * q), Vector3(.008, 1.2, .008))), Arms.steel(Color(.7, .7, .7), 0, .8), some, false)
+				L.fit("f_ball%d" % k, where.filter(func(_t: Transform3D) -> bool: return randf() < .4))
 		10:
-			L.many(mesh(func(st: SurfaceTool) -> void: bar(st, 1.0, .03, .1, 8); L.box(st, Vector3(.5, 1.0, .05), Vector3(.05, .05, .1))), Arms.steel(Color(.25, .13, .06), .1, .4), faces)
+			L.fit("f_rail", faces)
 			for k in range(1, L.path.size() - 1, 2): # over every bend: this way
 				var s := Node3D.new(); L.add_child(s); var a := L.path[k]; var u := (L.path[k + 1] - a).normalized(); var f := (a - L.path[k - 1]).normalized(); Arms.part(s, Arms.block(1.5, .42, .08), Arms.steel(Color(.02, .3, .1), 0, .4, Color(.05, 1, .3) * 1.3), Vector3()); s.position = Vector3(a.x + f.x * 2.85, 1.95, a.y + f.y * 2.85); s.rotation.y = atan2(-f.x, -f.y)
 				var t := Label3D.new(); t.text = "EXIT  >" if Vector2(-f.y, f.x).dot(u) > 0 else "<  EXIT"; t.font_size = 60; t.pixel_size = .006; t.position.z = .06; t.modulate = Color(1, 1, 1); s.add_child(t)
 				var l := OmniLight3D.new(); l.light_color = Color(.1, 1, .35); l.omni_range = 5; l.light_energy = 2; l.position.z = .8; s.add_child(l)
 		11:
-			var gilt := Arms.steel(Color(.7, .45, .14), .95, .25); var some := []; for i in faces.size(): if i % 3 == 1: some.append(faces[i])
-			L.many(mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.07, .03), Vector3(.94, 2.1, .06)); for y in [.55, 1.55]: L.box(st, Vector3(0, y, .07), Vector3(.7, .76, .03))), Arms.steel(Color(.17, .09, .04), .0, .4), some); L.many(mesh(func(st: SurfaceTool) -> void: var s := SphereMesh.new(); s.radius = .045; s.height = .09; st.append_from(s, 0, Transform3D(Basis(), Vector3(.36, 1.05, .12)))), gilt, some)
+			var some := []; for i in faces.size(): if i % 3 == 1: some.append(faces[i])
+			L.fit("f_ldoor", some)
 			for t: Transform3D in some: L.doors.append([Vector2(t.origin.x, t.origin.z), Vector2(t.basis.z.x, t.basis.z.z)])
+static func fit6(L: Level, faces: Array) -> void:
+	L.fit("f_lines", faces)
+	L.fit("f_hot", faces.filter(func(_t: Transform3D) -> bool: return randf() < .14))
+## What a fitting is made of: [mesh, material, does it throw a shadow], back to the wall, front to +z.
+static func fitting(L: Level, id: String) -> Array:
+	var th: Dictionary = L.look_of; var wall: Color = th.get("wall", Color(.3, .29, .28)); var flesh: float = th.get("flesh", 0.0)
+	match id:
+		"f_pipes":
+			return [[mesh(func(st: SurfaceTool) -> void:
+				for p in [[-.45, .06], [-.25, .045], [.42, .075]]:
+					var c := CylinderMesh.new(); c.top_radius = p[1]; c.bottom_radius = p[1]; c.height = 2.3; c.radial_segments = 12; st.append_from(c, 0, Transform3D(Basis(), Vector3(p[0], 1.2, .14)))
+					for y in [.5, 1.3, 2.0]: L.box(st, Vector3(p[0], y, .1), Vector3(p[1] * 2.7, .06, .2))
+				L.box(st, Vector3(.05, 1.15, .1), Vector3(.34, .5, .16))), L.wmat(wall.lerp(Color(.3, .18, .1), .35), flesh * .6, .7), true]]
+		"f_growth":
+			var sp := SphereMesh.new(); sp.radius = .5; sp.height = 1; sp.radial_segments = 20; sp.rings = 12
+			var tm := StandardMaterial3D.new(); tm.albedo_color = Color(.3, .025, .025); tm.roughness = .22
+			var ns := NoiseTexture2D.new(); ns.as_normal_map = true; ns.bump_strength = 14; var fn := FastNoiseLite.new(); fn.frequency = .03; ns.noise = fn; ns.seamless = true
+			tm.normal_enabled = true; tm.normal_texture = ns; return [[sp, tm, true]]
+		"f_lines":
+			return [[mesh(func(st: SurfaceTool) -> void: bar(st, .32, .13, .16); bar(st, 2.2, .1, .13)), Arms.steel(Color(.2, .12, .075), .7, .55), true],
+				[mesh(func(st: SurfaceTool) -> void: bar(st, .66, .075, .11); bar(st, .82, .05, .09)), Arms.steel(Color(.42, .39, .33), .0, .85), true],
+				[mesh(straps.bind(L)), Arms.steel(Color(.45, .27, .08), .9, .35), true]]
+		"f_hot": return [[mesh(func(st: SurfaceTool) -> void: bar(st, 1.62, .085, .12)), Arms.steel(Color(.3, .06, .02), .6, .5, Color(1, .2, .02) * .7), true]]
+		"f_hdoor":
+			return [[mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.07, .03), Vector3(.94, 2.1, .06)); for y in [.55, 1.55]: for x in [-.22, .22]: L.box(st, Vector3(x, y, .07), Vector3(.3, .76, .03))), Arms.steel(Color(.2, .075, .03), .0, .3), true],
+				[mesh(frame.bind(L)), Arms.steel(Color(.08, .03, .015), .0, .35), true],
+				[mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.62, .1), Vector3(.17, .09, .02)); L.box(st, Vector3(.38, 1.02, .1), Vector3(.05, .16, .02)); var s := SphereMesh.new(); s.radius = .04; s.height = .08; st.append_from(s, 0, Transform3D(Basis(), Vector3(.38, 1.05, .15)))), Arms.steel(Color(.75, .5, .16), .95, .25), true]]
+		"f_ball0", "f_ball1", "f_ball2", "f_ball3":
+			var k := int(id.substr(6)); var c: Color = [Color(.75, .02, .05), Color(.9, .55, .02), Color(.02, .25, .7), Color(.05, .45, .1)][k]
+			return [[mesh(func(st: SurfaceTool) -> void: for q in 2: st.append_from(Forge.ball(.2, Vector3(.9, 1.15, .9), 18), 0, Transform3D(Basis(), Vector3(-.5 + k * .3 + q * .17, 1.95 + .2 * ((k + q) % 2) - q * .18, .34 + .14 * q)))), Arms.steel(c, .0, .12), true],
+				[mesh(func(st: SurfaceTool) -> void: for q in 2: L.box(st, Vector3(-.5 + k * .3 + q * .17, 1.2, .34 + .14 * q), Vector3(.008, 1.2, .008))), Arms.steel(Color(.7, .7, .7), 0, .8), false]]
+		"f_rail": return [[mesh(func(st: SurfaceTool) -> void: bar(st, 1.0, .03, .1, 8); L.box(st, Vector3(.5, 1.0, .05), Vector3(.05, .05, .1))), Arms.steel(Color(.25, .13, .06), .1, .4), true]]
+		"f_ldoor":
+			return [[mesh(func(st: SurfaceTool) -> void: L.box(st, Vector3(0, 1.07, .03), Vector3(.94, 2.1, .06)); for y in [.55, 1.55]: L.box(st, Vector3(0, y, .07), Vector3(.7, .76, .03))), Arms.steel(Color(.17, .09, .04), .0, .4), true],
+				[mesh(func(st: SurfaceTool) -> void: var s := SphereMesh.new(); s.radius = .045; s.height = .09; st.append_from(s, 0, Transform3D(Basis(), Vector3(.36, 1.05, .12)))), Arms.steel(Color(.7, .45, .14), .95, .25), true]]
+	return []
+## One of them by itself, in the colours of the place it is put in.
+static func fitting_node(L: Level, id: String) -> Node3D:
+	if L and L.kit_nodes.has(id) and is_instance_valid(L.kit_nodes[id]): return L.kit_nodes[id]
+	var by := L if L else Level.new()
+	var n := Node3D.new()
+	for q: Array in fitting(by, id): var one := Arms.part(n, q[0], q[1], Vector3()); if not q[2]: one.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if L: L.kit_nodes[id] = n
+	else: by.free()
+	return n
 ## Water: the edge, the bottom a step down, the sides, ladders, and the surface.
 static func basin(L: Level, floor_: MeshInstance3D, gore: Texture2D) -> void:
 	var im := Image.create(N, N, false, Image.FORMAT_L8); for y in N: for x in N: if L.wet[x + y * N]: im.set_pixel(x, y, Color.WHITE)

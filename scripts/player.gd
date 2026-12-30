@@ -41,6 +41,7 @@ var plates: Array[MeshInstance3D] = []
 var falls: Image
 var guns: Array = []
 var torch := SpotLight3D.new()
+var bounce := OmniLight3D.new() # what the walls throw back of it, so a ceiling is a ceiling and not a hole
 var lit := true # the light is switched on
 var W: Array[Transform3D] = []
 func setup(game: Node) -> void:
@@ -56,15 +57,44 @@ func setup(game: Node) -> void:
 		for n: Node3D in a: n.set_meta("k", n.scale.x)
 		for n: Node3D in a: add_child(n); n.visible = false
 		guns.append(a)
+	sts.nine.load = 0.0; sts.nine.empty = false; sts.fists = {since = 9.0, n = 0, spin = 0.0, heat = 0.0, on = 0.0, clock = 0.0, sides = [9.0, 9.0], draw = 9.0}
 	print("guns ready in ", Time.get_ticks_msec() - t0, " ms")
 	suit = Suit.wear(.35); add_child(suit); falls = baked.get_image(); for m: MeshInstance3D in suit.find_children("Plates", "MeshInstance3D", true, false): plates.append(m); m.set_instance_shader_parameter("lift", 1.3)
 	for r: Dictionary in Arms.RELICS: relics[r.id] = Arms.build(r); add_child(relics[r.id]); relics[r.id].visible = false
 	for r: Dictionary in Arms.WEAR: wears[r.id] = Arms.build(r); add_child(wears[r.id]); wears[r.id].visible = false
 	torch.spot_range = 24; torch.spot_angle = 31; torch.spot_angle_attenuation = .7; torch.light_energy = 4.2; torch.light_color = Color(1, .95, .85); torch.shadow_enabled = true; torch.shadow_blur = 1.4; torch.light_volumetric_fog_energy = .5; torch.spot_attenuation = .7
 	add_child(torch)
-func w() -> Dictionary: return Arms.LIST[cur]
+	bounce.omni_range = 9; bounce.omni_attenuation = .8; bounce.light_color = Color(1, .93, .82); bounce.light_specular = 0; bounce.light_volumetric_fog_energy = 0; bounce.visible = false; add_child(bounce)
+## Nothing in his hands and nothing he could take into them.
+const FISTS := {id = "fists", name = "Bare hands", group = -1, rate = .3, dmg = 45.0}
+func unarmed() -> bool:
+	for id: String in own: if own[id] != 0: return false
+	return true
+func w() -> Dictionary: return Arms.LIST[cur] if not unarmed() else FISTS
 func has(i: int) -> bool: return own.has(Arms.LIST[i].id)
-func ammo() -> int: return own[w().id]
+func ammo() -> int: return own.get(w().id, 0)
+## ---------- the pistol: endless magazines, but one at a time ----------
+const MAG := 16
+const LOAD := 1.15
+var mag := MAG
+var loading := -1.0 # how far along he is, or -1
+func reload() -> bool:
+	if hp <= 0 or w().id != "nine" or mag >= MAG or loading >= 0 or bare(): return false
+	loading = 0.0; st().empty = mag == 0; g.items.snd("mag_out", p, -7); return true
+func run_mag(d: float) -> void:
+	var s: Dictionary = sts.nine
+	if loading >= 0 and w().id != "nine": loading = -1.0 # put away half done: the next time from the start
+	if loading < 0:
+		s.load = 0.0; s.empty = mag == 0
+		if mag == 0 and cd <= 0: reload()
+		return
+	if bare(): return
+	var was := loading; loading += d / LOAD
+	if was < .25 and loading >= .25: g.items.dropped_mag(guns[cur][0])
+	if was < .58 and loading >= .58: g.items.snd("mag_in", p, -5); mag = MAG if not s.empty else 0
+	if was < .76 and loading >= .76: mag = MAG; if s.empty: g.items.snd("mag_home", p, -5)
+	if loading >= 1: loading = -1.0; s.load = 0.0; s.empty = false; return
+	s.load = loading
 func select(i: int) -> void:
 	if i >= 0 and i < Arms.LIST.size() and has(i) and i != cur: cur = i; cd = .18; spin = 0; st().draw = 0.0; Sfx.play("open", -14, 1.6)
 func cycle(s: int) -> void:
@@ -75,6 +105,7 @@ func cycle(s: int) -> void:
 func give(id: String, n: int) -> void:
 	if not own.has(id): own[id] = 0
 	if own[id] >= 0: own[id] = mini(own[id] + n, 9999)
+	if own.get(Arms.LIST[cur].id, 0) == 0 and own[id] != 0: cur = Arms.LIST.find(Arms.find(id)); sts[id].draw = 0.0; loading = -1.0 # the first thing he can shoot with goes into his hands
 ## Attrition: left alone for a while you patch yourself up, slowly, and never past MEND of your health.
 const MEND := .45
 var calm := 0.0
@@ -134,6 +165,11 @@ func run(d: float, move: Vector2, fire: bool, throw: bool, evade: bool) -> void:
 	if rage > 0 or air > 0 or land > 0:
 		if rage > 0 and air <= 0 and fire and fist_t > .17: fist_t = 0; fist = -fist; push += aim * 3.2; g.items.punch(p, aim, fist)
 		fire = false; throw = false
+	run_mag(d)
+	if unarmed() and fire and exe.is_empty():
+		if cd <= 0: cd = FISTS.rate; fist_t = 0; fist = -fist; push += aim * 2.0; g.items.punch(p, aim, fist, FISTS.dmg)
+		fire = false
+	if loading >= 0 or w().id == "nine" and mag == 0: g.noise = maxf(g.noise, .3); fire = false
 	var q := w(); var s := st(); var trig := fire and ammo() != 0
 	for k: Dictionary in sts.values(): k.since += d; k.clock += d; k.sides[0] += d; k.sides[1] += d; k.draw += d; k.heat = maxf(0, k.heat - d * .3); k.on = move_toward(k.on, 1.0 if trig and k == s and (not q.has("spin") or spin >= 1) else 0.0, d * 7)
 	if q.has("spin"): s.spin = spin; s.heat = minf(1, s.heat + d * .55 * float(trig and spin >= 1))
@@ -166,6 +202,7 @@ func st() -> Dictionary: return sts[w().id]
 func shoot(q: Dictionary) -> void:
 	cd = q.rate; firing = true; kick = 1; g.deeds.quiet = false
 	if own[q.id] > 0: own[q.id] -= 1
+	if q.id == "nine": mag -= 1; loading = -1.0
 	if q.has("cost") and not g.god: hp -= q.cost; calm = 0; hurt_t = minf(1, hurt_t + .15)
 	side = (side + 1) % guns[cur].size(); var s := st(); s.n += 1; s.since = 0.0; s.sides[side] = 0.0
 	g.items.fire(q, tip(side), side, s)
@@ -182,7 +219,7 @@ var fist_t := 9.0
 var bare_t := 0.0
 var snare := 0.0
 var sink := 0.0 # standing in a basin
-func bare() -> bool: return g.chase.on or not exe.is_empty() or rage > 0 or air > 0 or land > 0 or bare_t > 0
+func bare() -> bool: return g.chase.on or not exe.is_empty() or rage > 0 or air > 0 or land > 0 or bare_t > 0 or unarmed()
 func prey() -> Horde.Mon:
 	var best: Horde.Mon = null; var bd := 3.6
 	for m: Horde.Mon in g.horde.mons:
@@ -268,8 +305,8 @@ func pose() -> Dictionary:
 		var u := 1 - air; var tuck := sin(u * PI); o.spine = Vector3(-.45 * smoothstep(0, .5, u) + 1.0 * smoothstep(.6, 1, u), 0, 0); o.root = Vector3(.15, 0, 0); for q in ["L", "R"]: o["t" + q] = Vector3(-1.1 * tuck, 0, 0); o["s" + q] = Vector3(1.5 * tuck, 0, 0)
 	elif land > 0:
 		var k := smoothstep(0, .2, land); o.root = Vector3(.35 * k, 0, 0); o.spine = Vector3(.75 * k, 0, 0); o.head = Vector3(-.6 * k, 0, 0); o.tL = Vector3(-1.3 * k, 0, .1); o.sL = Vector3(1.7 * k, 0, 0); o.kL = Vector3(-.5 * k, 0, 0); o.tR = Vector3(-.2 * k, 0, -.1); o.sR = Vector3(1.6 * k, 0, 0); o.kR = Vector3(-.2 * k, 0, 0)
-	elif rage > 0:
-		var j := Arms.ex(fist_t, 9); o.spine = Vector3(.22 + .1 * j, -hips - .75 * j * fist, .05 * sin(step)); o.head = Vector3(-.15, .55 * j * fist, 0)
+	elif rage > 0 or unarmed():
+		var j := Arms.ex(fist_t, 9); o.spine = Vector3((.22 if rage > 0 else .08) + .1 * j, -hips - .75 * j * fist, .05 * sin(step)); o.head = Vector3(-.15, .55 * j * fist, 0)
 	elif w().id == "shotgun":
 		var k := Arms.rack(st().since); o.spine += Vector3(-.09 * Arms.ex(st().since, 9) + .07 * k, .16 * k, 0)
 	return o
@@ -388,7 +425,7 @@ func render() -> void:
 		var gore := clampf((1 - hp / top) * .9, 0, 1); if absf(gore - soaked) > .02: soaked = gore; for m in plates: m.set_instance_shader_parameter("gore", gore)
 	for i in guns.size(): for n: Node3D in guns[i]: n.visible = i == cur and not dead and not free
 	var sp := x * chest
-	for i in guns[cur].size():
+	for i in (guns[cur].size() if not unarmed() else 0):
 		var n: Node3D = guns[cur][i]
 		var s := st(); var was: float = s.since
 		if guns[cur].size() > 1: s.since = s.sides[i]
@@ -402,4 +439,13 @@ func render() -> void:
 		for q: Dictionary in g.camp.crew:
 			var to: Vector2 = q.p - p; var far := to.length()
 			if far < 6.0 and to.dot(g.ahead()) > far * .8: glare = minf(glare, clampf(far * far / 30.0, .07, 1.0))
+	var hit: Array = g.level.ray(p, g.ahead(), 14.0) if g.level and g.seen() > 0 else []
+	if not hit.is_empty(): glare *= clampf(pow(float(hit[0]) / 8.0, 1.5), .035, 1.0) # and in front of a wall, so it does not burn white
 	torch.light_energy = lerpf(torch.light_energy, 4.2 * glare, .15)
+	bounce.visible = torch.visible and g.seen() > 0
+	if bounce.visible:
+		var far: float = hit[0] if not hit.is_empty() else 14.0
+		var to: Vector2 = p + g.ahead() * maxf(.4, far * .6)
+		var at := Vector3(to.x, 1.9 - sink, to.y)
+		bounce.position = at if bounce.position.distance_to(at) > 12 else bounce.position.lerp(at, .2)
+		bounce.light_energy = torch.light_energy * lerpf(.2, .08, clampf(far / 14, 0, 1))

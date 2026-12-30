@@ -20,7 +20,14 @@ static func nine(n: Node3D) -> void:
 		Smith.two(n, Smith.bar(.002, .012, .006, .0008), "ink", .0142, .046, .237 + i * .01)
 	Smith.trigger(n, -.02, .035, "graphite", "alert", .84); Smith.screws(n, .0032, .0152, [[-.04, .008], [.075, -.012], [.19, .006]]); Smith.on(n, Smith.slab([[-.02, 0], [.02, 0], [.016, .008], [-.02, .008]], .036, .0015, .002), "satin", Vector3(0, .008, .05))
 	Smith.text(s, "M9", .013, "alert", Vector3(.0188, .049, .002)); Smith.text(n, "SERVICE 9x19  PROPERTY OF THE COMPANY", .0042, "satin", Vector3(.0152, .009, .12)); Smith.text(n, "SERVICE 9x19", .0042, "satin", Vector3(-.0152, .009, .12), -1)
+	# the magazine: steel, windows showing the brass, a boot at the bottom. It really comes out
+	var well := Forge.hub(n, "Well", Vector3(0, -.018, -.035), Vector3(.27, 0, 0)); var m := Forge.hub(well, "Mag"); magazine(m)
 	n.set_meta("tip", .26); n.scale = Vector3.ONE * 1.25
+static func magazine(m: Node3D) -> void:
+	Smith.on(m, Smith.slab([[-.019, .0], [-.021, -.126], [.019, -.128], [.018, .0], [.012, .006], [-.013, .006]], .0215, .002, .004), "satin")
+	Smith.on(m, Smith.slab([[-.025, -.124], [.024, -.128], [.025, -.139], [.018, -.143], [-.022, -.139]], .031, .003, .004), "polymer"); Smith.on(m, Smith.slab([[-.012, -.1385], [.01, -.1405], [.009, -.144], [-.011, -.142]], .02, .001, .001), "alert")
+	Smith.on(m, Smith.turn([[0, .0], [0, .0046], [.014, .0046], [.02, .0032], [.023, .0]], 18, .0006), "brassy", Vector3(0, .0085, -.01))
+	for x in [-1, 1]: for i in 6: Smith.on(m, Forge.ball(.0022, Vector3(.4, 1, 1), 10), "brassy", Vector3(x * .0109, -.022 - i * .016, .0))
 ## The Shotgun: a riot door-opener with a heat shield, a saddle of shells and a mouth that bites.
 static func shotgun(n: Node3D) -> void:
 	Smith.on(n, Smith.slab([[-.13, .012], [-.1, -.036], [.16, -.036], [.2, -.018], [.2, .062], [.18, .074], [-.08, .074], [-.13, .05]], .046, .007, .012), "cast"); Smith.on(n, Smith.slab([[-.06, .004], [.13, .004], [.15, .03], [.13, .056], [-.05, .056]], .051, .003, .008), "gunblue")

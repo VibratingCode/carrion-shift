@@ -67,7 +67,7 @@ func run(d: float) -> void:
 	for f: Array in fires:
 		f[2] -= d
 		if randf() < d * 16: g.fx.spawn(g.fx.glow, v3(f[0] + Vector2(randfn(0, .4), randfn(0, .4)), .1), Vector3(0, randf_range(1, 2.4), 0), randf_range(.2, .45), .5, Color(1, .36, .06), 3, 0, 0, 1, .7, 1)
-		if pl.hp > 0 and pl.p.distance_to(f[0]) < f[1] and pl.air <= 0: pl.hurt(f[3] * d, f[0], true)
+		if f[3] > 0 and pl.hp > 0 and pl.p.distance_to(f[0]) < f[1] and pl.air <= 0: pl.hurt(f[3] * d, f[0], true)
 	fires = fires.filter(func(f: Array) -> bool: return f[2] > 0)
 	if tongue and tongue.visible:
 		lick.t += d; var k := smoothstep(0, .12, lick.t) * (1 - smoothstep(.3, .6, lick.t)); tongue.visible = lick.t < .6

@@ -83,7 +83,7 @@ Open `project.godot` in Godot 4.7.2 or later. The first import takes a minute. L
 
 The Holdout crew (names, looks, lines and upgrades) is a plain list at the top of `scripts/camp.gd`.
 
-`tools/` holds what made the assets: `bake/` sculpts the monsters in a browser, `blender/` gives them their skin and paints the floors and materials (`sh tools/blender/all.sh 2048 husk brute`, then `tools/remaster_in.gd`), `synth.py` makes the weapon sounds, `textures.py` paints the floors. `tools/test.sh <godot> crew store back` plays parts of the game by itself and prints what passed.
+`tools/` holds what made the assets: `bake/` sculpts the monsters in a browser, `blender/` gives them their skin and paints the floors and materials (`sh tools/blender/all.sh 2048 husk brute`, then `tools/remaster_in.gd`; the husk is sculpted from nothing in `blender/husk`), `synth.py` makes the weapon sounds, `textures.py` paints the floors. `tools/test.sh <godot> crew store back` plays parts of the game by itself and prints what passed.
 
 ## Credits
 

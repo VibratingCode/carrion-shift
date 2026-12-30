@@ -42,7 +42,7 @@ def flat(v,f,I,d):
         p=uv[i].reshape(-1,2); c=p.mean(0); w=np.linalg.eigh(np.cov((p-c).T)+np.eye(2)*1e-15)[1]; p=(p-c)@w; uv[i]=(p-p.min(0)).reshape(-1,3,2)
     return uv
 def pack(uv,I,G=512,gap=1):
-    n=I.max()+1; ar=np.abs(np.cross(uv[:,1]-uv[:,0],uv[:,2]-uv[:,0])).sum()/2; groups=np.split(np.argsort(I,kind='stable'),np.cumsum(np.bincount(I))[:-1]); box=np.array([uv[g].reshape(-1,2).max(0) for g in groups]); order=np.argsort(-box.max(1)); s=G*np.sqrt(.52/ar); bary=np.array([(i,j,6-i-j) for i in range(7) for j in range(7-i)])/6.
+    n=I.max()+1; e1=uv[:,1]-uv[:,0]; e2=uv[:,2]-uv[:,0]; ar=np.abs(e1[:,0]*e2[:,1]-e1[:,1]*e2[:,0]).sum()/2; groups=np.split(np.argsort(I,kind='stable'),np.cumsum(np.bincount(I))[:-1]); box=np.array([uv[g].reshape(-1,2).max(0) for g in groups]); order=np.argsort(-box.max(1)); s=G*np.sqrt(.52/ar); bary=np.array([(i,j,6-i-j) for i in range(7) for j in range(7-i)])/6.
     while True:
         s*=.955; occ=np.zeros((G,G),bool); at=np.zeros((n,2)); ok=True; tried={}
         for i in order:

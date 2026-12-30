@@ -1125,6 +1125,7 @@ func script_run() -> void:
 			print("PASS " if player.cash == 3100 and not player.own.has("rifle") else "ERROR FAIL ", "first version saves load, cash ", player.cash)
 		"tactics": await try_tactics()
 		"view": await try_view()
+		"husks": await try_husks()
 		"view5", "view6", "view0": await try_scene(int(part[4]))
 		"guns0", "guns1", "guns2", "guns3", "guns4": await try_hands(int(part[4]))
 		"nav0", "nav5", "nav6", "nav4", "nav10", "nav11", "nav12", "nav13", "nav14": await try_nav(int(part.substr(3)))
@@ -1610,6 +1611,10 @@ func try_hands(g_: int) -> void:
 	for i in Arms.LIST.size():
 		if Arms.LIST[i].group + int(Arms.LIST[i].id in ["plasma", "orb", "ion", "magma"]) != g_: continue
 		player.give(Arms.LIST[i].id, 900); player.cur = i; look = Vector2(.8, -.03); await wait(.9); await snap("hand_" + Arms.LIST[i].id); bot_fire = true; await wait(.55); await snap("fire_" + Arms.LIST[i].id); bot_fire = false; await wait(.2)
+func try_husks() -> void: # a crowd of them, seen from over his shoulder and from above
+	await arena(); free_look = true; opt.view = 1; look = Vector2(.5, 0); await wait(.3); var f := ahead(); var s := Vector2(-f.y, f.x); horde.clear(); god = true
+	for q in [[2.6, .55], [3.6, -.9], [4.4, 1.7], [5.6, .2], [6.4, -1.9], [7.2, 1.1]]: var m := horde.add("husk", player.p + f * q[0] + s * q[1], false); m.pin = 9; m.yaw = atan2(-f.x, -f.y)
+	await wait(.5); tell("they stand before him", horde.mons.size() == 6); await snap("husks_tps"); opt.view = 0; await wait(.5); await snap("husks_top"); opt.view = 2; await wait(2.6); await snap("husks_fps")
 func try_view() -> void:
 	await arena(); free_look = true; opt.view = 0; await wait(.3); var iso := cam.position; next_view(); await wait(.2); tell("over the shoulder", seen() == 1 and cam.position.y < 3 and cam.position.distance_to(iso) > 5); await snap("view_tps")
 	for n in [1, 2]:

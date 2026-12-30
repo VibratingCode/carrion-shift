@@ -63,7 +63,7 @@ func _init() -> void:
 		if EYES.has(k) and o.meta.has("eyes"):
 			var e: Array = EYES[k]; var at := PackedVector4Array(); var way := PackedVector3Array()
 			for q: Array in o.meta.eyes: at.append(Vector4(q[0], q[1], q[2], q[3])); way.append(Vector3(q[4], q[5], q[6]))
-			o.mat.set_shader_parameter("eye_n", at.size()); at.resize(14); way.resize(14); o.mat.set_shader_parameter("eyes", at); o.mat.set_shader_parameter("gaze", way); o.mat.set_shader_parameter("pupil", e[0])
+			o.mat.set_shader_parameter("eye_n", at.size()); at.resize(14); way.resize(14); o.mat.set_shader_parameter("eyes", at); o.mat.set_shader_parameter("gaze", way); o.mat.set_shader_parameter("pupil", e[0]); o.mat.set_shader_parameter("lidded", k == "husk")
 			o.mat.set_shader_parameter("iris_in", Color(e[1])); o.mat.set_shader_parameter("iris_out", Color(e[2])); o.mat.set_shader_parameter("white_of", Color(e[3])); o.mat.set_shader_parameter("iris_r", e[4]); o.mat.set_shader_parameter("lamp", e[5])
 		for b in o.names.size(): o.all |= 1 << part[b]
 		if o.meta.has("part"):

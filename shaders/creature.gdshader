@@ -13,7 +13,7 @@ uniform sampler2DArray skins : filter_linear_mipmap, repeat_enable; // slope xy,
 uniform bool lean = false; // on Low: what is painted is enough, nothing is worked out on top of it
 uniform float layer = -1.0; // which sheet this creature's own skin is; below zero means none (suits)
 uniform float tile = 2.0;
-uniform vec4 eyes[14]; uniform vec3 gaze[14]; uniform int eye_n = 0; // centre and radius, and which way each one points
+uniform vec4 eyes[14]; uniform vec3 gaze[14]; uniform int eye_n = 0; uniform bool lidded = false; // lidded: the eyes are round bodies of their own, and the lids are not painted as eye // centre and radius, and which way each one points
 uniform int pupil = 0; // 0 round, 1 slit, 2 bar, 3 facets, 4 cuttlefish W, 5 pinprick, 6 split star
 uniform vec3 iris_in : source_color = vec3(1.0, 0.8, 0.3); uniform vec3 iris_out : source_color = vec3(0.8, 0.2, 0.02); uniform vec3 white_of : source_color = vec3(0.8, 0.72, 0.6);
 uniform float iris_r = 0.66; uniform float lamp = 1.6;
@@ -127,7 +127,7 @@ void fragment() {
 	for (int i = 0; i < eye_n; i++) {
 		vec3 d = bind - eyes[i].xyz; float r = eyes[i].w, l = length(d);
 		if (l > r * 2.1) continue;
-		if (l < r * 1.16) { // on the ball: it looks a little towards whoever is watching
+		if (l < r * (lidded ? 1.03 : 1.16)) { // on the ball: it looks a little towards whoever is watching
 			vec3 to = normalize(transpose(turn) * VIEW), f = normalize(gaze[i] + to * 0.7 * step(0.0, dot(to, gaze[i]))), rt = normalize(cross(vec3(0.0, 1.0, 0.0), f)), u = d / l;
 			vec4 e = eyeball(vec2(dot(u, rt), dot(u, cross(f, rt))) + step(dot(u, f), 0.0) * 2.0, float(i) * 3.7);
 			float keep = 1.0 - st; c = mix(c, e.rgb, keep); lit = e.rgb * e.a * keep; rough = mix(rough, 0.07, keep); shine = 0.0; ball = st < 0.5; push = u; extra = vec2(0.0); break;
